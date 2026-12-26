@@ -1,5 +1,5 @@
 """golf_collision.py NAME...: collision of Mad2's golf levels (extracted to /dev/shm/golf/raw with launcher --raw --extract): sizes, triangle materials."""
-import sys,struct,collections,os; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'sm64_level')); import sm64_level as s
+import sys,struct,collections,os; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'costumes')); import level_mesh as s
 def load(x):
     d=open(f'/dev/shm/golf/raw/golf_{x}.level.bld','rb').read(); l=s._find_havok_collision_layout(d); ds=l['data_start']; so=l['shape_off']; a=l['arrays']
     nv,nt,nm=[struct.unpack_from('<I',d,ds+so+o)[0] for o in (0x48,0x54,0x60)]; tr=struct.unpack_from('<16f',d,ds+l['rigid_off']+0xe0)

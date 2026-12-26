@@ -3,8 +3,8 @@ Next to OUT comes OUT.area for the game (source/runtime/native_mad1level.h).
 
 World, textures, collision and coins come from the .stream file; characters, camera, display, sounds and the character switch from Waterhole, whose own scenery is hidden and whose story actors are parked.
 The first game keeps parts of a level (cutscene rooms, bonus streets) thousands of units apart: areas. They are found by their collision and put side by side; a gate near the start of each leads to the next."""
-import sys, os, struct, collections, re, json; H_ = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [H_, H_ + '/../sm64_level', H_ + '/../costumes', H_ + '/../content']
-import numpy as np, clump, world, mopp, golf_world, golf_visual as gv, golf_hole as gh, sm64_level as s
+import sys, os, struct, collections, re, json; H_ = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [H_, H_ + '/../costumes', H_ + '/../content']
+import numpy as np, clump, world, mopp, golf_world, golf_visual as gv, golf_hole as gh, level_mesh as s
 S = .0258
 NAMES = (('ZebraTree_Bark', 'ZebrTree_Branches'), ('ZebraTree_Leaves',), ('Base_DryGrass_', 'Base_HippoGrass', 'Base_LionWall', 'Base_LionGrass', 'Base_BurmToGrass', 'Base_liongrass'))      # gv.Donor
 N0 = np.full((16, 16, 4), (0, 128, 0, 128), 'u1')                                                   # flat normal map: x in alpha, y in green

@@ -1,7 +1,7 @@
 """golf_hole.py LEVEL.level.bld GOLF.stream HOLE OUT.level.bld: a hole of the first game in a golf level of this one (prototype, developers).
 Everything is written in place: collision, visible meshes, tee and flag. Units: 0.0258 m; both games: y up, no rotation."""
-import sys,os,struct,collections; H=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[H,H+'/../sm64_level',H+'/../costumes']
-import numpy as np, world, mopp, sm64_level as s; from sm64_level import _list_elements,_tech_geometries; from pathlib import Path
+import sys,os,struct,collections; H=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[H,H+'/../costumes']
+import numpy as np, world, mopp, level_mesh as s; from level_mesh import _list_elements,_tech_geometries; from pathlib import Path
 S=.0258
 # islands (x0,x1,z0,z1) of the holes; the second one of a pair is reached by a teleporter and stands to the side
 ISLES={1:[(3700,6600,21800,24900)],2:[(-25500,-22900,21700,24300)],3:[(3000,5900,-3600,-400),(34900,38900,-3100,-1150)],4:[(71100,76300,-10000,-4850)],5:[(79500,83700,45800,51400)],6:[(37200,38900,47000,50700)],7:[(-25800,-20500,-3500,100)],8:[(5000,6800,49800,52200),(-25000,-22900,49700,51800)],9:[(36400,40100,21100,24400)]}

@@ -48,7 +48,7 @@ On a ledge the left stick is hidden from the game and all grips are 0; before th
 `Levels/golf.stream` holds one world with all holes, thousands of units apart: 11 separate islands (9 holes, 2 more to identify). `tools/mad1/world.py` reads it (vertices, triangles, texture names, object positions):
 plain RenderWare geometry (not pre-instanced), collision as its own mesh (`golf_21_Col`, 14,357 triangles in all), three visible meshes (`Opaque`, `NoShadow`, `Trans`), 226 textures with an Xbox build path
 (their pixel format is not checked yet). Per island: 525..2,753 collision vertices, about 3,000..20,000 visible ones, 1,300..5,200 units long.
-Same order of size as the Mario level that `tools/sm64_level` turned into a playable BraveNewWild (1,060 collision triangles without a MOPP), so the route is:
+Same order of size as the Mario level that an earlier tool turned into a playable BraveNewWild (1,060 collision triangles without a MOPP), so the route is:
 (route as built: see "The holes in the game" below)
 The result contains the first game's data: it cannot be shipped, only built on the user's machine from their own copy (a step of the launcher like the extra languages).
 
@@ -72,7 +72,7 @@ All nine convert and load in Mad2's minigolf (what has been played: see "Played"
 - Not there: the first game's sounds and hole preview cameras. (The claw closes since 2026-12-25.)
 
 ### Looked at closer (2026-12-23): geometry is easy, the script side is the work
-- All 11 `golf_*` levels have exactly one `tfbSimpleMeshShape` on an unrotated body: `_find_havok_collision_layout` / `patch_havok_collision` of `tools/sm64_level` read them as they are.
+- All 11 `golf_*` levels have exactly one `tfbSimpleMeshShape` on an unrotated body: `_find_havok_collision_layout` / `patch_havok_collision` of `tools/costumes/level_mesh.py` read them as they are.
   Room (vertices / triangles): foosaBall 6056/9300, cratercrossing 1976/3940, lovelylumps 1804/3503, 3holes 1371/2136, the rest smaller. **Donor: `golf_lovelylumps`** (Mounds): no
   obstacles, 24 actors, takes 10 of the 11 islands; the biggest (2753/3263, the one around x 3163..5744, z -3398..-558) only fits foosaBall.
 - Triangle materials (`tools/mad1/golf_collision.py`): 13 = ground outside the course, 1 = the course (3holes uses 5 and 0), one far triangle at y -300 with 0. Which one the script reads as "out" is not checked.

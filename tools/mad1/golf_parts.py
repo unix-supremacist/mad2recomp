@@ -1,7 +1,7 @@
 """golf_parts.py: the moving things of a hole: their models go into the mesh of the three bamboo rods of golf_foosaBall (figures 0 to 2, moved by source/runtime/native_mad1golf.h)."""
 import struct, numpy as np
 import clump
-from sm64_level import _list_elements, _tech_geometries
+from level_mesh import _list_elements, _tech_geometries
 from golf_visual import FLAT
 VERT = np.dtype([('uv', '<f4', 2), ('p', '<f4', 3), ('n', '<f4', 3), ('t', '<f4', 3), ('b', '<f4', 3)])      # 56 bytes
 S = .0258

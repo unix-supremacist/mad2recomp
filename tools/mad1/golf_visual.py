@@ -1,7 +1,7 @@
 """golf_visual.py: the visible world of a hole of the first game in the meshes of golf_foosaBall (whose own course is hidden).
 Every mesh keeps its material (shader); it gets new vertex, index and texture blocks at the end of the level file and free texture bindings of its own."""
 import struct, collections, numpy as np
-from sm64_level import _list_elements, _tech_geometries
+from level_mesh import _list_elements, _tech_geometries
 
 SOLID = ('woodOld', 'zpenguins_wood_Lo_wood', 'wood_lighe', 'Lo_wood_med', 'ZebraTree_Bark2')      # diffuse, normals, gloss, two of detail
 ALPHA = ('ZebraTree_Leaves15',)                                                                  # one texture, cut out by its alpha

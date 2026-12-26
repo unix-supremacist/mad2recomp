@@ -5,9 +5,9 @@ per set of lights, and one Havok block at +0x18 with a single tfbSimpleMeshShape
 import os, struct, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
-for d in ('costumes', 'mango_uttp', 'sm64_level', 'mad1', 'content'): sys.path.insert(0, os.path.join(HERE, '..', d))
+for d in ('costumes', 'mango_uttp', 'mad1', 'content'): sys.path.insert(0, os.path.join(HERE, '..', d))
 from igzappend import Job, align  # noqa: E402
-import mopp, sm64_level  # noqa: E402
+import mopp, level_mesh  # noqa: E402
 
 REUSE = {'ScriptInfo', 'ActorInfo', 'ModelInfo', 'TFBBodyInfo', 'TFBAnimationInfo', 'igImage2', 'SoundInfo', 'ValueInfo', 'StringInfo', 'SpriteInfo', 'CameraInfo', 'ScriptSet', 'ScriptReference',
          'PlacementReference', 'FontInfo', 'ParticleInfo', 'DirectionalLightInfo'}
@@ -23,7 +23,7 @@ def names(u):
 
 def ground(d):
     """(corners in the world, triangles with their fourth number, materials, layout)"""
-    L = sm64_level._find_havok_collision_layout(bytes(d)); ds, so = L['data_start'], L['data_start'] + L['shape_off']; n = [struct.unpack_from('<I', d, so + o)[0] for o in (0x48, 0x54, 0x60)]
+    L = level_mesh._find_havok_collision_layout(bytes(d)); ds, so = L['data_start'], L['data_start'] + L['shape_off']; n = [struct.unpack_from('<I', d, so + o)[0] for o in (0x48, 0x54, 0x60)]
     a = L['arrays']; at = np.array(struct.unpack_from('<3f', d, ds + L['rigid_off'] + 0xE0 + 48))
     return (np.frombuffer(d, '<f4', n[0], ds + a['vertices']).reshape(-1, 3) + at, np.frombuffer(d, '<u2', n[1], ds + a['triangles']).reshape(-1, 4).copy(),
             np.frombuffer(d, 'u1', n[2], ds + a['materials']).copy(), L, at)
