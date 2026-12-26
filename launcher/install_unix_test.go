@@ -83,6 +83,11 @@ func TestInstallButtons(t *testing.T) {
 		t.Fatalf("game folder %q, saved %+v", u.cfg.GameDir, loadConfig())
 	}
 	u.instAt = time.Time{}
+	put(t, staleFile(u.root), nil) // a newer AppImage came
+	if v := u.value(rInstall); v != "Out of date [Update]" {
+		t.Errorf("after a newer AppImage: %q", v)
+	}
+	os.Remove(staleFile(u.root))
 	if u.value(rInstall) != "Installed [Update]" || u.value(rPatch) != "Built in" {
 		t.Errorf("rows: %q %q", u.value(rInstall), u.value(rPatch))
 	}

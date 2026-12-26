@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Madagascar 2 Recomp
+Comment=Launcher and installer of the recompiled PC game (needs your own copy)
+Exec=mad2launcher
+Icon=mad2recomp
+Terminal=false
+Categories=Game;

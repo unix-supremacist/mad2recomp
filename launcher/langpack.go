@@ -172,8 +172,24 @@ func extraLanguages(root string) string {
 }
 
 // addLanguages takes a copy of the game in one of those languages, or a folder with finished .lang files, and says what it added.
+// dir may also be the main folder those files belong to, or have them zipped as mad2recomp-languages.zip, or be that zip.
 func addLanguages(root, dir string) (string, error) {
 	found, _ := filepath.Glob(filepath.Join(dir, "*"+langExt))
+	if len(found) == 0 {
+		found, _ = filepath.Glob(filepath.Join(dir, "patches", langPackName, "*"+langExt))
+	}
+	zipped := filepath.Join(dir, langBundle)
+	if filepath.Ext(dir) == ".zip" {
+		zipped = dir
+	}
+	if st, err := os.Stat(zipped); len(found) == 0 && err == nil && st.Mode().IsRegular() {
+		tmp := filepath.Join(root, "patches", ".new-"+langPackName) // first beside the good ones: the zip may be damaged
+		defer os.RemoveAll(tmp)
+		if err := unpackMatching(tmp, zipped, "patches/"+langPackName+"/*"+langExt); err != nil {
+			return "", fmt.Errorf("%s: %w", filepath.Base(zipped), err)
+		}
+		return addLanguages(root, filepath.Join(tmp, "patches", langPackName))
+	}
 	if len(found) == 0 {
 		rel, err := openRelease(dir)
 		if err != nil {
@@ -190,7 +206,14 @@ func addLanguages(root, dir string) (string, error) {
 		out := filepath.Join(root, "patches", langPackName, l.tag+langExt)
 		a, _ := os.Stat(f)
 		if b, err := os.Stat(out); err != nil || !os.SameFile(a, b) { // (the folder may be the one they belong in)
-			if err := copyLangFile(f, out); err != nil {
+			if strings.HasPrefix(f, filepath.Join(root, "patches", ".new-")) { // just unpacked: move it
+				if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+					return "", err
+				}
+				if err := os.Rename(f, out); err != nil {
+					return "", err
+				}
+			} else if err := copyLangFile(f, out); err != nil {
 				return "", err
 			}
 		}

@@ -10,4 +10,4 @@ First release: Linux, and Windows as a beta.
 - The demo levels, restored costumes, new cheats, a new Volcano Rave song, Lua mods, save editor
 - All ten languages in one copy
 - With Madagascar (2005): its moves, its golf, shuffleboard and Lemur Rave, and its levels as a test
-- Launcher with installer and updates
+- Launcher with installer and updates; on Linux as an AppImage with its own compiler

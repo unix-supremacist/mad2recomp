@@ -17,6 +17,10 @@ get 576284b5e66c1f10ef90e9d0408e8c920c4a84729e463071ed070662dc876b32 vkd3d-1.18.
 get b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f wine-11.23.tar.xz https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz
 get 154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff binutils-2.47.tar.xz https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz
 
+get 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be llvm-mingw-linux.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
+get 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+get ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+
 # --- libraries (in Debian 12)
 tar xf dl/SDL3-3.4.22.tar.gz -C work
 tar xf dl/vkd3d-2.0.tar.xz -C work
@@ -25,6 +29,11 @@ podman run --rm --network=host -v "$P/work:/w" docker.io/library/debian:bookworm
 podman run --rm --network=host -v "$P/work:/w" docker.io/library/debian:bookworm bash -c 'bash /w/setup.sh 64 && bash /w/sdl.sh 64'
 cp work/out32/* linux/; mkdir -p linux/launcher; cp work/out64/libSDL3.so.0 linux/launcher/; cp work/outwin/libvkd3d-shader-1.dll windows/
 bsdtar -xOf dl/SDL3-x64.zip SDL3.dll > windows/SDL3-x64.dll; bsdtar -xOf dl/SDL3-x86.zip SDL3.dll > windows/SDL3-x86.dll
+
+# --- the compiler for the AppImage (in Debian 12): clang, GNU ld and the 32-bit system files, with the sources of the GPL and LGPL parts
+mkdir -p work/llvm-linux work/dl; tar xJf dl/llvm-mingw-linux.tar.xz -C work/llvm-linux --strip-components=1; cp dl/binutils-2.47.tar.xz work/dl/
+podman run --rm --network=host -v "$P/work:/w" docker.io/library/debian:bookworm bash /w/toolchain_linux.sh
+cp -r work/outtc linux/toolchain; cp work/srctc/* work/toolchain_linux.sh sources/
 
 # --- the translator for Windows. Built under /odin and /xrc, because the compiler writes its paths into the program.
 mkdir -p work/xrc; cp -r "$ROOT/source/XRC/src" work/xrc/src

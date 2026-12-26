@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
-	"strings"
 )
 
 // The source repository has no game material. The release archives have the patch packs in them; for a launcher built from the
@@ -26,7 +26,14 @@ func unpackBundles(root string) error {
 	return nil
 }
 
-func unpackBundle(root, file string) error {
+// langBundle has the .lang files a player made (tools/ship/make_languages.py), as patches/languages/NAME.lang. It is found in the main folder
+// like the other one, next to the AppImage, and in a folder chosen at Extra languages.
+const langBundle = "mad2recomp-languages.zip"
+
+func unpackBundle(root, file string) error { return unpackMatching(root, file, "patches/*/*") }
+
+// unpackMatching unpacks a zip that has nothing but files with such names.
+func unpackMatching(root, file, pattern string) error {
 	r, err := zip.OpenReader(file)
 	if err != nil {
 		return err
@@ -36,7 +43,7 @@ func unpackBundle(root, file string) error {
 		if e.FileInfo().IsDir() {
 			continue
 		}
-		if !strings.HasPrefix(e.Name, "patches/") || !filepath.IsLocal(e.Name) || !e.Mode().IsRegular() {
+		if ok, _ := path.Match(pattern, e.Name); !ok || !filepath.IsLocal(e.Name) || !e.Mode().IsRegular() {
 			return fmt.Errorf("unexpected file %q", e.Name)
 		}
 		dst := filepath.Join(root, filepath.FromSlash(e.Name))
@@ -87,6 +94,11 @@ func havePacks(root string) bool { return len(installPacks(root)) > 0 }
 func prepareInstall(root, game string, progress func(int, string), cancel func() bool) (string, error) {
 	if err := unpackBundles(root); err != nil {
 		return "", err
+	}
+	if d := besideAppImage(); d != "" && len(missingLanguages(root)) > 0 && exists(filepath.Join(d, langBundle)) {
+		if _, err := addLanguages(root, d); err != nil {
+			return "", err
+		}
 	}
 	if !havePacks(root) {
 		return "", fmt.Errorf(bundleHint, root)

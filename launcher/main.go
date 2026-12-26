@@ -140,6 +140,9 @@ func (r *runner) start(root string, c Config) error {
 	r.mu.Lock()
 	r.cmd, r.running, r.userStopped, r.started = cmd, true, false, time.Now()
 	r.status = "Starting..."
+	if exists(staleFile(root)) {
+		r.status = "Starting the game program of the previous version. Press Out of date [Update] to renew it."
+	}
 	r.mu.Unlock()
 	over := make(chan struct{})
 	go followStory(root, c, over)
@@ -427,7 +430,7 @@ func (u *ui) value(row int) string {
 		case !in.Complete:
 			return "[Continue]"
 		}
-		if u.outdated() {
+		if exists(staleFile(u.root)) || u.outdated() {
 			return "Out of date [Update]"
 		}
 		return "Installed [Update]"
@@ -987,10 +990,9 @@ func main() {
 	raw := flag.Bool("raw", false, "with --extract: the original files, without the patch packs")
 	flag.Parse()
 
-	root, err := findRoot(*rootFlag)
+	root, err := workRoot(*rootFlag)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "mad2launcher:", err)
-		os.Exit(1)
+		fatal(err.Error())
 	}
 	if err := unpackBundles(root); err != nil {
 		fmt.Fprintln(os.Stderr, "mad2launcher:", err)
@@ -1144,6 +1146,10 @@ func main() {
 	defer sdlDestroyRenderer(rend)
 	sdlSetRenderScale(rend, scale, scale)
 
+	needs, command := systemNeeds()
+	if needs != "" {
+		fmt.Fprintf(os.Stderr, "mad2launcher: %s\n%s\n", needs, command)
+	}
 	u := &ui{g: gfx{rend}, win: win, cfg: cfg, root: root, run: &runner{}, sel: rPlay, hover: -1, folder: make(chan folderPick, 1), done: make(chan string, 1)}
 	if *shot != "" {
 		u.sel = *shotSel
@@ -1156,6 +1162,13 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+
+	switch {
+	case needs != "":
+		u.run.status = needs + ". " + needsFile(command)
+	case len(missingLanguages(root)) > 0 && exists(filepath.Join(besideAppImage(), langBundle)) && besideAppImage() != "":
+		u.run.addLanguage(root, besideAppImage(), false)
 	}
 
 	var ev event

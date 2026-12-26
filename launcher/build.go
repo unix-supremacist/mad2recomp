@@ -47,6 +47,7 @@ var retailModules = map[string]bool{"AWL": true, "ScriptInfoLib": true, "ViewerC
 var demoConfigModules = map[string]bool{"fmod": true, "SoundRTLib": true}
 
 type buildTarget struct {
+	flags   []string // for compiling and linking: where the compiler that comes along has the system files
 	windows bool
 	android string   // the phone's processor (arm64-v8a, x86_64); "" = a PC program
 	cc      string   // clang
@@ -544,6 +545,13 @@ func findTools(root string, windows bool) (buildTarget, error) {
 		t.link = []string{own, "--target=i686-w64-mingw32", "-rtlib=compiler-rt", "-unwindlib=none", "-fuse-ld=" + filepath.Join(root, "toolchain", "bin", "ld.exe")}
 		return t, nil
 	}
+	if own := filepath.Join(root, "toolchain", "bin", "clang"); runtime.GOOS == "linux" && !windows && os.Getenv("CLANG") == "" && exists(own) {
+		// The AppImage brings its compiler along: clang, GNU ld and the 32-bit system files of Debian 12 (tools/ship/libs/toolchain_linux.sh).
+		t.cc = own
+		t.flags = []string{"--target=i686-linux-gnu", "--sysroot=" + filepath.Join(root, "toolchain", "sysroot")}
+		t.link = append([]string{own, "-no-pie", "-static-libgcc", "-fuse-ld=" + filepath.Join(root, "toolchain", "bin", "ld")}, t.flags...)
+		return t, nil
+	}
 	if windows {
 		gcc := firstTool("i686-w64-mingw32-gcc")
 		if t.cc == "" || gcc == "" {
@@ -579,7 +587,7 @@ func compileUnits(root string, t buildTarget, modules []string) ([]unit, error) 
 	} else if t.windows {
 		cc = []string{t.cc, "--target=i686-w64-mingw32", "-DXRC_NATIVE_TLS=1", "-fno-emulated-tls"}
 	} else {
-		cc = append(cc, "-fno-pie")
+		cc = append(append(cc, t.flags...), "-fno-pie")
 	}
 	if t.android == "" {
 		cc = append(cc, "-msse2", "-mfpmath=sse")
@@ -730,6 +738,9 @@ func buildRecomp(root, game string, windows bool, android string, jobs int, prog
 			return err
 		}
 	}
+	if t.out == recompPath(root, runtime.GOOS == "windows") {
+		os.Remove(staleFile(root))
+	}
 	progress(100, "ready")
 	return nil
 }
@@ -783,7 +794,10 @@ func linkRecomp(ctx context.Context, root string, t buildTarget, us []unit, prog
 			"-Wl,--image-base=0x400000", "-Wl,--section-start=.gx=0x401000", "-Wl,--section-start=.text=0x1400000", "-Wl,--stack,8388608",
 			"-lws2_32", "-lwinmm", "-luser32", "-lpthread", "-lkernel32", "-ladvapi32")
 	} else {
-		args = append(args, "-Wl,-Ttext-segment=0x08048000", "-Wl,--gc-sections", "-Wl,-z,noexecstack", "-lm", "-lpthread", "-ldl", "-lgcc_s")
+		args = append(args, "-Wl,-Ttext-segment=0x08048000", "-Wl,--gc-sections", "-Wl,-z,noexecstack", "-lm", "-lpthread", "-ldl")
+		if len(t.flags) == 0 {
+			args = append(args, "-lgcc_s")
+		}
 	}
 	if msg, err := toolCommand(ctx, t.link[0], append(args, "-o", tmp)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("linking: %v\n%s", err, tail(msg, 2000))

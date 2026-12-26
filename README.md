@@ -19,19 +19,24 @@ support, the demo levels, restored costumes, new cheats, a new Volcano Rave song
 
 ## Linux
 
-1. Install the compiler and the 32-bit libraries. The recomp is made on your computer, from your game:
-   - Arch, CachyOS, Manjaro (multilib on): `sudo pacman -S clang lib32-glibc lib32-gcc-libs lib32-vulkan-icd-loader lib32-libx11
-     lib32-libxext lib32-libxfixes lib32-libxcursor lib32-libxi lib32-libxrandr lib32-libxss lib32-systemd lib32-libpipewire` and one of
-     `lib32-vulkan-radeon`, `lib32-nvidia-utils`, `lib32-vulkan-intel`
-   - Ubuntu 22.04 and later, Debian 12 and later: `sudo dpkg --add-architecture i386 && sudo apt update && sudo apt install clang gcc-multilib
+1. The game is a 32-bit program and uses the system's own graphics driver, so the system needs a few 32-bit libraries (if you have Steam, most
+   are there). The launcher says what is missing.
+   - Arch, CachyOS, Manjaro (multilib on): `sudo pacman -S lib32-glibc lib32-vulkan-icd-loader lib32-libx11 lib32-libxext lib32-libxfixes
+     lib32-libxcursor lib32-libxi lib32-libxrandr lib32-libxss lib32-systemd lib32-libpulse` and one of `lib32-vulkan-radeon`,
+     `lib32-nvidia-utils`, `lib32-vulkan-intel`
+   - Ubuntu 22.04 and later, Debian 12 and later: `sudo dpkg --add-architecture i386 && sudo apt update && sudo apt install libc6:i386
      libvulkan1:i386 mesa-vulkan-drivers:i386 libx11-6:i386 libxext6:i386 libxfixes3:i386 libxcursor1:i386 libxi6:i386 libxrandr2:i386
      libxss1:i386 libudev1:i386 libpulse0:i386`
-   - Fedora: `sudo dnf install clang glibc-devel.i686 libgcc.i686 vulkan-loader.i686 mesa-vulkan-drivers.i686 libX11.i686
-     libXext.i686 libXfixes.i686 libXcursor.i686 libXi.i686 libXrandr.i686 libXScrnSaver.i686 systemd-libs.i686 pipewire-libs.i686`
-
-   Tried on fresh Ubuntu 22.04, Fedora and Arch systems; Debian and other versions were not.
-2. Unpack `mad2recomp-1.0-linux.tar.gz` and start `./mad2launcher`.
+   - Fedora: `sudo dnf install glibc.i686 vulkan-loader.i686 mesa-vulkan-drivers.i686 libX11.i686 libXext.i686 libXfixes.i686
+     libXcursor.i686 libXi.i686 libXrandr.i686 libXScrnSaver.i686 systemd-libs.i686 pulseaudio-libs.i686`
+2. Download `mad2recomp-1.0-x86_64.AppImage`, make it executable (file manager: *Properties*, or `chmod +x`) and start it.
 3. Go on with *Install* below.
+
+The AppImage brings its own compiler. It works in `~/.local/share/mad2recomp` (about 2 GB with the language files; mods go to `mods/` there).
+After a newer AppImage the *Install* row says *Out of date [Update]*: press it once.
+
+Without the AppImage: unpack `mad2recomp-1.0-linux.tar.gz`, start `./mad2launcher`. It uses the compiler of the system: also install
+`clang lib32-gcc-libs` (Arch), `clang gcc-multilib` (Ubuntu, Debian) or `clang glibc-devel.i686 libgcc.i686` (Fedora).
 
 ## Windows (beta)
 
@@ -50,12 +55,14 @@ Windows user name (the settings are in `%AppData%\mad2recomp-launcher`).
 1. **Game folder**: the one with `Mad2.exe`.
 2. **Extra languages**: choose the folder of the Czech, then the Polish, then the Russian copy (a few seconds each; the folder with
    `Content` in it, or the one with the `.bld` files), or a folder with finished `.lang` files.
+   With `mad2recomp-languages.zip`, all three in one (`tools/ship/make_languages.py` makes it from your `.lang` files): choose the folder it is in,
+   still zipped. Next to the AppImage it is found by itself.
 3. **Install to**: an empty folder. Then press **Install**. Step 1 translates and compiles the engine: about 100 seconds on a 12-thread processor, longer on
    smaller ones. Step 2 makes a compact copy of the game with everything built in: a few minutes and 4.3 GB. Your original is only read and is
    not needed afterwards, except for later updates.
 4. Press **LAUNCH** or **LAUNCH DEMO**.
 
-Updating: unpack the new release into a new folder, move your `patches/languages/*.lang` over, and press **Install [Update]**. Only what changed is done again.
+Updating with the AppImage: start the new one and press **Out of date [Update]**. With the archives: unpack the new release into a new folder, move your `patches/languages/*.lang` over, and press **Install [Update]**. Only what changed is done again.
 
 If something goes wrong, the game's messages are in `~/.config/mad2recomp-launcher/last-run.log` (Windows: `%AppData%\mad2recomp-launcher`).
 

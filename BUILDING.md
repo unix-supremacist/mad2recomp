@@ -15,18 +15,19 @@ From this tree: install Go and what the README lists, run `./launcher/build.sh`,
 3. **Compiling.** clang builds that and `source/runtime/` (Windows API, Direct3D through DXVK, sound, input, mods) as one 32-bit program.
 
 Options: `--jobs N`, `--windows` (cross-compile `bin/mad2-retail.exe`; also needs `i686-w64-mingw32-gcc`; on Windows the compiler in `toolchain/` is used), `CLANG=` another compiler,
+`toolchain/` in this folder (as in the AppImage) is used before the compiler of the system on Linux, too,
 `--android` (`bin/mad2.apk`; needs the Android SDK and NDK, see `docs/ANDROID-NOTES.md`).
 Runtime options are environment variables; `run-retail.sh` shows the common ones. `MAD2_VERBOSE=1` logs a lot more.
 
 | Folder | |
 |---|---|
-| `launcher/` | the launcher: building, installing, settings (Go; `go test ./...`) |
+| `launcher/` | the launcher: building, installing, settings (Go; `go test ./...`). From an AppImage it copies the recomp to `~/.local/share/mad2recomp` first (`appimage.go`) |
 | `source/` | see `source/README.md` |
 | `patches/` | changes to the game's files, as differences to the originals. Not in the repository, but in the release downloads. For a launcher built from this tree: put `mad2recomp-patches.zip` into the main folder (unpacked by `launcher/bundle.go`) |
 | `tools/content/` | makes `patches/`: `build_packs.sh RETAIL DEMO WORK` (needs `developer-packs.zip` unpacked here, a real demo copy and, for the languages, those releases) |
 | `tools/test/` | scripted runs without touching saves or settings: `run_game.sh`, `title_game.sh`, `physics.sh`; Windows programs in Wine: `wine_run.sh`, `wine_game.sh` |
 | `tools/gfx/` | shaders of the picture effects, button pictures |
-| `tools/ship/` | `make_tree.py` writes this tree from a working copy and checks it; `build_parts.sh` makes the libraries, the Windows translator and the Windows compiler folder; `make_release.py` packs the downloads |
+| `tools/ship/` | `build_parts.sh` makes the libraries, the Windows translator and the compiler folders; `make_release.py` packs the downloads, the AppImage too; `make_languages.py` packs your `.lang` files; `common.py` searches the repository for personal paths (run it before a commit) |
 | `android/`, `tools/android/` | finished parts of the Android app and how they are made; test scripts |
 | `lib/` | 32-bit DXVK (native), vkd3d-shader and SDL3; `lib/launcher/` 64-bit SDL3 for the launcher |
 
