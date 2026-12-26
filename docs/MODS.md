@@ -23,6 +23,7 @@ The shipped mods replace the features that used to live inside the C overlay:
 | `mods/game_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Game Effects port: per-level PlayerTeleport, MangoMutate and ObjectShuffle |
 | `mods/input_chaos.lua` | Input Chaos port (`mad2inputeffectsmod` + `mad2chaosmod` + `mad2effectshud`): 10 layered input effects, weighted chaos director, active-effects HUD, settings page |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
+| `mods/text_sound_shuffle.lua` | Text and Sound Shuffle: the game's texts, voice lines, sound effects and music change places, each on its own switch, from all languages if wanted (config `mods/data/text_sound_shuffle.cfg`) |
 
 Shared libraries:
 
@@ -159,6 +160,8 @@ in every mod (`mem` etc. are the same tables as `modloader.mem` etc.).
 | `modloader.module_export(module, name)` | Guest address of an exported module symbol (e.g. a mangled C++ export), or `nil` if missing/forwarded |
 | `modloader.call(addr[, a0, a1, a2, a3])` | Call a translated guest function (up to 4 integer stack arguments on a scratch stack) and return its `eax` integer; `nil` if `addr` is not a translated function. **Can crash the game if misused** |
 | `modloader.call_this(ecx, addr[, a0, a1, a2, a3])` | Same as `call`, but sets guest `ecx` first (thiscall/member functions) |
+| `modloader.read_pack(pack, file)` | A file out of a level pack as a string, e.g. `read_pack("Waterhole", "FRENCH.pak")`: from the override folder if it is there, else from the game folder; `nil` if there is none. The last pack stays open; `read_pack()` closes it |
+| `modloader.pack_ids(pack)` | Table id → `true` of the sounds in a level's `.arc` (the ids are the hashes of their names) |
 | `modloader.time_ms()` | Monotonic milliseconds (integer) |
 | `modloader.save_dir()` | The game save directory (honours `MAD2_SAVE_DIR` / `MAD2_GAME_DIR`) |
 | `modloader.crc32(string)` | Standard CRC-32/IEEE (final XOR included) |
@@ -338,6 +341,13 @@ re-enable/reshuffle or restart for a new order). The mod uses
 `string.format` when logging (the Lua `modloader.log` does not printf-format
 extra arguments).
 
+
+## Text and Sound Shuffle (`mods/text_sound_shuffle.lua`, 2026-12-26)
+
+Switches for texts, voices, effects and music, and one for "all languages" (else only the language being played). A moment after a level is loaded, every text
+is given another text of the same kind (as many numbers and lines, about the same length) out of all levels, and every sound another sound of its own kind.
+Left alone: Yes, No and everything about saving; button pictures; the music of the three levels that go along with their song. "Shuffle again" draws anew;
+switching an option off puts everything back. No file is changed. How it finds texts and sounds in memory is described at the top of the script.
 
 ## Bob-omb Battlefield warps (not a Lua mod, 2026-12-19)
 

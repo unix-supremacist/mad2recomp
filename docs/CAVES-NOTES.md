@@ -23,3 +23,10 @@ The second cave was compared only with the old PC look, not with the Wii.
 `-C Dolphin.Movie.DumpFrames=True`; buttons through a fifo `user/Pipes/p1` (`Device = Pipe/0/p1` in WiimoteNew.ini). New Game in an empty slot starts in Water Caves on that disc.
 
 The levels contain the complete pixel shader source as text (search `artistShadowColor` in an unpacked level.bld): comments, `calculateCastShadow`, `applyCaustic`, `applyFog`.
+
+## Light that stays off (2026-12-26)
+A player reported that this light and the Shaders option stopped after a while, with both still on in the launcher. Not reproduced: after eight levels in one session beta 1 still had both.
+Found while looking, and changed: the list of shaders had 256 places and was never emptied (about 60 used after eight levels, so only a very long session fills it), now 4096 and emptied;
+remembered textures are forgotten when a new one gets their address; and `native_gfx.h` gave up for good when its pictures could not be made once, now it tries again with less, and with the
+player's settings again after a device Reset (`MAD2_GFX_TESTFAIL=n` fails the first n tries, `-n` the first n after a Reset). `MAD2_CAVE_LOG=1` logs the number of shaders.
+What a report needs: `last-run.log` from right after it happened, before the next start. "mad2-gfx: ... look=1" shows that the setting arrived, "mad2-cave: light map" that the light worked.

@@ -28,7 +28,7 @@ typedef struct { u32 tex, surf; int w, h; } GfxRT;
 static struct {
     int init, on, failed;
     int day_cur; double day_from, day_last;         /* see GFX_DAY */
-    int msaa, fxaa, taa, look; float scale, sharpen, la[7];
+    int msaa, fxaa, taa, look, want_msaa; float scale, sharpen, la[7], want_scale;
     u32 dev, bb, bbds; int w, h, rw, rh;             /* back buffer size, world size */
     u32 msrt, ds, dstex, fmt, block, vs, ps[GFX_NPS];
     GfxRT color, tmp[2], hist[2], q[3], day[2], out;
@@ -335,19 +335,28 @@ static int mad2_drop2d(unsigned slot, const u32 *args) {
     else if (slot >= 81 && slot <= 84 && mad2_no2d && rt == bb) { if (mad2_mirror_effective_persp()) seen = 1; else return seen; }
     return 0;
 }
+static int gfx_testfail;      /* MAD2_GFX_TESTFAIL=n: the first n tries to set up fail; -n: the first n after a Reset */
 static int mad2_gfx_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *args) {
     (void)c; mad2_mp_hook(kind, slot, self, args);
-    if (!mad2_gfx.init) { gfx_settings(); const char *e = getenv("MAD2_GFX_TRACE"); mad2_gfx.trace = e ? atoi(e) : -1; mad2_dq.plain = mad2_gfx.trace < 0; }
+    if (!mad2_gfx.init) { gfx_settings(); mad2_gfx.want_msaa = mad2_gfx.msaa; mad2_gfx.want_scale = mad2_gfx.scale; const char *e = getenv("MAD2_GFX_TESTFAIL"); gfx_testfail = e ? atoi(e) : 0; e = getenv("MAD2_GFX_TRACE"); mad2_gfx.trace = e ? atoi(e) : -1; mad2_dq.plain = mad2_gfx.trace < 0; }
     if (mad2_gfx.trace >= 0) gfx_trace(kind, slot, args);
     if (kind == 1 && mad2_drop2d(slot, args)) return 1;
     mad2_cave_hook(kind, slot, self, args);
-    if (!mad2_gfx.on || mad2_gfx.failed) return 0;
+    if (!mad2_gfx.on) return 0;
+    if (kind == 1 && slot == 16) {                    /* Reset: nothing of ours may be left, and the player's own settings get a new chance */
+        gfx_drop(); mad2_gfx.msaa = mad2_gfx.want_msaa; mad2_gfx.scale = mad2_gfx.want_scale; mad2_gfx.failed = 0; if (gfx_testfail < 0) gfx_testfail = -gfx_testfail; return 0;
+    }
+    if (mad2_gfx.failed) return 0;
     if (kind == 2 && (slot == 13 || slot == 15) && self == mad2_gfx.bb && mad2_gfx.world && mad2_gfx.redirected) { gfx_resolve(0); return 0; }  /* back buffer read directly */
     if (kind != 1) return 0;
-    if (slot == 16) { gfx_drop(); return 0; }         /* Reset: nothing of ours may be left */
     if (!mad2_gfx.bb) {
         if (slot != 41) return 0;                     /* start with a whole frame */
-        if (gfx_create(self)) { fprintf(stderr, "mad2-gfx: could not set up, effects are off\n"); gfx_drop(); mad2_gfx.failed = 1; return 0; }
+        if (gfx_testfail > 0 ? gfx_testfail-- : gfx_create(self)) {   /* too little memory, also after a change of the window: again next frame with less, instead of nothing until the next start */
+            gfx_drop();
+            if (mad2_gfx.msaa > 2) mad2_gfx.msaa = 2; else if (mad2_gfx.scale > 1) mad2_gfx.scale = 1; else if (mad2_gfx.msaa) mad2_gfx.msaa = 0; else mad2_gfx.failed = 1;
+            if (mad2_gfx.failed) fprintf(stderr, "mad2-gfx: could not set up, effects are off\n");
+            else fprintf(stderr, "mad2-gfx: could not set up, trying msaa=%d scale=%.2f\n", mad2_gfx.msaa, mad2_gfx.scale);
+            return 0; }
         u32 rt = 0; GFX3(self, 38, 0, GP(&rt)); if (rt) GFX1(rt, 2);
         mad2_gfx.g_rt = rt; mad2_gfx.g_ds = mad2_gfx.bbds; gfx_default_vp(); mad2_gfx.world = 1; gfx_next_jitter();
         if (rt == mad2_gfx.bb) gfx_bind(1);

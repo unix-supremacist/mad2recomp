@@ -33,13 +33,14 @@ more('Mad1_Golf_Here', 'Mad1_Golf_Here'); more('Mad1_Shuffle_Here', 'Mad1_Shuffl
 more('Stop_Now', 'Cheat_GolfStopNow'); more('First_Golf', 'Cheat_Mad1Golf')      # golf ball stops at once; the first game's holes are there (>= 1: bought or by its code)
 for k, v in (('Golf_Div72', 1.0), ('Golf_DivNow', 1000.0)):      # what Ball Speed and Ball Stop divide the ball's speed by every frame, / 1.05 (build_framerate.py; Golf_Div72: native_timestep.h)
     new[k] = k; e.value(k, v, src=e.one('ValueInfo', 'Aspect Ratio'))
+more('Monkey_Magnet', 'Cheat_MonkeyMagnet')      # (build_magnet.py)
 album = e.one('ValueInfo', 'DF_Photo_Album')
 for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
 for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
     try: sc = e.script(u.name(si))
     except (Exception, SystemExit): continue
     pc = e.pcs(sc, 'OpChangeMembership', mirror)
-    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
 # pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
 item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
 one = None; done = 0

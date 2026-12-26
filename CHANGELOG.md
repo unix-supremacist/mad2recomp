@@ -1,9 +1,12 @@
 # Changes
 
-## Next
+## 1.0 beta 2 rc2
 
 - Shuffleboard (Madagascar 2005): the pucks were still invisible with saves in which the crocodile boss is beaten; fixed
 - A new game over an old save no longer keeps the old one's cheats, moves, hats and golf holes
+- New cheat Monkey Magnet: like Coin Magnet, for the monkeys. Code: Monkey, Pink, Monkey, Pink, Lion, Flower, Lion, Flower; also in Duty Free
+- New mod Text and Sound Shuffle: texts, voices, effects and music change places, across all languages if wanted
+- Light effects and the Water Caves in the Wii's colours: two ways they could stay off until the next start are gone (reported by a player; not yet known if it was one of these)
 
 ## 1.0 beta 2 rc1
 

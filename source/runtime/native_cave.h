@@ -7,12 +7,12 @@
 enum { CAVE_FOG, CAVE_BLEND, CAVE_SHADOW, CAVE_DIFF, CAVE_AMB, CAVE_FILL, CAVE_SPEC, CAVE_N };
 static struct {
     int init, want, in; u32 dev;
-    struct { u32 h; signed short r[CAVE_N]; } sh[256];      /* by shader object; r = register or -1 (vertex shaders: r[CAVE_FOG] = fogParams) */
-    u32 pend; int pend_vs; signed short pr[CAVE_N];
+    struct { u32 h; signed short r[CAVE_N]; } sh[4096]; int nsh;      /* by shader object; r = register or -1 (vertex shaders: r[CAVE_FOG] = fogParams) */
+    u32 pend, newt; int pend_vs; signed short pr[CAVE_N];
     u32 ps, vs, lm, tex;
     float p[CAVE_REGS][4], v[256][4];                     /* what the game set */
     unsigned char pd[CAVE_REGS], vd[256];                 /* changed by us on the device */
-    struct { u32 t; int k; } lmk[64]; int lk;             /* textures seen in the light map slot: 0 other, 1 LM_sec1, 2 LM_sec2 */
+    struct { u32 t; int k; } lmk[64]; struct { u32 t; int f; } fl[64]; int lk;             /* textures seen in the light map slot: 0 other, 1 LM_sec1, 2 LM_sec2 */
     float k, tint[3], dif, fill, fog[3], fp[4];
 } mad2_cave;
 
@@ -34,8 +34,15 @@ static void cave_names(u32 fn, int vs, signed short *r) { /* the constant table 
         q += 4 + len;
     }
 }
-static signed short *cave_find(u32 h, int add) {
-    for (unsigned i = (h >> 4) & 255u, n = 0; n < 256; n++, i = (i + 1) & 255u) { if (mad2_cave.sh[i].h == h) return mad2_cave.sh[i].r; if (!mad2_cave.sh[i].h) { if (!add) return NULL; mad2_cave.sh[i].h = h; return mad2_cave.sh[i].r; } }
+static signed short *cave_find(u32 h, int add) {      /* (had 256 places until 2026-12-26: full after some levels, and the light was gone until the next start) */
+    for (unsigned i = (h >> 4) & 4095u, n = 0; n < 4096; n++, i = (i + 1) & 4095u) {
+        if (mad2_cave.sh[i].h == h) return mad2_cave.sh[i].r;
+        if (mad2_cave.sh[i].h) continue;
+        if (!add) return NULL;
+        if (mad2_cave.nsh >= 3500) { memset(mad2_cave.sh, 0, sizeof mad2_cave.sh); mad2_cave.nsh = 0; i = (h >> 4) & 4095u; }
+        if (++mad2_cave.nsh % 100 == 0 && getenv("MAD2_CAVE_LOG")) fprintf(stderr, "mad2-cave: %d shaders\n", mad2_cave.nsh);
+        mad2_cave.sh[i].h = h; return mad2_cave.sh[i].r;
+    }
     return NULL;
 }
 /* light = saturate(blendMode.z * x + 1) becomes saturate(blendMode.z * x + blendMode.w): .w is not used by the game; it gets 1 everywhere else */
@@ -64,10 +71,10 @@ static int cave_lightmap(u32 t) {                         /* which light texture
     mad2_cave.lmk[i].t = t; mad2_cave.lmk[i].k = k; return k;
 }
 static int cave_floor(u32 t) {                            /* the mud floor is the only 512x512 picture under a light map; rock and ceiling have 1024x1024 */
-    static struct { u32 t; int f; } m[64]; static u32 d; if (!t) return 0;
-    unsigned i = (t >> 4) & 63u; if (m[i].t == t) return m[i].f;
+    static u32 d; if (!t) return 0;
+    unsigned i = (t >> 4) & 63u; if (mad2_cave.fl[i].t == t) return mad2_cave.fl[i].f;
     if (!d) d = guest_alloc(32);
-    m[i].t = t; return m[i].f = !gfx_call(t, 17, 3, 0, d, 0, 0, 0, 0, 0, 0) && rd32(d + 24) == 512 && rd32(d + 28) == 512;
+    mad2_cave.fl[i].t = t; return mad2_cave.fl[i].f = !gfx_call(t, 17, 3, 0, d, 0, 0, 0, 0, 0, 0) && rd32(d + 24) == 512 && rd32(d + 28) == 512;
 }
 static void cave_put(int vs, int reg, const float *w) {
     float (*s)[4] = vs ? mad2_cave.v : mad2_cave.p; unsigned char *d = vs ? mad2_cave.vd : mad2_cave.pd;
@@ -101,8 +108,10 @@ static void mad2_cave_hook(int kind, unsigned slot, u32 self, u32 *args) {
         mad2_cave.k = d[0]; memcpy(mad2_cave.tint, d + 1, 12); mad2_cave.dif = d[4]; mad2_cave.fill = d[5]; memcpy(mad2_cave.fog, d + 6, 12); memcpy(mad2_cave.fp, d + 9, 16);
     }
     if (!mad2_cave.want) return;
+    if (mad2_cave.newt > 0x10000u) { u32 t = rd32(mad2_cave.newt); unsigned i = (t >> 4) & 63u; if (mad2_cave.lmk[i].t == t) mad2_cave.lmk[i].t = 0; if (mad2_cave.fl[i].t == t) mad2_cave.fl[i].t = 0; mad2_cave.newt = 0; }
     if (mad2_cave.pend) { u32 h = rd32(mad2_cave.pend); if (h) { signed short *r = cave_find(h, 1); if (r) memcpy(r, mad2_cave.pr, sizeof mad2_cave.pr); } mad2_cave.pend = 0; }
     switch (slot) {
+    case 23: mad2_cave.newt = args[7]; break;             /* CreateTexture: an address may be another picture now */
     case 91: case 106: if (args[1] > 0x10000u) { cave_names(args[1], slot == 91, mad2_cave.pr); mad2_cave.pend = args[2]; if (slot == 106) args[1] = cave_patch(args[1], mad2_cave.pr[CAVE_BLEND]); } break;
     case 92: mad2_cave.vs = args[1]; break;
     case 107: mad2_cave.ps = args[1]; break;

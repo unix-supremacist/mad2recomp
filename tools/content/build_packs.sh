@@ -16,6 +16,7 @@ for l in $ALL; do
 done; for l in $SRC; do [ -f "$W/retail/$l.level.bld" ] || "$ML" --root "$W/root" --raw --extract "$W/retail" $S/$l.bld > /dev/null & done; wait      # (models and scripts are copied from these)
 RELS=(); for x in CZECH POLISH RUSSIAN; do [ -n "${!x}" ] && RELS+=("$x=${!x}"); done
 [ ${#RELS[@]} = 0 ] || { mkdir -p "$W/lang"; python3 "$HERE/../lang/fit_releases.py" prep "$W" "${RELS[@]}"; }
+MONKEYS="Waterhole BraveNewWild ConvoyChase DrMelman MartyRace Watercaves RitesOfPassage DivingLocation_RitesOfPassage Wooing_Gloria"; for l in $MONKEYS; do cp "$W/base/$l.level.bld" "$W/out/"; done      # (build_magnet.py: anew every time, or lines of an earlier run would stay)
 python3 "$HERE/build_global.py" "$W/base" "$W/out"            # first: the others need its list positions
 python3 "$HERE/build_map.py" "$W/retail" "$W/out"
 python3 "$HERE/build_title.py" "$W/base" "$W/out" & P1=$!; python3 "$HERE/build_shop.py" "$W/base" "$W/retail" "$W/out" & P2=$!
@@ -29,6 +30,7 @@ python3 "$HERE/build_sprint.py" "$W/base" "$W/retail" "$W/out"      # behind bui
 python3 "$HERE/build_checkpoints.py" "$W/base" "$W/retail" "$W/out"      # behind build_sprint.py (IslandFever) and build_framerate.py (launch levels)
 python3 "$HERE/build_switcher.py" "$W/base" "$W/out"      # behind build_checkpoints.py (launch levels)
 python3 "$HERE/build_voices.py" "$W/base" "$W/out" beams      # last: Alex's script in levels others have rebuilt
+python3 "$HERE/build_magnet.py" "$W/base" "$W/out" $MONKEYS      # behind everything that changes these levels (not VolcanoRave: its monkeys would interrupt the song)
 python3 "$HERE/build_launch.py" "$W/base" "$W/retail" "$W/out"      # behind everything: joins the finished launch levels (the plane goes into Prepare2Launch)
 python3 "$HERE/build_progress.py" "$W/out" IslandFever Prepare2Launch Prepare2Launch_Plane      # behind everything: free roam leaves the saved story alone
 for l in $LEVELS; do for f in "$W/out/$l".level.bld "$W/out/$l".*.pak; do

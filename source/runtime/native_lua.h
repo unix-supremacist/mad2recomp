@@ -710,6 +710,78 @@ static int lua_ml_data_path(lua_State *L) {
     lua_pushstring(L, path);
     return 1;
 }
+/* ---- modloader.read_pack(pack, file), modloader.pack_ids(pack): the game's own archives (.bld, .arc), as the game itself would open them. The last one used stays
+ * open; read_pack() without arguments closes it. For the shuffler: texts and voices of the other languages. */
+typedef struct { char name[64]; FILE *f; Mad2Pk *pk; u32 h[12]; u8 *tab; u32 ntab; char *nam; } Mad2LuaPack;
+static Mad2LuaPack mad2_lpk;
+static int mad2_lpk_at(u32 off, void *dst, u32 n) {
+    Mad2LuaPack *p = &mad2_lpk;
+    if (p->pk) { if (off > p->pk->size || n > p->pk->size - off) return 0; p->pk->pos = off; return mad2_pk_read(p->pk, dst, n) == n; }
+    return !fseek(p->f, (long)off, SEEK_SET) && fread(dst, 1, n, p->f) == n;
+}
+static void mad2_lpk_close(void) {
+    Mad2LuaPack *p = &mad2_lpk; if (p->pk) mad2_pk_close(p->pk);
+    if (p->f) fclose(p->f);
+    free(p->tab); free(p->nam); memset(p, 0, sizeof *p);
+}
+static int mad2_lpk_open(const char *name) {
+    Mad2LuaPack *p = &mad2_lpk; const char *ov = getenv("MAD2_OVERRIDE_DIR"), *gd = getenv("MAD2_GAME_DIR"); char full[1200];
+    if (p->f && !strcmp(p->name, name)) return 1;
+    mad2_lpk_close();
+    if (!*name || strlen(name) >= sizeof p->name || strpbrk(name, "/\\:")) return 0;
+    if (ov && *ov) { snprintf(full, sizeof full, "%s/Content/Streams/win/%s", ov, name); p->f = fopen_ci(full, "rb"); }
+    if (!p->f && gd && *gd) { snprintf(full, sizeof full, "%s/Content/Streams/win/%s", gd, name); p->f = fopen_ci(full, "rb"); }
+    if (!p->f && gd && *gd) { snprintf(full, sizeof full, "%s/Content/Streams/win/%s.pieces", gd, name); p->f = fopen_ci(full, "rb"); if (p->f && !(p->pk = mad2_pk_open(p->f, full))) { mad2_lpk_close(); return 0; } }
+    if (!p->f) return 0;
+    const u32 *h = p->h;      /* 2 table size, 3 files, 6 + 7 names, 8..10 rows of the three chunk tables */
+    if (!mad2_lpk_at(0, p->h, 48) || h[0] != 0x1a414749u || h[1] != 2 || !h[3] || h[3] > 65536 || h[8] > 1u << 20 || h[9] > 1u << 20 || h[10] > 1u << 20 || h[7] > 1u << 24) { mad2_lpk_close(); return 0; }
+    p->ntab = h[3] * 16 + h[8] * 4 + h[9] * 2 + h[10];
+    if (!(p->tab = malloc(p->ntab + 8)) || !mad2_lpk_at(48, p->tab, p->ntab)) { mad2_lpk_close(); return 0; }
+    if (h[6] && h[7]) { p->nam = malloc(h[7] + 1); if (!p->nam || !mad2_lpk_at(h[6], p->nam, h[7])) { free(p->nam); p->nam = NULL; } else p->nam[h[7]] = 0; }
+    snprintf(p->name, sizeof p->name, "%s", name); return 1;
+}
+static u8 *mad2_lpk_file(const char *file, u32 *size) {      /* malloc'ed */
+    Mad2LuaPack *p = &mad2_lpk; u32 n = p->h[3], i, d[3], o; size_t fl = strlen(file); if (!p->nam || !fl) return NULL;
+    for (i = 0; i < n; i++) {
+        if (4 * i + 4 > p->h[7]) return NULL;
+        memcpy(&o, p->nam + 4 * i, 4); if (o >= p->h[7]) continue;
+        const char *q = p->nam + o; size_t l = strlen(q);
+        if (l >= fl && !strcasecmp(q + l - fl, file) && (l == fl || q[l - fl - 1] == '/' || q[l - fl - 1] == '\\')) break;
+    }
+    if (i == n) return NULL;
+    memcpy(d, p->tab + 4 * n + 12 * i, 12);      /* place, size, first row */
+    if (!d[1] || d[1] > 1u << 26) return NULL;
+    u8 *out = malloc(d[1]), *in = malloc(65536 + 64); int ok = out && in;
+    if (ok && d[2] == 0xffffffffu) ok = mad2_lpk_at(d[0], out, d[1]);
+    else if (ok) {
+        u32 sec = (d[1] + 2047) / 2048, t = sec < 0x80 ? 2 : sec < 0x8000 ? 1 : 0, chunks = (d[1] + 32767) / 32768;
+        const u8 *row = p->tab + 16 * n + (t > 0 ? 4 * p->h[8] : 0) + (t > 1 ? 2 * p->h[9] : 0);
+        if (chunks > p->h[8 + t] || d[2] > p->h[8 + t] - chunks) ok = 0;
+        for (u32 c = 0; ok && c < chunks; c++) {
+            u32 r = d[2] + c, v, z, want = c + 1 < chunks ? 32768 : d[1] - 32768 * c; u16 w;
+            if (t == 2) { v = row[r] & 0x7f; z = row[r] >> 7; } else if (t == 1) { memcpy(&w, row + 2 * r, 2); v = w & 0x7fff; z = w >> 15; } else { memcpy(&v, row + 4 * r, 4); z = v >> 31; v &= 0x7fffffff; }
+            if (!z) { ok = mad2_lpk_at(d[0] + v * 2048, out + 32768 * c, want); continue; }
+            u8 q[2]; ok = mad2_lpk_at(d[0] + v * 2048, q, 2); u32 pn = q[0] << 8 | q[1];
+            ok = ok && pn > 6 && mad2_lpk_at(d[0] + v * 2048 + 2, in, pn);
+            if (ok) { memset(in + pn, 0, 32); ok = mad2_pk_inflate(in + 2, pn - 2, out + 32768 * c, want); }
+        }
+    }
+    free(in); if (!ok) { free(out); return NULL; }
+    *size = d[1]; return out;
+}
+static int lua_ml_read_pack(lua_State *L) {
+    u32 n = 0; u8 *b;
+    if (lua_isnoneornil(L, 1)) { mad2_lpk_close(); return 0; }
+    const char *pack = luaL_checkstring(L, 1), *file = luaL_checkstring(L, 2);
+    if (!mad2_lpk_open(pack) || !(b = mad2_lpk_file(file, &n))) { lua_pushnil(L); return 1; }
+    lua_pushlstring(L, (const char *)b, n); free(b); return 1;
+}
+static int lua_ml_pack_ids(lua_State *L) {
+    if (!mad2_lpk_open(luaL_checkstring(L, 1))) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, (int)mad2_lpk.h[3]);
+    for (u32 i = 0; i < mad2_lpk.h[3]; i++) { u32 v; memcpy(&v, mad2_lpk.tab + 4 * i, 4); lua_pushboolean(L, 1); lua_rawseti(L, -2, (lua_Integer)v); }
+    return 1;
+}
 static int lua_ml_module_base(lua_State *L) {
     const char *name = luaL_checkstring(L, 1);
     Module *m = module_by_name(name);
@@ -2000,7 +2072,7 @@ static const luaL_Reg mad2_lua_ui_funcs[] = {
 };
 static const luaL_Reg mad2_lua_ml_funcs[] = {
     {"log", lua_ml_log}, {"register", lua_ml_register}, {"mods_dir", lua_ml_mods_dir},
-    {"data_path", lua_ml_data_path}, {"module_base", lua_ml_module_base}, {"modules", lua_ml_modules},
+    {"data_path", lua_ml_data_path}, {"read_pack", lua_ml_read_pack}, {"pack_ids", lua_ml_pack_ids}, {"module_base", lua_ml_module_base}, {"modules", lua_ml_modules},
     {"time_ms", lua_ml_time_ms}, {"save_dir", lua_ml_save_dir}, {"crc32", lua_ml_crc32},
     {"module_export", lua_ml_module_export}, {"call", lua_ml_call}, {"call_this", lua_ml_call_this},
     {"on", lua_ml_on}, {"off", lua_ml_off}, {"events", lua_ml_events}, {"emit", lua_ml_emit},

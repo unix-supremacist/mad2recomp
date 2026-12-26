@@ -24,7 +24,7 @@
 static u32 g_heap_top;   /* tentative definition; the real one is further down linux_runtime.c */
 static void mad2_save_dir(char *out, size_t n);
 
-enum { CV_FIXPLANE, CV_VOLCANO, CV_CHECKPOINT, CV_UPWARP, CV_MINIGAMEFIX, CV_GOLF10, CV_GOLF11, CV_GOLF12, CV_MIRROR, CV_SWITCHER, CV_COINMAGNET, CV_SONG4, CV_PIETRO, CV_PALMORT, CV_GOLF72, CV_GOLFNOW, CV_MAD1GOLF,
+enum { CV_FIXPLANE, CV_VOLCANO, CV_CHECKPOINT, CV_UPWARP, CV_MINIGAMEFIX, CV_GOLF10, CV_GOLF11, CV_GOLF12, CV_MIRROR, CV_SWITCHER, CV_COINMAGNET, CV_SONG4, CV_PIETRO, CV_PALMORT, CV_GOLF72, CV_GOLFNOW, CV_MAD1GOLF, CV_MONKEYMAGNET,
        CV_MOVES, /* Alex, Marty, Gloria, Melman */ CV_HATS = CV_MOVES + 4, /* Skipper, Private, Kowalski, Rico */ CV_N = CV_HATS + 4 };
 static struct Mad2CV {
     const char *name;
@@ -40,6 +40,7 @@ static struct Mad2CV {
     { "Cheat_Golf72Stop" },                      /* Ball Speed, block 3b1 */
     { "Cheat_GolfStopNow" },                     /* Ball Stop: all in the golf levels (tools/content/build_framerate.py) */
     { "Cheat_Mad1Golf" },                        /* the first game's minigolf is in the minigame menu: 1 and 2 (block 3b0) */
+    { "Cheat_MonkeyMagnet" },                    /* all in MonkeyPickup.ai (tools/content/build_magnet.py) */
     { "Cheat_Mad1Moves_Alex" }, { "Cheat_Mad1Moves_Marty" }, { "Cheat_Mad1Moves_Gloria" }, { "Cheat_Mad1Moves_Melman" },      /* native_mad1moves.h */
     { "Cheat_Hat_Skipper" }, { "Cheat_Hat_Private" }, { "Cheat_Hat_Kowalski" }, { "Cheat_Hat_Rico" },                      /* tools/content/build_hats.py */
 };
