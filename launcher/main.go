@@ -430,7 +430,7 @@ func (u *ui) value(row int) string {
 		case !in.Complete:
 			return "[Continue]"
 		}
-		if exists(staleFile(u.root)) || u.outdated() {
+		if exists(staleFile(u.root)) || canBuild(u.root) && !recompBuilt(u.root) || u.outdated() {
 			return "Out of date [Update]"
 		}
 		return "Installed [Update]"
