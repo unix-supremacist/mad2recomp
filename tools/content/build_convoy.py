@@ -81,13 +81,16 @@ prompt = next(pc for pc in e.pcs(sc, 'OpChangeMembership', e.one('StringInfo', '
 def add_line(n): o = e.op(sc.ops[prompt + 2], {sc.ops[prompt]: sc.ops[clear]}); e.poke((o.ref, 0x2c), e.clone(u.ptr(cam.ops[shown] + 0x2c), ext={K('DEBUG_Exit'): K(n)})); return o
 e.insert(sc, clear + 2, [is_(1, ('rel', 5)), S(SAVED, 1, 2, 5), add_line('Pause_Level_Hunt'), S(SAVED, 1, 2), add_line('Pause_Level_Chase')])
 tick = clear + 4; assert u.obj_class(sc.ops[tick]) == 'OpCheckValue' and clock in E(tick), tick          # once a second: ...; the line before runs in every frame
-# (not while the debug camera flies: there Y puts the jeep back. Its script says so in "cam flyaround mode"; most of the time this level does not have the Camera Controller at all, so: found and != 0 -> not)
+# (not while the debug camera flies: there Y puts the jeep back. It is the "Flyaround Cam Controller" of global that flies, "cam flyaround mode" says so)
 look = next(pc for pc in e.pcs(sc, 'OpFindVariable', e.one('ActorInfo', 'Jeep_Skipper')) if u.obj_class(sc.ops[pc + 1]) == 'OpSetValue'); name = next(o for o in range(0x24, u.osize(sc.ops[look]), 4) if u.word(sc.ops[look] + o) < len(u.tstr) and u.tstr[u.word(sc.ops[look] + o)] in [u.tstr[u.word(v + 0x2c)] for v in script(e, 'Jeep_Skipper.ai').vars.values()])
-flying = e.op(sc.ops[look], {e.one('ActorInfo', 'Jeep_Skipper'): e.one('ActorInfo', 'Camera Controller')}, br=('rel', 4)); e.words.append(((flying.ref, name), next(i for i, t in enumerate(u.tstr) if t == 'cam flyaround mode')))
+flying = e.op(sc.ops[look], br=('rel', 5)); e.poke((flying.ref, 0x34), e.clone(u.ptr(cam.ops[shown - 1] + 0x34), ext={K('UI Controller'): K('Flyaround Cam Controller')})); e.words.append(((flying.ref, name), next(i for i, t in enumerate(u.tstr) if t == 'cam flyaround mode')))
 test = next(pc for pc in e.pcs(sc, 'OpCheckValue') if u.obj_class(sc.ops[pc - 1]) == 'OpFindVariable' and sc.ops[pc - 1] in e.reach(sc.ops[pc]) and u.word(sc.ops[pc] + 0x2c) == 5)      # IF [found variable] != 0
-still = rel(e, e.const(e.op(sc.ops[test], {sc.ops[test - 1]: flying.ref}, br=('rel', 2)), 0), 5); end = next(pc for pc in range(test, test + 6) if u.obj_class(sc.ops[pc]) == 'OpFlow')
-out4 = e.op(sc.ops[end], br=('rel', 7)); e.words.append(((out4.ref, 0x28), 4))
-e.insert(sc, tick, [is_(1, ('rel', 11)), e.op(cam.ops[Y], br=('rel', 10)), flying, still, out4, e.op(sc.ops[end], br=('rel', 1)), S(SAVED, 1, 2, 5), point(3), S(SAVED, 1, 2), point(4), load()])
+still = rel(e, e.const(e.op(sc.ops[test], {sc.ops[test - 1]: flying.ref}, br=('rel', 3)), 0), 5); end = next(pc for pc in range(test, test + 6) if u.obj_class(sc.ops[pc]) == 'OpFlow')
+# (its script runs first and has ended the camera when this one sees the same Y. So while it flies the once-a-second timer below is set a second ahead, and Y counts only when that is over)
+timer = next(v for v in sc.vars.values() if u.tstr[u.word(v + 0x2c)] == 'TempGameTimer'); count = next(pc for pc in e.pcs(sc, 'OpIncValue') if u.tstr[u.word(next(v for v in sc.vars.values() if v in e.reach(sc.ops[pc])) + 0x2c)] == 'GameTimer'); game = next(v for v in sc.vars.values() if u.tstr[u.word(v + 0x2c)] == 'GameTimer')
+assert u.obj_class(sc.ops[tick + 1]) == 'OpSetValue' and timer in e.reach(sc.ops[tick + 1]) and clock in E(tick + 1); right = lambda pc: next(o for o in range(0x28, u.osize(sc.ops[pc]), 4) if u.ptr(sc.ops[pc] + o) in u.objects and u.obj_class(u.ptr(sc.ops[pc] + o)) == 'ValueRHSVariant')
+over = e.op(sc.ops[tick], br=('rel', 7)); own = e.clone(u.ptr(sc.ops[tick + 1] + right(tick + 1))); e.poke((own, 8), e.clone(u.ptr(u.ptr(sc.ops[tick] + right(tick)) + 8))); e.poke((over.ref, right(tick)), own)      # clock >= timer
+e.insert(sc, tick, [is_(1, ('rel', 13)), flying, still, e.op(sc.ops[tick + 1]), e.op(sc.ops[count], {game: timer}), e.op(sc.ops[end], br=('rel', 1)), over, e.op(cam.ops[Y], br=('rel', 6)), S(SAVED, 1, 2, 5), point(3), S(SAVED, 1, 2), point(4), load()])
 # a hunt or a chase out of the free roam leads back there, not to Waterhole
 e.insert(sc, done, [H(3, 2), point(20), H(4, 2), point(20), S(SP, 20, 4), load(), e.op(sc.ops[done + 1]), e.op(sc.ops[done + 2], br=('end',))])
 # the rocks: gone when they come up, and when the free roam begins

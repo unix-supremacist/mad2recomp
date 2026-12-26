@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 1.0 beta 2 rc4
 
 - New cheat Durian Magnet: in Juicy Juicy the durians fly to Gloria. Code: Hippo, Leaf, Hippo, Leaf, Flower, Lion, Flower, Lion; also in Duty Free and the pause menu
 - New cheat Marty's Kick: B kicks like in the first game and hurts enemies like Alex's roar. Works with Marty's ordinary movement too, the first game is not needed. Code: Zebra, Monkey, Zebra, Monkey, Zebra, Monkey, Zebra, Monkey; also in Duty Free and the pause menu
