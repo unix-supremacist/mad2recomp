@@ -8,6 +8,7 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 |---|---|---|
 | `source/XRC` | xrc, the translator, with changes (`docs/XRC-UPDATES.md`) | public domain (Unlicense), `source/XRC/LICENSE` |
 | `source/runtime/third_party/lua` | Lua 5.4 | MIT |
+| `source/runtime/third_party/bink` | The movie decoder of FFmpeg 7.1.1 (Bink 1 video and sound), cut down to one file; what was changed is written at its top | LGPL 2.1 or later (`COPYING.LGPLv2.1` next to it); its source is in every download, and the player's own compiler builds it in |
 | `source/runtime/third_party/nuklear` | Nuklear | public domain or MIT |
 | `source/runtime/third_party/stb` | stb_vorbis 1.22 (songs of Mad2 in Lemur Rave) | public domain or MIT |
 | `source/third_party/include/SDL3`, `lib/libSDL3.so.0`, `lib/launcher/libSDL3.so.0`; Windows: `SDL3.dll`, `bin/SDL3.dll` | SDL 3.4.22 | zlib |

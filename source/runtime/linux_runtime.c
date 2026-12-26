@@ -3105,6 +3105,7 @@ static int mad2_cxx_throw(XCtx *c) {
  * fmod.dll runs its real mixer against this null-but-timed audio device. */
 #include "native_winmm.h"
 #include "native_audio_sink.h"
+#include "native_bink.h"
 static unsigned short mad2_fcw_init(void) {   /* MAD2_FCW_INIT=hex: experiment with the x87 control word new guest contexts start with */
     static int init_; static unsigned short v_ = 0x37f;
     if (!init_) { init_ = 1; const char *e = getenv("MAD2_FCW_INIT"); if (e) v_ = (unsigned short)strtoul(e, NULL, 16); }
@@ -4697,10 +4698,9 @@ static void imported(XCtx *c, unsigned i) {
         return;
     }
     if (!strncmp(s->name, "_Bink", 5) && strchr(s->name, '@')) {
-        /* binkw32 is not shipped: every call fails soft. _BinkOpen returns NULL
-         * (no movie), so igBinkMovie skips playback instead of the runtime
-         * quitting on an unhandled import. Arg bytes come from the @N suffix. */
+        /* binkw32: the movies (native_bink.h). What it does not know fails soft. Arg bytes come from the @N suffix. */
         u32 nb = (u32)atoi(strrchr(s->name, '@') + 1);
+        if (mad2_movie_call(s->name, c)) { pop_args(c, nb); return; }
         static unsigned nlog;
         if (nlog++ < 20) fprintf(stderr, "mad2-runtime: Bink stub %s (returns 0)\n", s->name);
         c->eax = 0;

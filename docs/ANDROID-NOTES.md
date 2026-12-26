@@ -48,6 +48,6 @@ What the first real phone needed (all in `dxvk-2.5.3-android.patch`, except the 
 Measuring: the manifest allows Android's profiler (`profileable`): `adb shell simpleperf record --app recomp.mad2 --trace-offcpu -e cpu-clock --call-graph fp --duration 5 -o /data/local/tmp/p.data`.
 
 ## Missing
-Touch controls (so nothing after "Press Start" without a controller or keyboard), a settings screen on the phone, movies (as on the PC).
+Touch controls (so nothing after "Press Start" without a controller or keyboard), a settings screen on the phone. Movies: the PC's code is in the app, not tried on a phone yet.
 Tested in the emulator only: title, menus and saving by a scripted pad, New Game into Island Fever, Waterhole, going to the background and back (title screen).
 Not tested on Android at all: a real controller.

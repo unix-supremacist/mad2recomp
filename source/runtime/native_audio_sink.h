@@ -45,6 +45,9 @@ static __typeof__(&SDL_DestroyAudioStream) snk_destroy;
 static __typeof__(&SDL_GetCurrentAudioDriver) snk_driver;
 static __typeof__(&SDL_GetError) snk_err;
 static __typeof__(&SDL_SetAudioStreamFrequencyRatio) snk_ratio;
+static __typeof__(&SDL_SetAudioStreamGain) snk_gain;                  /* these three: the movies (native_bink.h) */
+static __typeof__(&SDL_PauseAudioStreamDevice) snk_pause;
+static __typeof__(&SDL_ClearAudioStream) snk_clear;
 
 static volatile int g_sink_extra;                                     /* 1 = the first game's shuffleboard mixes in (native_mad1shuffle.h) */
 static void mad2_sb_mix(s16 *pcm, u32 frames, u32 ch, u32 rate);
@@ -63,8 +66,8 @@ static u64 mad2_sink_now_ns(void) {
  * MAD2_SINK_RETRY_NS instead of the old behaviour of going silent for the rest of the session. */
 #define MAD2_SINK_RETRY_NS 2000000000ull
 static int g_sink_libs;
-static int mad2_sink_open_device(u32 rate, u32 ch, u32 bits) {
-    if (g_sink_stream) return 1;
+/* the library and its sound part; 0 = no sound (now) */
+static int mad2_sink_ready(void) {
     if (g_sink_failed || getenv("MAD2_SND_OFF")) { g_sink_failed = 1; return 0; }
     if (!g_sink_libs) {
         const char *path = getenv("MAD2_SDL_LIB");
@@ -76,7 +79,8 @@ static int mad2_sink_open_device(u32 rate, u32 ch, u32 bits) {
         SNK_LOAD(snk_init, InitSubSystem); SNK_LOAD(snk_open, OpenAudioDeviceStream);
         SNK_LOAD(snk_resume, ResumeAudioStreamDevice); SNK_LOAD(snk_put, PutAudioStreamData);
         SNK_LOAD(snk_queued, GetAudioStreamQueued); SNK_LOAD(snk_destroy, DestroyAudioStream);
-        SNK_LOAD(snk_ratio, SetAudioStreamFrequencyRatio); SNK_LOAD(snk_driver, GetCurrentAudioDriver); SNK_LOAD(snk_err, GetError);
+        SNK_LOAD(snk_ratio, SetAudioStreamFrequencyRatio); SNK_LOAD(snk_gain, SetAudioStreamGain); SNK_LOAD(snk_pause, PauseAudioStreamDevice); SNK_LOAD(snk_clear, ClearAudioStream);
+        SNK_LOAD(snk_driver, GetCurrentAudioDriver); SNK_LOAD(snk_err, GetError);
 #undef SNK_LOAD
         g_sink_libs = 1;
     }
@@ -86,6 +90,11 @@ static int mad2_sink_open_device(u32 rate, u32 ch, u32 bits) {
         return 0;
     }
     init_ok = 1;
+    return 1;
+}
+static int mad2_sink_open_device(u32 rate, u32 ch, u32 bits) {
+    if (g_sink_stream) return 1;
+    if (!mad2_sink_ready()) return 0;
     SDL_AudioSpec spec;
     memset(&spec, 0, sizeof spec);
     spec.format = bits == 8 ? SDL_AUDIO_U8 : (bits == 32 ? SDL_AUDIO_S32 : SDL_AUDIO_S16);

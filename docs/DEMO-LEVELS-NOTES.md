@@ -51,7 +51,7 @@ the only big part. The textures and the sound are real demo files, not patches.
 - **Tested:** game folder with no `*_Demo` files, ConvoyChase.arc / Waterhole.arc replaced by merged ones (retail + the files above, `tools/arcs/merge_arcs.py`), redirects
   `X_Demo.arc -> X.arc`, `.bld` rebuilt from retail + patch: ConvoyChase_Demo, Waterhole_Demo, title_Demo run; retail ConvoyChase and Waterhole on the merged arcs too.
 - **title_Demo without trailers:** its 16 textures + 2 KB placeholders for the 8 movies merged into title.arc, `title_Demo.arc -> title.arc`: title_Demo and title both show their screens
-  (frames 900 / 1800 / 1300). Placeholders work because movies are not played yet; with real playback they may have to be short valid movies.
+  (frames 900 / 1800 / 1300). Placeholders: `_BinkOpen` refuses what is not a movie, and the game goes on without it (as before 2026-12-26).
 - The base files here (`global.arc`, `global.bld`) have newer dates but are byte-identical to their `.orig` backups.
 - **Packing:** use the launcher's packer with the RETAIL .bld as container (`iga.RepackFromArchive`, see `tools/arcs/repack_from_retail/`): same row tables as the
   original demo archive, and it runs. Packing the folder with mad2repack2 gives a ConvoyChase_Demo.bld that crashes at boot (the bug described below).

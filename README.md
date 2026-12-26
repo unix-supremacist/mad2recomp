@@ -68,7 +68,6 @@ If something goes wrong, the game's messages are in `~/.config/mad2recomp-launch
 
 ## Known limits
 
-- Movies are not played.
 - The levels of the first game are a test and not finished.
 - Android: an app can be made and copied to a phone ([docs/ANDROID-NOTES.md](docs/ANDROID-NOTES.md)). It was installed on one phone so far and needs a controller.
 

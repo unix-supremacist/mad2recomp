@@ -42,7 +42,7 @@ What would move to global.arc:
 - **2-3 copies: 666 files, 409 MB saved, global +395 MB:** Prepare2Launch + _Plane 137 (cutscenes 63, sounds 74), intro.bik in title + DutyFree 82, planecrash.bik in DutyFree + Prepare2Launch_Plane 47,
   MartyRace + Waterhole 43, penguins + penguins2 42, DivingLocation_RitesOfPassage + RitesOfPassage 10, map + penguins + penguins2 9, hippo_grotto_v1.snds in Credits + global 8, rest under 6 each.
 - Loading screens: 66 of the 72 that differ between retail and demo/Russian global.arc have the same size, most sampled ones differ in 4 bytes; use retail's.
-- Movies: title finds its movies when they are only in global.arc, but playback is not implemented yet, so playing one from there is untested.
+- Movies: title finds its movies when they are only in global.arc; since 2026-12-26 they play (MOVIES.md), the logo from global.arc too.
 
 Russian so far: `RUSSIAN.pak` per level (UTF-16 text like the others) + `/russian/` streams, all under new names, so nothing collides. Font, text, language selection and tests: `LANGUAGE-NOTES.md`.
 

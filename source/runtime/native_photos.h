@@ -217,6 +217,10 @@ static int mad2_ph_read(const char *path, Mad2Pic *out) {
 static int mad2_ph_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("MAD2_PHOTOS"); v = !(e && *e == '0'); } return v; }
 static int mad2_ph_frame(u8 *bits, s32 pitch, u32 w, u32 h, int put) {      /* put 0: may only read; returns 1 = call again to write */
     if (!w || !h || w > PH_MAX || h > PH_MAX || (u32)abs(pitch) < w * 4) return 0;
+    if (!put) {      /* the credits take every frame: no photos, and the work below would halve the frame rate */
+        static struct timespec was; static int run; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+        run = (t.tv_sec - was.tv_sec) * 1000 + (t.tv_nsec - was.tv_nsec) / 1000000 < 100 ? run + 1 : 0; was = t; if (run > 30) return 0;
+    }
     static int crop; int more = 0; pthread_mutex_lock(&mad2_ph_mu);
     if (mad2_ph_ready == 1 && mad2_ph_stored && rd32(mad2_ph_stored + 0x24) == 2u && mad2_ph_put.rgb && !put) more = 1, crop = 0;
     else if (put) {
