@@ -20,6 +20,9 @@ get 154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff binutils-2.
 get 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be llvm-mingw-linux.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
 get 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 get ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+get 4c4f6df4647c9f01f871d7edd3716d8aeeffda9d22ffbebe3fccd95a6ab52c95 type2-runtime-20251108.tar.gz https://github.com/AppImage/type2-runtime/archive/refs/tags/20251108.tar.gz
+get 70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0 fuse-3.15.0.tar.xz https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz
+get db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3 squashfuse-0.5.2.tar.gz https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz
 
 # --- libraries (in Debian 12)
 tar xf dl/SDL3-3.4.22.tar.gz -C work
@@ -54,6 +57,6 @@ cp $L/LICENSE.TXT $T/licenses/LLVM-and-mingw-w64.txt; cp work/w64/COPYING.MinGW-
 bsdtar -xOf dl/binutils-2.47.tar.xz binutils-2.47/COPYING3 > $T/licenses/binutils-GPL-3.txt
 
 # --- sources of the LGPL and GPL parts, offered next to the release
-cp dl/vkd3d-2.0.tar.xz dl/vkd3d-1.18.tar.xz dl/binutils-2.47.tar.xz dl/wine-11.23.tar.xz sources/; cp work/setup.sh work/vkd3d_linux.sh work/vkd3d_windows.sh sources/
+cp dl/vkd3d-2.0.tar.xz dl/vkd3d-1.18.tar.xz dl/binutils-2.47.tar.xz dl/wine-11.23.tar.xz dl/type2-runtime-20251108.tar.gz dl/fuse-3.15.0.tar.xz dl/squashfuse-0.5.2.tar.gz sources/; cp work/setup.sh work/vkd3d_linux.sh work/vkd3d_windows.sh sources/
 tar cJf sources/w64devkit-2.12.1-binutils-patches.tar.xz -C work/w64 Dockerfile src/binutils
 echo "parts are in $P"

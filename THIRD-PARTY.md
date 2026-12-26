@@ -27,7 +27,7 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | AppImage: `toolchain/bin/ld` | GNU binutils 2.47, unchanged | GPL 3 or later, `toolchain/licenses/` |
 | AppImage: `toolchain/sysroot` | 32-bit glibc 2.36, libgcc 12 and Linux headers of Debian 12 | LGPL 2.1 or later; GPL 3 with the GCC runtime exception; GPL 2 with the syscall note |
 | AppImage: `toolchain/lib/libz.so.1`, `libzstd.so.1` | zlib, Zstandard (Debian 12) | zlib; BSD |
-| AppImage: the file's start | type2-runtime 20251108 (AppImage project) | MIT |
+| AppImage: the file's start | type2-runtime 20251108 (AppImage project); in it libfuse 3.15 with their patch, squashfuse 0.5.2, zstd, zlib, mimalloc, musl | MIT; libfuse LGPL 2.1, squashfuse and zstd BSD, zlib, MIT |
 | `icons/kenney` | Input Prompts by Kenney | CC0, `icons/kenney/License.txt` |
 
 **Not free, belongs to the owners of the game** (Activision, DreamWorks, Toys for Bob):
