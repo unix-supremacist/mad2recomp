@@ -58,6 +58,7 @@ static int mad2_cv_on_flag;       /* thread running */
 
 static pthread_mutex_t mad2_cv_lvl_mu = PTHREAD_MUTEX_INITIALIZER;
 static char mad2_cv_level[96];
+static volatile unsigned mad2_cv_loads;      /* levels opened so far: also counts when the same one is loaded again (Restart) */
 
 /* CreateFile hook: remember the last level archive (anything under Streams/win that is not global.bld). */
 static void mad2_cv_note_open(const char *path) {
@@ -70,7 +71,7 @@ static void mad2_cv_note_open(const char *path) {
     memcpy(b, p, k); b[k] = 0;
     if (strchr(b, '/') || !strcasecmp(b, "global")) return;
     pthread_mutex_lock(&mad2_cv_lvl_mu);
-    snprintf(mad2_cv_level, sizeof mad2_cv_level, "%s", b);
+    snprintf(mad2_cv_level, sizeof mad2_cv_level, "%s", b); mad2_cv_loads++;
     pthread_mutex_unlock(&mad2_cv_lvl_mu);
 }
 
@@ -418,8 +419,7 @@ static void *mad2_cv_thread(void *arg) {
         /* 3d. Coin Magnet (MAD2_COINMAGNET=1 forces it on, for tests) */
         if (ms % 100 == 0) {
             static int cm_force = -1; if (cm_force < 0) { const char *e = getenv("MAD2_COINMAGNET"); cm_force = e && !strcmp(e, "1"); }
-            char lv[96]; pthread_mutex_lock(&mad2_cv_lvl_mu); snprintf(lv, sizeof lv, "%s", mad2_cv_level); pthread_mutex_unlock(&mad2_cv_lvl_mu);
-            mad2_cm_tick(cm_force || mad2_cv_on(CV_COINMAGNET), lv, ms);
+            mad2_cm_tick(cm_force || mad2_cv_on(CV_COINMAGNET), mad2_cv_loads, ms);
         }
         /* 4. Minigame Mode Fix */
         if (mad2_cv_on(CV_MINIGAMEFIX)) {

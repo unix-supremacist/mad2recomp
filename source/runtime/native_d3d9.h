@@ -455,6 +455,7 @@ static int mad2_native_upload_geometry(u32 fmt, u32 sw, u32 sh,
 /* MAD2_POSTRACE=file: one line per frame: seconds, player x y z (frame-rate tests: tools/test/physics.sh) */
 static u32 g_heap_top;      /* linux_runtime.c */
 static void mad2_mad1_moves(void);       /* native_mad1moves.h */
+static void mad2_cm_frame(void);         /* native_coinmagnet.h */
 static void mad2_mad1_golf(void); static void mad2_mad1_level(void);        /* native_mad1golf.h */
 static void mad2_postrace(void) {
     static FILE *f; static int init; static const u32 ch[6] = { 0x1C, 0x20, 0x148, 0x8, 0x160, 0x54 };
@@ -479,8 +480,10 @@ static void mad2_postrace(void) {
             if (hi) for (u32 w = 0x80000000u; na < 64 && w < end; w += 4) { u32 v = rd32(w + 8); if (v < lo || v > hi || !is[(v >> 2) & 0xffff] || memcmp(xrc_mem + v, nm, l) || rd32(w) - 0x44000000u >= 0x20000u || !MAD2_IN(rd32(w + 0x148))) continue; act[na++] = w; }
         }
         struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
-        for (int i = 0; i < na; i++) { u32 b = rd32(act[i] + 0x148); if (!MAD2_IN(b)) continue; b = rd32(b + 8); if (!MAD2_IN(b)) continue; b = rd32(b + 0x160); if (!MAD2_IN(b)) continue; b = rd32(b + 0x54); if (!MAD2_IN(b)) continue;
-            float p[3]; memcpy(p, xrc_mem + b + 0xd0, 12); if (p[0] || p[2]) fprintf(f, "%.4f %x %.3f %.3f %.3f\n", t.tv_sec + t.tv_nsec * 1e-9, act[i], p[0], p[1], p[2]); }
+        for (int i = 0; i < na; i++) { float p[3]; memcpy(p, xrc_mem + act[i] + 0x90, 12);      /* where it is drawn (coins have no body that moves) */
+            if (p[0] || p[2]) fprintf(f, "%.4f %x %.3f %.3f %.3f\n", t.tv_sec + t.tv_nsec * 1e-9, act[i], p[0], p[1], p[2]); }
+        for (int i = 0; i < 6 && a >= 0x10000u; i++) a = rd32(a + ch[i]);      /* and the player, as actor 0 */
+        if (a >= 0x10000u) { float p[3]; memcpy(p, xrc_mem + a + 0xd0, 12); fprintf(f, "%.4f 0 %.3f %.3f %.3f\n", t.tv_sec + t.tv_nsec * 1e-9, p[0], p[1], p[2]); }
         #undef MAD2_IN
         return;
     } else for (int i = 0; i < 5 && a >= 0x10000u; i++) a = rd32(a + ch[i]);
@@ -874,7 +877,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
             }
         }
     }
-    if (kind == 1 && slot == 17) { if (mad2_native_presents == 1500) mad2_check_bind(); mad2_framelog(0); mad2_postrace(); mad2_mad1_moves(); mad2_mad1_golf(); mad2_mad1_level(); mad2_fps_limit(); }      /* the wait counts as "present" in the log */
+    if (kind == 1 && slot == 17) { if (mad2_native_presents == 1500) mad2_check_bind(); mad2_framelog(0); mad2_postrace(); mad2_cm_frame(); mad2_mad1_moves(); mad2_mad1_golf(); mad2_mad1_level(); mad2_fps_limit(); }      /* the wait counts as "present" in the log */
     if (kind == 1 && slot == 17) {
         if (args[3]) args[3] = mad2_native_hwnd;
         if (mad2_sdl_pump) mad2_sdl_pump();   /* once per Present: always pump */

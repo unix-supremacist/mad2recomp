@@ -13,7 +13,7 @@ static void mad2_cursor_draw(u32 dev) {
         for (slot = 0; slot < MAD2_LUA_MAX_TEXTURES && g_lua.tex[slot].used; slot++) {}
         if (slot >= MAD2_LUA_MAX_TEXTURES) { slot = -1; return; }
         Mad2LuaTex *t = g_lua.tex + slot; int n = mad2_cur_w * mad2_cur_h; memset(t, 0, sizeof *t); if (!(t->pixels = malloc((size_t)n * 4))) { slot = -1; return; }
-        for (int i = 0; i < n; i++) { u32 c = mad2_cur_px[i]; unsigned char *o = t->pixels + 4 * i; o[0] = c >> 16; o[1] = c >> 8; o[2] = c; o[3] = c >> 24; }
+        memcpy(t->pixels, mad2_cur_px, (size_t)n * 4);      /* both B,G,R,A */
         t->used = 1; t->w = mad2_cur_w; t->h = mad2_cur_h; strcpy(t->path, ":pointer"); if (slot >= g_lua.ntex) g_lua.ntex = slot + 1;
     }
     if (!g_lua.dev) g_lua.dev = dev;

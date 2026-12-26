@@ -176,6 +176,9 @@ static void mad2_oob_teleport(float x, float y, float z, int warp) {
 
 /* The call from ActorRTLib: run the real probe, then decide. Returns 1 (handled). */
 static int mad2_oob_check_for_ground(XCtx *c, u32 target) {
+    static unsigned loads; if (loads != mad2_cv_loads) {      /* another level, or the same one again: the old player is gone, and so is a warp that was under way */
+        loads = mad2_cv_loads; mad2_oob.player_actor = mad2_oob.player_mtx = mad2_oob.player_corpus = 0; mad2_oob.pos_valid = mad2_oob.was_grounded = mad2_oob.have_prev = 0;
+        mad2_oob.tp_pending = mad2_oob.sky_tp_active = 0; memset(mad2_oob.vel, 0, sizeof mad2_oob.vel); }
     u32 ra = rd32(c->esp);
     if (ra < mad2_oob.actor_rt->base || ra >= mad2_oob.actor_rt->base + mad2_oob.actor_rt->size) return 0;   /* only ActorRTLib's calls */
     XFn f = translation_of(target);

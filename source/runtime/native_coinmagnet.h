@@ -8,15 +8,22 @@
  * C2 is found by pointers, never by address: Coin_PickupDistance <- value stack <- right side <- C1 <- value stack <- C2. All 21 retail
  * levels with Generic_Coin.ai have exactly one match (checked 2026-12-22). Only one pointer is ever written, and only after the whole chain checks out.
  *
+ * And how it slides (same place in all 13 levels with coins, checked 2026-12-26): when a coin comes into the range, its distance is run down to 0 at
+ * a fixed speed (25), and every frame the coin is SET to that distance:
+ *     C2+5: SET state = own distance to player     C2+9: SET own distance to player = state
+ * A player who walks towards the coin faster than that is closer than "state" says, and the coin is pushed away from them. From 7 units nobody sees it,
+ * from 50 everybody does. So the magnet also points the right side of C2+9 at "own distance to player - step" (step = 45 * frame time): only ever closer.
+ *
  * Object layout used (32-bit words): op check value: +0x28 left stack, +0x2c relation (0 = "<="), +0x30 right side;
- * right side: +0x08 -> value stack; stack: +0x08 count, +0x14 -> array of objects, (right side only) +0x1c type, +0x20 constant. */
+ * set value: +0x24 left stack, +0x28 right side; right side: +0x08 -> value stack, +0x0c operator (-1 none, 1 minus), +0x10 -> second value stack; stack: +0x08 count, +0x14 -> array of objects, (right side only) +0x1c type, +0x20 constant. */
 #ifndef NATIVE_COINMAGNET_H
 #define NATIVE_COINMAGNET_H
 static u32 guest_try_alloc(u32 n);
 
 #define MAD2_CM_SPAN 0x01000000u      /* a level's script objects lie in one block of a few MB */
 #define MAD2_CM_MAX 8
-static struct { u32 op, orig, mine; } mad2_cm[MAD2_CM_MAX];
+static struct { u32 op, orig, mine, set, sorig, smine; } mad2_cm[MAD2_CM_MAX];
+static volatile u32 mad2_cm_step;       /* the constant "step", kept by mad2_cm_frame() */
 static int mad2_cm_n, mad2_cm_new;      /* new: checks found since the level (or the cheat) started */
 
 static int mad2_cm_ptr(u32 a) { return a >= 0x80000000u && a < g_heap_top - 0x40u && !(a & 3u); }
@@ -61,6 +68,36 @@ static u32 mad2_cm_constant(u32 orig) {
     return v;
 }
 
+/* the slide's last line (see above) for the check op C2; 0 = not found, then only the range changes */
+static u32 mad2_cm_slide(u32 op, u32 lo, u32 hi, u32 *orig, u32 *mine) {
+    u32 at = lo, p;
+    while ((p = mad2_cm_next(op, &at, hi))) {                                   /* p: the script's list of ops */
+        if (p + 0x28 > hi || p < lo + 0xa0) continue;
+        u32 a = rd32(p + 0x14), b = rd32(p + 0x24), c = rd32(p + 0x10); if (!mad2_cm_ptr(a) || !mad2_cm_ptr(b) || !mad2_cm_ptr(c) || rd32(a) != rd32(b) || rd32(a) != rd32(c)) continue;
+        u32 ra = rd32(a + 0x28), rb = rd32(b + 0x28), L = rd32(b + 0x24); if (!mad2_cm_ptr(ra) || !mad2_cm_ptr(rb) || !mad2_cm_ptr(L) || rd32(ra) != rd32(rb)) continue;
+        u32 sa = rd32(ra + 8); if (!mad2_cm_ptr(sa) || rd32(ra + 0xc) != ~0u || rd32(rb + 0xc) != ~0u) continue;
+        u32 n = rd32(sa + 8); if (n < 1 || n > 4 || n != rd32(L + 8) || memcmp(xrc_mem + rd32(sa + 0x14), xrc_mem + rd32(L + 0x14), 4 * n)) continue;      /* both: own distance */
+        u32 type = 0;                                                           /* what a number with a fraction is: from the lines before, "SET ... = 1.75" (2.75, 3.75) */
+        for (u32 j = 4; j <= 0xa0 && !type; j += 4) {
+            u32 q = rd32(p - j), r, k; if (!mad2_cm_ptr(q) || rd32(q) != rd32(a) || !mad2_cm_ptr(r = rd32(q + 0x28)) || !mad2_cm_ptr(k = rd32(r + 8))) continue;
+            if (!rd32(k + 8) && (rd32(k + 0x20) == 0x3fe00000u || rd32(k + 0x20) == 0x40300000u || rd32(k + 0x20) == 0x40700000u)) type = rd32(k + 0x1c);
+        }
+        u32 v = type ? guest_try_alloc(0x60) : 0; if (!v) return 0;
+        memcpy(xrc_mem + v, xrc_mem + ra, 0x1c); memcpy(xrc_mem + v + 0x20, xrc_mem + sa, 0x28);
+        for (u32 o = 8; o <= 0x14; o += 4) wr32(v + 0x20 + o, 0);
+        wr32(v + 0x3c, type); wr32(v + 0x40, 0); wr32(v + 0xc, 1); wr32(v + 0x10, v + 0x20);
+        wr32(v + 4, rd32(v + 4) + 0x10000u); wr32(v + 0x24, rd32(v + 0x24) + 0x10000u); wr32(sa + 4, rd32(sa + 4) + 1);
+        mad2_cm_step = v + 0x40; *orig = rb; *mine = v; return b;
+    }
+    return 0;
+}
+/* game thread, once a frame */
+static void mad2_cm_frame(void) {
+    static double last; double dt = mad2_game_clock - last; last = mad2_game_clock; u32 a = mad2_cm_step;
+    if (!a || dt <= 0) return;
+    float f = dt > 0.08 ? 3.6f : (float)dt * 45.0f; u32 u; memcpy(&u, &f, 4); wr32(a, u);      /* (a coin is picked up from 4 units on) */
+}
+
 static void mad2_cm_scan(void) {
     static const char nm[] = "Coin_PickupDistance";
     u32 top = g_heap_top;
@@ -83,8 +120,8 @@ static void mad2_cm_scan(void) {
                     if (known) continue;
                     mad2_cm_new++;
                     int k = mad2_cm_n < MAD2_CM_MAX ? mad2_cm_n++ : 0;
-                    mad2_cm[k].op = op; mad2_cm[k].orig = r; mad2_cm[k].mine = mad2_cm_constant(r);
-                    fprintf(stderr, "mad2-coinmagnet: coin script check at %08x\n", op);
+                    mad2_cm[k].op = op; mad2_cm[k].orig = r; mad2_cm[k].mine = mad2_cm_constant(r); mad2_cm[k].set = mad2_cm_slide(op, lo, hi, &mad2_cm[k].sorig, &mad2_cm[k].smine);
+                    fprintf(stderr, "mad2-coinmagnet: coin script check at %08x, slide at %08x\n", op, mad2_cm[k].set);
                 }
             }
         }
@@ -92,17 +129,18 @@ static void mad2_cm_scan(void) {
 }
 
 /* every 100 ms from the cheat thread */
-static void mad2_cm_tick(int on, const char *level, unsigned long ms) {
-    static char lv[96]; static unsigned long since, next; static int was;
-    if (strcmp(lv, level)) { snprintf(lv, sizeof lv, "%s", level); since = ms; next = ms + 1500; mad2_cm_new = 0; }
+static void mad2_cm_tick(int on, unsigned loads, unsigned long ms) {
+    static unsigned lv; static unsigned long since, next; static int was;
+    if (lv != loads) { lv = loads; since = ms; next = ms + 1500; mad2_cm_new = 0; mad2_cm_n = 0; mad2_cm_step = 0; }      /* (Restart loads the same level again: other objects) */
     if (on && !was) { since = ms; next = ms; mad2_cm_new = 0; }
     was = on;
     /* a level takes a while to load: look every 2.5 s until its coin script turned up, for a minute at most (levels without coins). Reading all memory costs frame time. */
     if (on && !mad2_cm_new && ms >= next && ms - since < 60000) { mad2_cm_scan(); next = ms + 2500; }
     for (int k = 0; k < mad2_cm_n; k++) {
         u32 r = rd32(mad2_cm[k].op + 0x30);
-        if (!mad2_cm[k].mine || (r != mad2_cm[k].orig && r != mad2_cm[k].mine)) { mad2_cm[k] = mad2_cm[--mad2_cm_n]; k--; continue; }   /* level gone */
+        if (!mad2_cm[k].mine || (r != mad2_cm[k].orig && r != mad2_cm[k].mine)) { mad2_cm[k] = mad2_cm[--mad2_cm_n]; k--; if (!mad2_cm_n) { mad2_cm_new = 0; since = ms; next = ms + 1500; } continue; }   /* level gone: look again */
         u32 want = on ? mad2_cm[k].mine : mad2_cm[k].orig;
+        if (mad2_cm[k].set) { u32 q = rd32(mad2_cm[k].set + 0x28), w = on ? mad2_cm[k].smine : mad2_cm[k].sorig; if (q != w && (q == mad2_cm[k].sorig || q == mad2_cm[k].smine)) wr32(mad2_cm[k].set + 0x28, w); }
         if (r != want) { wr32(mad2_cm[k].op + 0x30, want); fprintf(stderr, "mad2-coinmagnet: %s at %08x\n", on ? "ON" : "off", mad2_cm[k].op); }
     }
 }
