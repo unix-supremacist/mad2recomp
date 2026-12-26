@@ -513,7 +513,8 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
         unsigned long el = (unsigned long)(ts_.tv_sec - start_monotonic) * 1000ul + (unsigned long)(ts_.tv_nsec / 1000000);
         for (int i = 0; i < nev; i++) if (el >= ev[i].t && el < ev[i].t + ev[i].d) {
             mad2_kb_used = 0; mask |= (u16)ev[i].m; mad2_xi_put16(state + 4, mask);
-            /* stick bits: 0x10000 left, 0x20000 right, 0x40000 up, 0x80000 down */
+            /* stick bits: 0x10000 left, 0x20000 right, 0x40000 up, 0x80000 down; 0x400000 left trigger, 0x800000 right trigger */
+            if (ev[i].m & 0xc00000) { u16 tr = (u16)((ev[i].m & 0x400000 ? 0xff : 0) | (ev[i].m & 0x800000 ? 0xff00 : 0)); mad2_xi_put16(state + 6, tr); }
             if (ev[i].m & 0x300000) {      /* 0x100000 / 0x200000: the left stick goes round, clockwise / the other way, MAD2_PAD_SPIN="rounds a second,reports a second" (2,125: a usual controller) */
                 static double turn = 2, rate = 125; static int k; if (!k) { k = 1; const char *e = getenv("MAD2_PAD_SPIN"); if (e) sscanf(e, "%lf,%lf", &turn, &rate); }
                 double w = floor((ts_.tv_sec - start_monotonic + ts_.tv_nsec * 1e-9) * rate) / rate * turn * 6.283185307; if (ev[i].m & 0x200000) w = -w;

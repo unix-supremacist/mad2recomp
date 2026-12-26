@@ -871,6 +871,31 @@ static int lua_ml_call_this(lua_State *L) {
     lua_pushinteger(L, (lua_Integer)call_guest_ecx(addr, ecx, a0, a1, a2, a3, esp));
     return 1;
 }
+/* characters: play as any object of the level (native_charswitch.h). The work is done between two ticks; a call here only asks for it. */
+static int lua_ch_list(lua_State *L) {
+    mad2_ch.used = 1; u32 now = mad2_ch.ready ? ch_player() : 0; lua_createtable(L, mad2_ch.n, 0);
+    for (int i = 0; i < mad2_ch.n; i++) { struct ch_one *c = &mad2_ch.c[i]; static const char *const K[] = { "player", "had", "other" }; if (!t60_ok(c->a, 0x170)) continue;
+        lua_createtable(L, 0, 9); lua_pushinteger(L, c->a); lua_setfield(L, -2, "actor"); lua_pushstring(L, c->name); lua_setfield(L, -2, "name"); lua_pushstring(L, c->script); lua_setfield(L, -2, "script"); lua_pushstring(L, K[c->kind]); lua_setfield(L, -2, "kind");
+        lua_pushboolean(L, c->a == now); lua_setfield(L, -2, "playing"); lua_pushboolean(L, c->failed); lua_setfield(L, -2, "failed"); lua_pushinteger(L, ch_state(c->a)); lua_setfield(L, -2, "state");
+        for (int k = 0; k < 3; k++) { char n[2] = { (char)('x' + k), 0 }; lua_pushnumber(L, GF(c->a + CH_WORLD + 0x30 + 4 * k)); lua_setfield(L, -2, n); }
+        lua_rawseti(L, -2, lua_rawlen(L, -2) + 1); }
+    return 1;
+}
+static int lua_ch_ask(int r) { mad2_ch.used = 1; if (mad2_ch.req) return 0; mad2_ch.req = r; return 1; }
+static int lua_ch_switch(lua_State *L) {      /* an actor of the list, or a name */
+    u32 a = 0; if (lua_isinteger(L, 1)) a = (u32)lua_tointeger(L, 1); else { const char *n = luaL_checkstring(L, 1); for (int i = 0; i < mad2_ch.n && !a; i++) if (!strcasecmp(mad2_ch.c[i].name, n)) a = mad2_ch.c[i].a; }
+    if (!ch_known(a)) { mad2_ch.used = 1; lua_pushboolean(L, 0); return 1; } if (!mad2_ch.req) mad2_ch.req_a = a; lua_pushboolean(L, lua_ch_ask(CHR_ACTOR)); return 1;
+}
+static int lua_ch_next(lua_State *L) { lua_pushboolean(L, lua_ch_ask(luaL_optinteger(L, 1, 1) < 0 ? CHR_PREV : CHR_NEXT)); return 1; }
+static int lua_ch_respawn(lua_State *L) { lua_pushboolean(L, lua_ch_ask(CHR_RESPAWN)); return 1; }
+static int lua_ch_remove(lua_State *L) { lua_pushboolean(L, lua_ch_ask(CHR_REMOVE)); return 1; }
+static int lua_ch_status(lua_State *L) { lua_pushstring(L, mad2_ch.msg); lua_pushboolean(L, ch_p.t != 0 || mad2_ch.req); return 2; }
+static int lua_ch_options(lua_State *L) {      /* { all = , keep_place = , camera = , frames = } */
+    luaL_checktype(L, 1, LUA_TTABLE); mad2_ch.used = 1; static const char *const N[] = { "all", "keep_place", "camera" }; int *v[] = { &mad2_ch.all, &mad2_ch.keep, &mad2_ch.camera };
+    for (int i = 0; i < 3; i++) { if (lua_getfield(L, 1, N[i]) != LUA_TNIL) *v[i] = lua_toboolean(L, -1); lua_pop(L, 1); }
+    if (lua_getfield(L, 1, "frames") == LUA_TNUMBER) { int f = (int)lua_tointeger(L, -1); mad2_ch.frames = f < 20 ? 20 : f > 1200 ? 1200 : f; } lua_pop(L, 1); return 0;
+}
+static const luaL_Reg mad2_lua_characters[] = { { "list", lua_ch_list }, { "switch", lua_ch_switch }, { "next", lua_ch_next }, { "respawn", lua_ch_respawn }, { "remove", lua_ch_remove }, { "status", lua_ch_status }, { "options", lua_ch_options }, { NULL, NULL } };
 static int lua_ml_on(lua_State *L) {
     const char *event = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
@@ -2151,10 +2176,11 @@ static void mad2_lua_init(void) {
     }
     lua_setfield(L, -2, "input");
     luaL_newlib(L, mad2_lua_cv_funcs); lua_setfield(L, -2, "cheatvars");
+    luaL_newlib(L, mad2_lua_characters); lua_setfield(L, -2, "characters");
     luaL_newlib(L, mad2_lua_gfx_funcs); lua_setfield(L, -2, "gfx");
     lua_setglobal(L, "modloader");
     lua_getglobal(L, "modloader");
-    static const char *subs[] = { "mem", "input", "cheatvars", "gfx" };
+    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "characters" };
     for (unsigned i = 0; i < sizeof subs / sizeof subs[0]; i++) {
         lua_getfield(L, -1, subs[i]);
         lua_setglobal(L, subs[i]);

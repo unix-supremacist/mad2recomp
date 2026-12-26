@@ -644,6 +644,18 @@ static void mad2_menu_render_graphics(struct nk_context *ctx) {
     nk_layout_row_dynamic(ctx, 8, 1);
     nk_spacing(ctx, 1);
     nk_layout_row_dynamic(ctx, 22, 1);
+    nk_label_colored(ctx, "60 fps logic (to compare)", NK_TEXT_LEFT, nk_rgb(255, 215, 90));
+    {
+        struct { const char *t; int *v; int inv; } o[] = { { "60 logic steps a second at any frame rate", &mad2_eng.on, 0 }, { "  smooth pictures in between", &mad2_eng.smooth, 0 }, { "  without the slide after landing", &mad2_eng.slide, 1 } };
+        for (int i = 0; i < 3; i++) {
+            int v = *o[i].v ^ o[i].inv, before = v; nk_layout_row_dynamic(ctx, 24, 2); nk_label(ctx, o[i].t, NK_TEXT_LEFT);
+            if (mad2_eng.tick) nk_checkbox_label(ctx, v ? "On" : "Off", &v); else nk_label_colored(ctx, "unavailable", NK_TEXT_LEFT, nk_rgb(180, 120, 120));
+            if (v != before) { *o[i].v = v ^ o[i].inv; mad2_menu_log("%s: %s\n", o[i].t, v ? "on" : "off"); }
+        }
+    }
+    nk_layout_row_dynamic(ctx, 8, 1);
+    nk_spacing(ctx, 1);
+    nk_layout_row_dynamic(ctx, 22, 1);
     nk_label_colored(ctx, "Renderer workarounds", NK_TEXT_LEFT, nk_rgb(255, 215, 90));
     {
         int v = mad2_sf.alpha_on ? 1 : 0, before = v;

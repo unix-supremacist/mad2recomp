@@ -685,6 +685,7 @@ static void pop_args(XCtx *c, unsigned nbytes) {
 }
 #ifdef MAD2_NATIVE32
 static u32 call_guest(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3, u32 scratch_esp);
+static u32 call_guest_ecx(u32 fn, u32 this_ecx, u32 a0, u32 a1, u32 a2, u32 a3, u32 scratch_esp);
 static u32 guest_alloc(u32 n);
 static u32 guest_try_alloc(u32 n);
 #include "native_guest_copy.h"
@@ -728,6 +729,8 @@ static int mad2_env_on(const char *name);
 #include "native_gfx.h"
 #include "native_icons.h"
 #include "native_oobwarp.h"
+#include "native_tick60.h"
+#include "native_charswitch.h"
 static void mad2_mouse_apply_capture(void);
 #include "native_menu.h"
 
@@ -6404,6 +6407,7 @@ static inline XFn mad2_fast_lookup(u32 t) {
     return (u32)e == t && (u32)(e >> 32) ? XRC_FN_OF(e >> 32) : (XFn)0;
 }
 static int mad2_fast_never(u32 t) {
+    if (mad2_eng_hooked(t)) return 1;
     switch (t) {   /* targets with unconditional host hooks or race guards: always take the full path */
     case 0x10055c70u: case 0x10001710u: case 0x10055d10u: case 0x10001770u:
     case 0x20071420u: case 0x20071bbdu: case 0x32002270u: case 0x2a001140u: case 0x20076970u:
@@ -6485,6 +6489,7 @@ void xrc_dispatch(XCtx *c, u32 target) {
     if (__builtin_expect(mad2_oob.on, 0) && mad2_oob_hooked(target) && c->esp > 0x10000u && mad2_oob_dispatch(c, target)) return;   /* PS2 upwarp */
     if (__builtin_expect(g_ws_span != 0, 0) && c->esp > 0x10000u && mad2_ws_ra(rd32(c->esp))) mad2_ws_dispatch(c);   /* widescreen: side effects only */
     if (__builtin_expect(target == MAD2_STEP_FN, 0) && c->esp > 0x10000u && mad2_step_hook(c, target, xrc_dispatch)) return;
+    if (__builtin_expect(mad2_eng_hooked(target), 0) && c->esp > 0x10000u && mad2_eng_hook(c, target, xrc_dispatch)) return;
     if (__builtin_expect(g_fast_ok == 1, 1) && c->esp > 0x10000u && rd32(c->esp) != 0x4a01e88du) {
         XFn ff_ = mad2_fast_lookup(target);
         if (ff_ && !(g_fast_anylvl && rd32(c->esp) == 0x00401b82u)) {
@@ -8799,7 +8804,7 @@ static inline void mad2_ic_set(XIc *ic, u32 target, XFn f) {   /* one aligned 8-
 #endif
 }
 static inline int mad2_ic_ok(u32 ra, u32 target) {             /* not the return addresses and targets the dispatcher looks at */
-    return ra != 0x4a01e88du && target != MAD2_STEP_FN && !mad2_ws_ra(ra) && !mad2_oob_hooked(target) && !(g_fast_anylvl && ra == 0x00401b82u);
+    return ra != 0x4a01e88du && target != MAD2_STEP_FN && !mad2_ws_ra(ra) && !mad2_oob_hooked(target) && !mad2_eng_hooked(target) && !(g_fast_anylvl && ra == 0x00401b82u);
 }
 /* starts like one of the two forms mad2_ftol2_pattern answers? (the learned table only knows targets that were dispatched, so it cannot tell) */
 static int mad2_ftol2_is(u32 t) {
@@ -8814,7 +8819,7 @@ void mad2_check_bind(void) {
     for (struct dirent *e; (e = readdir(d));) {
         snprintf(p, sizeof p, "%s/%s/bound.txt", dir, e->d_name); FILE *f = fopen(p, "r"); if (!f) continue;
         for (u32 slot, t, ra; fscanf(f, "%x %x %x", &slot, &t, &ra) == 3; n++) {
-            const char *why = rd32(slot) != t ? "import slot" : t == MAD2_STEP_FN ? "step" : mad2_oob_hooked(t) ? "oob" : mad2_ws_ra(ra) ? "widescreen" : ra == 0x4a01e88du || ra == 0x00401b82u ? "return address" : mad2_fast_never(t) ? "host hook" : mad2_ftol2_is(t) ? "ftol2" : __atomic_load_n(&g_lf_math[mad2_lf_h(t)].key, __ATOMIC_ACQUIRE) == t ? "maths" : 0;
+            const char *why = rd32(slot) != t ? "import slot" : t == MAD2_STEP_FN ? "step" : mad2_oob_hooked(t) ? "oob" : mad2_eng_hooked(t) ? "tick" : mad2_ws_ra(ra) ? "widescreen" : ra == 0x4a01e88du || ra == 0x00401b82u ? "return address" : mad2_fast_never(t) ? "host hook" : mad2_ftol2_is(t) ? "ftol2" : __atomic_load_n(&g_lf_math[mad2_lf_h(t)].key, __ATOMIC_ACQUIRE) == t ? "maths" : 0;
             if (!why) continue;
             if (rd32(slot) != t) slotbad++;
             if (bad++ < 30) fprintf(stderr, "mad2-bind: BAD %s slot=%08x holds %08x target=%08x ra=%08x\n", why, slot, rd32(slot), t, ra);
@@ -9219,6 +9224,7 @@ static void *guest_main_thread(void *arg) {
     mad2_ws_init();
     mad2_step_init();
     mad2_oob_init();
+    mad2_eng_init();
     mad2_cv_init();
     mad2_lua_init();
     mad2_boot_stage("engine modules bound; running CRT + engine init");
