@@ -33,6 +33,7 @@ const (
 	rCaves
 	rVSync
 	rCap
+	rTick
 	rAudio
 	rLang
 	rPad
@@ -55,7 +56,7 @@ const (
 // lite is set at build time (-X main.lite=1) for playtest builds: no patch packs, no install.
 var lite string
 
-var rowLabels = [nRows]string{"Resolution", "Display mode", "Monitor", "Quality", "Anti-aliasing", "Render scale", "Shaders", "Shadows", "Shadow distance", "Draw distance", "Water Caves", "VSync", "Frame cap", "Audio", "Language", "Keyboard", "Button icons", "Renderer", "HUD (ultrawide)", "Patches", "Mods", "Game folder", "First game", "First game level", "Extra languages", "Install to", "Install", "", ""}
+var rowLabels = [nRows]string{"Resolution", "Display mode", "Monitor", "Quality", "Anti-aliasing", "Render scale", "Shaders", "Shadows", "Shadow distance", "Draw distance", "Water Caves", "VSync", "Frame cap", "Game logic", "Audio", "Language", "Keyboard", "Button icons", "Renderer", "HUD (ultrawide)", "Patches", "Mods", "Game folder", "First game", "First game level", "Extra languages", "Install to", "Install", "", ""}
 
 const (
 	winW, winH = 800, 1010 // fits a screen 1080 high with a panel
@@ -370,6 +371,8 @@ func (u *ui) value(row int) string {
 			return fmt.Sprintf("Auto (%d Hz)", autoRefresh)
 		}
 		return capNames[c.FPSCap] + " fps"
+	case rTick:
+		return map[bool]string{false: "every frame", true: "60 a second"}[c.Tick60]
 	case rAudio:
 		return onoff(c.Audio)
 	case rLang:
@@ -478,6 +481,8 @@ func (u *ui) adjust(row, dir int) {
 		c.VSync = !c.VSync
 	case rCap:
 		c.FPSCap = wrap(c.FPSCap, len(capNames))
+	case rTick:
+		c.Tick60 = !c.Tick60
 	case rAudio:
 		c.Audio = !c.Audio
 	case rLang:

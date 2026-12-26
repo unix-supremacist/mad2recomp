@@ -255,11 +255,11 @@ Backed by `native_cheatvars.h` (the `Cheat_*` ValueInfos in `global.bld`).
 
 | Function | Description |
 |---|---|
-| `cheatvars.names()` | Array of the 8 variable names in `CV_*` order |
+| `cheatvars.names()` | Array of the names of all cheat variables in `CV_*` order |
 | `cheatvars.get(name)` | Current value `0/1/2`, or `nil` if not found yet |
 | `cheatvars.found(name)` | Boolean (object located and value valid) |
 | `cheatvars.set(name, val)` | Writes `0..2` through `mad2_cv_write_all()`; returns objects written; the cheatvars thread persists it to `save_gameN.cheats` |
-| `cheatvars.count()` | Number of known cheat variables (`9`, including `Cheat_MirrorMode`) |
+| `cheatvars.count()` | Number of known cheat variables |
 
 ### gfx — textures
 
@@ -341,6 +341,13 @@ re-enable/reshuffle or restart for a new order). The mod uses
 `string.format` when logging (the Lua `modloader.log` does not printf-format
 extra arguments).
 
+
+## Character Switcher (`mods/character_switcher.lua`, 2026-12-26)
+Play as any actor of the level that has a model and a script. F6 next, F7 or Shift+F6 previous playable character, F5 puts the player back at the camera (also after the debug camera); the page "Characters" lists all.
+Port of the mad2modloader mod. The work is done by `source/runtime/native_charswitch.h`: it calls the engine's own functions for removing, resetting and controlling an actor, moves the controller and the camera, and
+undoes a switch when the new one does not come alive. Objects that were never meant to be played mostly just stand or fall. Settings: `mods/data/character_switcher.cfg`.
+
+Table `characters`: `list()` (name, script, kind, address), `switch(address)`, `next(+1 or -1)`, `respawn()`, `remove()`, `status()`, `options{...}`.
 
 ## Text and Sound Shuffle (`mods/text_sound_shuffle.lua`, 2026-12-26)
 

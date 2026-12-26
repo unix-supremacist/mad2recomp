@@ -7,7 +7,8 @@ set -e
 R=$(cd "$1" && pwd); D=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); S=Content/Streams/win
 ALL="global title DutyFree"; [ -f "$HERE/build_rave.py" ] && ALL="$ALL VolcanoRave"; ALL="$ALL ConvoyChase FixThePlane Waterhole RoP_MusicalChairs RitesOfPassage IslandFever MartyRace BraveNewWild DrMelman map Watercaves Wooing_Gloria DivingLocation_IslandFever DivingLocation_PrepareToLaunch DivingLocation_RitesOfPassage DivingLocation_Waterhole"
 FR="Morts_Adventure Prepare2Launch Prepare2Launch_Plane Golf_minigame golf_3holes golf_baggagecheck golf_cake golf_cratercrossing golf_crossedpaths golf_foosaBall golf_junkyard golf_lovelylumps golf_maze golf_ravenousRhinos golf_targetTree"      # (build_framerate.py)
-ALL="$ALL $FR"; SRC="penguins"; LEVELS=${LEVELS:-$ALL}
+CAM="penguins penguins2 Dam_Busters"      # only the debug camera (build_freecam.py)
+ALL="$ALL $FR $CAM"; SRC="penguins"; LEVELS=${LEVELS:-$ALL}
 export XDG_CONFIG_HOME=$W/cfg MAD2_GAME_DIR=$R; ML=$ROOT/launcher/mad2launcher; mkdir -p "$W/cfg" "$W/base" "$W/retail" "$W/out" "$W/root"
 ln -sfn "$HERE/base-packs" "$W/root/patches"; : > "$W/root/run.sh"      # (the launcher knows a recomp folder by its run script)
 for l in $ALL; do
@@ -16,7 +17,7 @@ for l in $ALL; do
 done; for l in $SRC; do [ -f "$W/retail/$l.level.bld" ] || "$ML" --root "$W/root" --raw --extract "$W/retail" $S/$l.bld > /dev/null & done; wait      # (models and scripts are copied from these)
 RELS=(); for x in CZECH POLISH RUSSIAN; do [ -n "${!x}" ] && RELS+=("$x=${!x}"); done
 [ ${#RELS[@]} = 0 ] || { mkdir -p "$W/lang"; python3 "$HERE/../lang/fit_releases.py" prep "$W" "${RELS[@]}"; }
-MONKEYS="Waterhole BraveNewWild ConvoyChase DrMelman MartyRace Watercaves RitesOfPassage DivingLocation_RitesOfPassage Wooing_Gloria"; for l in $MONKEYS; do cp "$W/base/$l.level.bld" "$W/out/"; done      # (build_magnet.py: anew every time, or lines of an earlier run would stay)
+MONKEYS="Waterhole BraveNewWild ConvoyChase DrMelman MartyRace Watercaves RitesOfPassage DivingLocation_RitesOfPassage Wooing_Gloria"; for l in $ALL; do cp "$W/base/$l.level.bld" "$W/out/"; done      # (anew every time: some steps go on with what is in out, and lines of an earlier run would stay)
 python3 "$HERE/build_global.py" "$W/base" "$W/out"            # first: the others need its list positions
 python3 "$HERE/build_map.py" "$W/retail" "$W/out"
 python3 "$HERE/build_title.py" "$W/base" "$W/out" & P1=$!; python3 "$HERE/build_shop.py" "$W/base" "$W/retail" "$W/out" & P2=$!
@@ -27,12 +28,18 @@ python3 "$HERE/build_convoy.py" "$W/base" "$W/out"      # behind build_hats.py (
 for l in $FR FixThePlane; do echo $l; done | xargs -P 6 -I{} python3 "$HERE/build_framerate.py" "$W/base" "$W/out" {}      # behind build_hats.py (FixThePlane)
 python3 "$HERE/build_voices.py" "$W/base" "$W/out"      # behind build_framerate.py (golf)
 python3 "$HERE/build_sprint.py" "$W/base" "$W/retail" "$W/out"      # behind build_hats.py (Waterhole)
+python3 "$HERE/build_convoy.py" "$W/base" "$W/out" jeep      # behind build_sprint.py (Waterhole)
+python3 "$HERE/build_gloria.py" "$W/base" "$W/out"
 python3 "$HERE/build_checkpoints.py" "$W/base" "$W/retail" "$W/out"      # behind build_sprint.py (IslandFever) and build_framerate.py (launch levels)
 python3 "$HERE/build_switcher.py" "$W/base" "$W/out"      # behind build_checkpoints.py (launch levels)
 python3 "$HERE/build_voices.py" "$W/base" "$W/out" beams      # last: Alex's script in levels others have rebuilt
 python3 "$HERE/build_magnet.py" "$W/base" "$W/out" $MONKEYS VolcanoRave      # behind everything that changes these levels (VolcanoRave: only the counter)
+python3 "$HERE/build_durian.py" "$W/base" "$W/out"
+for l in Waterhole BraveNewWild RitesOfPassage IslandFever FixThePlane Prepare2Launch Prepare2Launch_Plane Dam_Busters; do echo $l; done | xargs -P 4 -I{} python3 "$HERE/build_kick.py" "$W/base" "$W/out" {}      # behind build_sprint.py (it exchanges Marty's script in some)
+for l in $ALL; do case $l in global|title|map|golf*|Golf*|RoP_*) ;; *) echo $l;; esac; done | xargs -P 6 -I{} python3 "$HERE/build_freecam.py" "$W/base" "$W/out" {}      # behind everything else in these levels, before build_launch.py joins two of them
 python3 "$HERE/build_launch.py" "$W/base" "$W/retail" "$W/out"      # behind everything: joins the finished launch levels (the plane goes into Prepare2Launch)
 python3 "$HERE/build_progress.py" "$W/out" IslandFever Prepare2Launch Prepare2Launch_Plane      # behind everything: free roam leaves the saved story alone
+for l in $ALL; do echo $l; done | xargs -P 5 -I{} python3 "$HERE/check_scopes.py" "$W/base/{}.level.bld" "$W/out/{}.level.bld" || { echo "a copied script line uses another script's variables (above)"; exit 1; }
 for l in $LEVELS; do for f in "$W/out/$l".level.bld "$W/out/$l".*.pak; do
     [ -f "$f" ] || continue; e=${f##*/$l.}; case $e in CZECH.pak|POLISH.pak|RUSSIAN.pak) continue;; esac; cmp -s "$f" "$W/retail/$l.$e" || "$ML" --root "$ROOT" --make-patch new-cheats --patch-game retail $S/$l.bld "$e" "$f" $([ -f "$f.also.json" ] && echo "$f.also.json") | tail -1
 done; done

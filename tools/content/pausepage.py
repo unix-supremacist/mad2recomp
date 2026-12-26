@@ -21,7 +21,7 @@ CHEATS = [('Cheat_Marty_SprintJuice', 25, (T, 'Cheat_MartySprint')), ('DF_Invinc
           ('DF_Gloria_swims_backwards', 25, (T, 'Cheat_GloriaSwimBackw')), ('DF_Invisible_Zooster', 25, (T, 'Cheat_InvisZoosters')), ('DF_Alex_Fast_Mango', 25, (T, 'Cheat_AlexFastMangoes')),
           ('Cheat_GiantMangoes', 25, (T, 'Cheat_BigMangoes')), ('Cheat_Penguin_Mangoes', 25, (T, 'Cheat_PenguinMangoes')), ('DF_Gloria_Buttbounce', 25, (T, 'Cheat_Buttbounce')),
           ('Cheat_Debug_FixThePlane', 25, (T, 'DEBUG: prompt_set_startPoint')), ('Cheat_Debug_VolcanoRave', 25, (T, 'DEBUG: Deletion finishes')), ('Cheat_Debug_Upwarp', 25, (T, 'DEBUG: Low storage Situation')),
-          ('Cheat_MirrorMode', 25, 'Mirror_Mode'), ('Cheat_Switcher', 25, 'Character_Switch'), ('Cheat_CoinMagnet', 25, 'Coin_Magnet'), ('Cheat_MonkeyMagnet', 25, 'Monkey_Magnet'), ('Cheat_GiveCoins', 100, 'Give_Coins'), ('Cheat_PalMort', 25, 'PAL_Mort'), ('DF_Photo_Album', 25, 'Photo_Album'), ('DF_Minigames_Minigolf_Stop', 25, 'Ball_Slow'), ('Cheat_Golf72Stop', 25, 'Stop_72'), ('Cheat_GolfStopNow', 25, 'Stop_Now'),
+          ('Cheat_MirrorMode', 25, 'Mirror_Mode'), ('Cheat_Switcher', 25, 'Character_Switch'), ('Cheat_CoinMagnet', 25, 'Coin_Magnet'), ('Cheat_MonkeyMagnet', 25, 'Monkey_Magnet'), ('Cheat_DurianMagnet', 25, 'Durian_Magnet'), ('Cheat_MartyKick', 25, 'Marty_Kick'), ('Cheat_GiveCoins', 100, 'Give_Coins'), ('Cheat_PalMort', 25, 'PAL_Mort'), ('DF_Photo_Album', 25, 'Photo_Album'), ('DF_Minigames_Minigolf_Stop', 25, 'Ball_Slow'), ('Cheat_Golf72Stop', 25, 'Stop_72'), ('Cheat_GolfStopNow', 25, 'Stop_Now'),
           ('Cheat_Heads', None, (T, 'Cheat_Heads')), ('Cheat_Debug_Checkpoint', None, (T, 'DEBUG: Load finishes')), ('Cheat_Debug_MinigameFix', None, (T, 'DEBUG: saving game')),
           *(('Cheat_Mad1Moves_' + n, 25, 'Moves_' + n) for n in MOVES),
           # (asked: Checkpoint Select, A Head of the Game and Forced Story Mode are never for sale, above)
@@ -36,10 +36,10 @@ GAMES = [(v, 25, (D, 'lemurLoot_item_' + s)) for v, s in (('DF_Minigames_Diving_
          ('DF_Minigames_Volcano_Rave_Song_1', 'VRave_Song1'), ('DF_Minigames_Volcano_Rave_Song_2', 'VRave_Song2'), ('DF_Minigames_Volcano_Rave_Song_3', 'VRave_Song3'),
          ('DF_Minigames_Volcano_Rave_Song_4', 'VRave_Song4'), ('DF_Minigames_CardMatch_Extra_1', 'CardMatch_1'))] + [('Cheat_Mad1Golf', 25, 'First_Golf')]
 # last checkpoint of the levels that read start_point (their scripts compare/set these save points)
-POINTS = {'filename_PrepareToLaunch': 9, 'filename_PrepareToLaunch_Plane': 9, 'filename_IslandFever': 10, 'filename_BraveNewWild': 6, 'filename_JeepChase': 1, 'filename_DamBusters': 3, 'filename_FixThePlane': 5,
+POINTS = {'filename_PrepareToLaunch': 9, 'filename_PrepareToLaunch_Plane': 9, 'filename_IslandFever': 10, 'filename_BraveNewWild': 6, 'filename_DamBusters': 3, 'filename_FixThePlane': 5,
           'filename_MortsAdventure': 12, 'filename_PenguinSafari': 6, 'filename_PenguinGetaway': 8, 'filename_RitesOfPassage': 14, 'filename_Waterhole': 10, 'filename_WooingGloria': 7}
 
-FREE = {'filename_PrepareToLaunch': (20, 21), 'filename_PrepareToLaunch_Plane': (20, 21), 'filename_IslandFever': (20,), 'filename_JeepChase': (20,)}      # build_checkpoints.py, build_convoy.py: 20 = free roam, 21 = at the plane
+FREE = {'filename_PrepareToLaunch': (20, 21), 'filename_PrepareToLaunch_Plane': (20, 21), 'filename_IslandFever': (20,), 'filename_JeepChase': (20, 1, 2)}      # build_checkpoints.py, build_convoy.py: 20 = free roam, 21 = at the plane; Convoy Chase: 1 = monkey hunt, 2 = chase
 
 
 COINS = ('01_IslandFever 02_PrepareForLaunch 03_BraveNewWild 04_Waterhole 05_PenguinSafari 06_PlaneRepair 07_RitesOfPassage 08_JeepChase 09_WooingGloria 10_VolcanoRave 11_MortsAdventures '
@@ -156,7 +156,7 @@ def add(e, new):
     s_shop = st('Pause_Shop'); s_photo = [st('Pause_Photo_Take'), st('Pause_Photo_View')]; s_cat = [st('Pause_' + n) for n in ('Cheats', 'Costumes', 'Minigames')]; s_worn, s_poor, s_buy, s_own, s_last = (st('Pause_' + n) for n in ('Worn', 'Poor', 'Buy', 'Owned', 'Last_Save')); s_cost = e.string('Pause_Cost', src=S('SG_percent_completion_1'))     # (a text with a number: flag 0x800)
     # The menu shows subtext number (item number modulo the number of subtexts), and a list of the game's holds everything once: every row needs copies of its own
     row = {k: [e.string('Pause_%s_%d' % (k, i), src=s) for i in range(n)] for k, s, n in (('On', on, len(CHEATS)), ('Off', off, len(CHEATS)), ('Cost', S('SG_percent_completion_1'), len(CHEATS)), ('Owned', src, len(GAMES)))}
-    groups = [[(v, p, st('Pause_Item_' + v), w) for v, p, w in g] for g in (CHEATS, COSTUMES, GAMES)]; s_free = {20: st('Pause_Free'), 21: st('Pause_Free_Plane')}; s_cp = [st('Pause_Point_%d' % n) for n in range(1, max(POINTS.values()) + 1)]
+    groups = [[(v, p, st('Pause_Item_' + v), w) for v, p, w in g] for g in (CHEATS, COSTUMES, GAMES)]; s_free = {20: st('Pause_Free'), 21: st('Pause_Free_Plane'), 1: st('Pause_Hunt'), 2: st('Pause_Chase')}; s_cp = [st('Pause_Point_%d' % n) for n in range(1, max(POINTS.values()) + 1)]
 
     # ---- 1. the item in the pause menu, after the way out: the menu shows six items at a time and the fourth of seven is the one off the page
     PAD = one([pc for pc in e.pcs(sc, 'OpLoopValue', V['paused excluded actors'])][:1])
@@ -174,7 +174,7 @@ def add(e, new):
     outside = ('pc', OUT); c = Code(); no = Lab(); if_str(c, 'menu return', S('Paused_GamePausedTempExitToMenu'), no); if_val(c, val('Cheat_Debug_Checkpoint'), '>', 1, no)
     def points(c, i, b, m):
         item(c, i, s_last); end_ = Lab()
-        for f, n in POINTS.items():
+        for f, n in {**dict.fromkeys(FREE, 0), **POINTS}.items():
             nx = Lab(); c.put(e.op(ops[LEVEL], {S('filename_Map'): S(f)}), nx)
             for k in range(n): item(c, i, s_cp[k])
             for k in FREE.get(f, ()): item(c, i, s_free[k])
@@ -275,6 +275,8 @@ def texts(B, lang, names, glob):
             if isinstance(w, str): out[n] = pick({**NEW, **NEW_COSTUMES, 'Ball_Slow': BALL_SLOW}[w], lang)
             elif w[1].endswith('VRave_Song4'): out[n] = clean(d[D]['lemurLoot_item_VRave_Song3']).replace('3', '4')
             else: out[n] = clean(d[w[0]][w[1]])
+        elif k == 'Level_Free': out[n] = pick(PAUSE['Free'], lang)
+        elif k.startswith('Level_'): out[n] = '{ ' + pick(PAUSE[k[6:]], lang)      # { = the button Y / triangle
         elif k.startswith('Point_'): out[n] = pick(PAUSE['Point'], lang) + ' ' + k[6:]
         elif k in ('Cost', 'Buy', 'Owned'): out[n] = clean(d[D][{'Cost': 'Item_Cost', 'Buy': 'Item_Buy', 'Owned': 'Item_Bought'}[k]])
         else: out[n] = pick(PAUSE[k], lang)

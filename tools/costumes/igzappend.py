@@ -240,7 +240,8 @@ class Appender:
             st = set(top_list(job.src)) if job.src is not u else set(old_top)
             for a in job.order:
                 if a in st and job.src.obj_class(a) != 'ScriptInfo': new_top.append(job.obj_off[a])
-        top_arr_off = align(cur, 16); cur = align(top_arr_off + (old_top_count + len(new_top)) * 4, 4)
+        same_top = not new_top      # nothing new for it: the old list stays where it is (9 KB in the big levels, which are close to 16 MB)
+        if not same_top: top_arr_off = align(cur, 16); cur = align(top_arr_off + (old_top_count + len(new_top)) * 4, 4)
         end = cur
         if end > 0x1000000: raise SystemExit(f'Section 1 too big: 0x{end:X}')
         # interning tables
@@ -357,6 +358,7 @@ class Appender:
         for fn in self.posts: fn(self)
         # top-level list
         old_arr_raw = u.word(u.sec1 + 0x18); old_arr_abs = u.sec1 + old_arr_raw
+        if same_top: top_arr_off = old_arr_raw
         for i in range(old_top_count): struct.pack_into('<I', sec, top_arr_off + i * 4, u.word(old_arr_abs + i * 4))
         for i, o in enumerate(new_top): struct.pack_into('<I', sec, top_arr_off + (old_top_count + i) * 4, o)
         n = old_top_count + len(new_top)

@@ -24,8 +24,8 @@
 static u32 g_heap_top;   /* tentative definition; the real one is further down linux_runtime.c */
 static void mad2_save_dir(char *out, size_t n);
 
-enum { CV_FIXPLANE, CV_VOLCANO, CV_CHECKPOINT, CV_UPWARP, CV_MINIGAMEFIX, CV_GOLF10, CV_GOLF11, CV_GOLF12, CV_MIRROR, CV_SWITCHER, CV_COINMAGNET, CV_SONG4, CV_PIETRO, CV_PALMORT, CV_GOLF72, CV_GOLFNOW, CV_MAD1GOLF, CV_MONKEYMAGNET, CV_GIVECOINS,
-       CV_MOVES, /* Alex, Marty, Gloria, Melman */ CV_HATS = CV_MOVES + 4, /* Skipper, Private, Kowalski, Rico */ CV_N = CV_HATS + 4 };
+enum { CV_FIXPLANE, CV_VOLCANO, CV_CHECKPOINT, CV_UPWARP, CV_MINIGAMEFIX, CV_GOLF10, CV_GOLF11, CV_GOLF12, CV_MIRROR, CV_SWITCHER, CV_COINMAGNET, CV_SONG4, CV_PIETRO, CV_PALMORT, CV_GOLF72, CV_GOLFNOW, CV_MAD1GOLF, CV_MONKEYMAGNET, CV_GIVECOINS, CV_DURIAN, CV_MARTYKICK,
+       CV_MOVES, /* Alex, Marty, Gloria, Melman */ CV_HATS = CV_MOVES + 4, /* Skipper, Private, Kowalski, Rico */ CV_MAP = CV_HATS + 4, /* places of the map, no cheats (below) */ CV_N = CV_MAP + 14 };
 static struct Mad2CV {
     const char *name;
     volatile u32 obj, strp;
@@ -42,8 +42,11 @@ static struct Mad2CV {
     { "Cheat_Mad1Golf" },                        /* the first game's minigolf is in the minigame menu: 1 and 2 (block 3b0) */
     { "Cheat_MonkeyMagnet" },                    /* all in MonkeyPickup.ai (tools/content/build_magnet.py) */
     { "Cheat_GiveCoins" },                       /* does nothing but cost 99 */
+    { "Cheat_DurianMagnet" }, { "Cheat_MartyKick" },      /* tools/content/build_durian.py, build_kick.py */
     { "Cheat_Mad1Moves_Alex" }, { "Cheat_Mad1Moves_Marty" }, { "Cheat_Mad1Moves_Gloria" }, { "Cheat_Mad1Moves_Melman" },      /* native_mad1moves.h */
     { "Cheat_Hat_Skipper" }, { "Cheat_Hat_Private" }, { "Cheat_Hat_Kowalski" }, { "Cheat_Hat_Rico" },                      /* tools/content/build_hats.py */
+    { "Map_Open_1" }, { "Map_Open_2" }, { "Map_Open_3" }, { "Map_Open_4" }, { "Map_Open_5" }, { "Map_Open_6" }, { "Map_Open_7" }, { "Map_Open_8" }, { "Map_Open_9" }, { "Map_Open_10" }, { "Map_Open_11" },
+    { "Map_Open_12" }, { "Map_Open_13" }, { "Map_Open_14" },      /* 1 = the level was entered (tools/content/build_map.py) */
 };
 
 /* "Effective" variables: what a feature reads = (owned in the shop) OR (its cheat is ON). The golf levels read Golf_Eff_HoleNN instead of
@@ -214,6 +217,21 @@ static void mad2_cv_migrate_legacy(int slot) {
     fprintf(stderr, "mad2-cheatvars: migrated cheats.sav -> save_game%d.cheats\n", slot);
 }
 
+/* The map opens a place when the level before it is finished in the story's way. Who came by another way found places locked for good: a level that was entered once, outside the minigame menu,
+ * is open from then on, and so are those before it on its way. Places as map_level_node.ai counts them: 1 Island Fever, 2 Prepare to Launch, 3 Brave New Wild, 4 Waterhole, 5 Rites of Passage,
+ * 6 Penguin Caper and Getaway, 7 Convoy Chase, 8 Wooing Gloria, 9 Water Caves, 10 Mort's Adventure, 11 Fix the Plane, 12 Volcano Rave, 13 Dam Busters, 14 Duty Free. */
+static unsigned mad2_map_places(const char *level) {      /* bit k: place k */
+#define P(k) (1u << (k))
+#define WILD (P(1) | P(2) | P(3) | P(4))
+    static const struct { const char *level; unsigned open; } t[] = {
+        { "IslandFever", P(1) }, { "Prepare2Launch", P(1) | P(2) }, { "Prepare2Launch_Plane", P(1) | P(2) }, { "BraveNewWild", P(1) | P(2) | P(3) }, { "Waterhole", WILD }, { "RitesOfPassage", WILD | P(5) },
+        { "penguins", WILD | P(6) }, { "penguins2", WILD | P(6) }, { "ConvoyChase", WILD | P(6) | P(7) }, { "Watercaves", WILD | P(9) }, { "Wooing_Gloria", WILD | P(9) | P(8) }, { "Morts_Adventure", WILD | P(10) },
+        { "FixThePlane", WILD | P(6) | P(7) | P(11) }, { "VolcanoRave", WILD | P(12) }, { "Dam_Busters", WILD | P(6) | P(7) | P(11) | P(13) }, { "DutyFree", P(14) } };
+#undef WILD
+#undef P
+    for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcasecmp(level, t[i].level)) return t[i].open;
+    return 0;
+}
 static int mad2_cv_level_allows_minigame(const char *level) {
     static const char *wl[] = { "HotDurian", "MusicalChairs", "Soccer", "HungryHippo", "DivingLocation" };
     for (unsigned i = 0; i < sizeof wl / sizeof *wl; i++) if (strcasestr(level, wl[i])) return 1;
@@ -223,18 +241,19 @@ static int mad2_cv_level_allows_minigame(const char *level) {
 #include "native_coinmagnet.h"
 #include "native_photos.h"
 
-/* test hook: MAD2_TEST_VARS="Name=1;Other name=2" keeps game variables at a value ("Name=1!": set once; "Name=1@9000": once, 9 s after the start) (tests of shop items and minigame mode without a save) */
+/* test hook: MAD2_TEST_VARS="Name=1;Other name=2" keeps game variables at a value ("Name=1!": set once; "Name=1@9000": once, 9 s after the start; "Name=?": only written to the log whenever it changes) (tests of shop items and minigame mode without a save) */
 static void mad2_test_vars(unsigned long ms, int now) {      /* now: a level file is being opened (linux_runtime.c); the level reads its start point before the thread below looks again */
     static unsigned long tv_next;
     static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER; if (!getenv("MAD2_TEST_VARS")) return; pthread_mutex_lock(&mx); if (now) tv_next = 0;
     static struct { char nm[64]; u32 v, o, s; int once; unsigned long at; } tv[32]; static int ntv = -1;
             if (ntv < 0) { ntv = 0; const char *e = getenv("MAD2_TEST_VARS");
                 while (e && *e && ntv < 32) { const char *q = strchr(e, '='), *z = strchr(e, ';'); if (!q || (z && z < q)) break;
-                    snprintf(tv[ntv].nm, sizeof tv[0].nm, "%.*s", (int)(q - e), e); { char *x; tv[ntv].v = (u32)strtoul(q + 1, &x, 0); tv[ntv].at = *x == '@' ? strtoul(x + 1, NULL, 0) : 0; tv[ntv++].once = *x == '!' || *x == '@'; } if (!z) break; e = z + 1; } }
+                    snprintf(tv[ntv].nm, sizeof tv[0].nm, "%.*s", (int)(q - e), e); { char *x; tv[ntv].v = (u32)strtoul(q + 1, &x, 0); tv[ntv].at = *x == '@' ? strtoul(x + 1, NULL, 0) : 0; tv[ntv++].once = q[1] == '?' ? 3 : *x == '!' || *x == '@'; } if (!z) break; e = z + 1; } }
             for (int i = 0; i < ntv; i++) {
                 if (tv[i].o && rd32(tv[i].o + 8) != tv[i].s) tv[i].o = 0;
                 if (!tv[i].o && ms >= tv_next) { u32 sp = 0; tv[i].o = mad2_cv_find(tv[i].nm, -1, &sp); tv[i].s = sp;
                     if (tv[i].o) fprintf(stderr, "mad2-testvars: %s at %08x, was %u, kept at %u\n", tv[i].nm, tv[i].o, rd32(tv[i].o + 0x24), tv[i].v); }
+                if (tv[i].once == 3) { u32 n = tv[i].o ? rd32(tv[i].o + 0x24) : tv[i].v; if (n != tv[i].v) fprintf(stderr, "mad2-testvars: [%.1f s] %s = %d (was %d)\n", ms / 1000.0, tv[i].nm, (int)n, (int)tv[i].v), tv[i].v = n; continue; }
                 if (tv[i].once == 2 || (tv[i].at && ms < tv[i].at)) continue;
                 if (tv[i].o && rd32(tv[i].o + 0x24) != tv[i].v) wr32(tv[i].o + 0x24, tv[i].v);
                 if (tv[i].o && tv[i].once) tv[i].once = 2;
@@ -324,6 +343,18 @@ static void *mad2_cv_thread(void *arg) {
                 u32 v = rd32(mv[k].o + 0x24); if (v < (u32)mv[k].from || v > 2) continue;
                 for (int i = 0; i < mv[k].n; i++) wr32(mad2_cv[mv[k].first + i].obj + 0x24, v);      /* saved by block 3 like a change of the player's */
                 fprintf(stderr, "mad2-cheatvars: %s = %u taken over\n", mv[k].nm, v);
+            }
+        }
+        /* 3a1. the places of the map (mad2_map_places) */
+        if (active >= 0 && ms % 250 == 0) {
+            static unsigned seen; static u32 lm, ls; static unsigned long lm_next; unsigned now = mad2_cv_loads;
+            if (seen != now) {
+                char lv[96]; pthread_mutex_lock(&mad2_cv_lvl_mu); snprintf(lv, sizeof lv, "%s", mad2_cv_level); pthread_mutex_unlock(&mad2_cv_lvl_mu);
+                unsigned open = mad2_map_places(lv); int ready = 1;
+                if (lm && rd32(lm + 8) != ls) lm = 0;
+                if (open && !lm && ms >= lm_next) { u32 sp = 0; lm = mad2_cv_find("Minigame Launch Mode", 0xffff, &sp); ls = sp; lm_next = ms + 2000; }
+                if (open) { if (!lm) ready = 0; for (int k = 0; k < 14; k++) { u32 o = mad2_cv[CV_MAP + k].obj; if (!o || rd32(o + 8) != mad2_cv[CV_MAP + k].strp || applied[CV_MAP + k] != gen) ready = 0; } }
+                if (ready) { seen = now; if (open && !rd32(lm + 0x24)) for (int k = 0; k < 14; k++) if (open >> (k + 1) & 1 && !rd32(mad2_cv[CV_MAP + k].obj + 0x24)) wr32(mad2_cv[CV_MAP + k].obj + 0x24, 1); }      /* (block 3 saves it) */
             }
         }
         /* 3b. effective variables (see mad2_eff): cheap, every 100 ms */

@@ -185,7 +185,7 @@ func addToZip(from, to string, files [][2]string) error {
 
 // Settings of the PC's screen, input and graphics card: a phone has its own.
 var notOnPhone = map[string]bool{"MAD2_WINDOW_SIZE": true, "MAD2_WINDOW_MODE": true, "MAD2_MONITOR": true, "MAD2_MONITOR_NAME": true, "MAD2_MONITOR_RECT": true, "MAD2_GPU": true,
-	"MAD2_KEYBOARD_PAD": true, "MAD2_MOUSE_CAPTURE": true, "MAD2_NOVSYNC": true, "MAD2_FPS_LIMIT": true, "MAD2_AA": true, "MAD2_RENDER_SCALE": true, "MAD2_SHADOW_RES": true, "MAD2_SHADOW_DIST": true, "MAD2_DRAW_DIST": true, "MAD2_LOOK": true,
+	"MAD2_KEYBOARD_PAD": true, "MAD2_MOUSE_CAPTURE": true, "MAD2_NOVSYNC": true, "MAD2_FPS_LIMIT": true, "MAD2_TICK60": true, "MAD2_AA": true, "MAD2_RENDER_SCALE": true, "MAD2_SHADOW_RES": true, "MAD2_SHADOW_DIST": true, "MAD2_DRAW_DIST": true, "MAD2_LOOK": true,
 	"MAD2_GAME_DIR": true, "MAD2_EXE_IMAGE": true, "MAD2_OVERRIDE_DIR": true, "MAD2_SAVE_DIR": true, "MAD2_AUDIO_OFF": true}
 
 // phoneSettings turns the launcher's environment into the phone's settings.txt; own files that a setting names go to extra/ there.

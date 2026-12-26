@@ -55,6 +55,8 @@ Variables live in `global.bld` and start **locked** (a profile keeps whatever it
 | Mirror Mode | Penguin, Penguin, Lady, Lady, Monkey, Monkey, Penguin, Penguin | `7 7 10 10 5 5 7 7` | mirrors the 3D world; left/right of controller, keys and mouse follow. Starts locked since 2026-12-22. Also in Duty Free |
 | Coin Magnet | Pink, Monkey, Pink, Monkey, Flower, Lion, Flower, Lion | `9 5 9 5 0 4 0 4` | coins nearby fly to the player. Also in Duty Free |
 | Monkey Magnet | Monkey, Pink, Monkey, Pink, Lion, Flower, Lion, Flower | `5 9 5 9 4 0 4 0` | the collectible monkeys come from 50 away and are collected, several at once too. Not in Volcano Rave. Also in Duty Free and the pause page (`Cheat_MonkeyMagnet`, `tools/content/build_magnet.py`) |
+| Durian Magnet | Hippo, Leaf, Hippo, Leaf, Flower, Lion, Flower, Lion | `2 3 2 3 0 4 0 4` | Juicy Juicy (minigame and Wooing Gloria): durians within 45 feet fly to Gloria, 30 feet a second, also those knocked off a cart; not the ones on a cart. Also in Duty Free and the pause page (`Cheat_DurianMagnet`, `tools/content/build_durian.py`) |
+| Marty's Kick | Zebra, Monkey ×4 | `8 5 8 5 8 5 8 5` | B kicks as in the first game (back to the nearest enemy, a slide towards it, a hit behind him), with Mad2's own unused kick animation and sounds. It hurts what roar, spin or butt bounce hurt; boulders and rivets stay Gloria's and Melman's. Not in the air and not while sprinting. Works with and without First Game Marty. Also in Duty Free and the pause page (`Cheat_MartyKick`, `tools/content/build_kick.py`) |
 | Give Coins | Lady, Pink ×4 | `10 9 10 9 10 9 10 9` | a joke: costs 100 coins in Duty Free or on the pause page and gives 1 back (so 99 are gone). Nothing else; the coins of the levels and the progress stay as they are |
 | First Game Alex | Lion, Pink ×4 | `4 9 4 9 4 9 4 9` | Alex: run, turn, fall and jump like in the first game. Also in Duty Free and the pause page |
 | First Game Marty | Zebra, Pink ×4 | `8 9 8 9 8 9 8 9` | Marty: the same, and jump again in the air = long jump, Y while running = slide, crawling, ledges. Also in Duty Free and the pause page |
@@ -75,6 +77,10 @@ Until 2026-12-22 the codes of the five new cheats and golf holes 10/11 switched 
 Story Mode did nothing useful. Fixed; verified in game: Song Skip -> VolcanoRave, Upwarp -> Upwarp.
 
 Every cheat can also be bought and switched on or off while playing: pause -> Extras -> Cheats. Three are not for sale and only appear there once their code was entered: A Head of the Game, Checkpoint Select and Forced Story Mode. Checkpoint Select also changes pause -> Restart: it asks which checkpoint.
+
+In Convoy Chase, Restart keeps what was being played (chase, monkey hunt or free roam). In the free roam Y (E on the keyboard) starts the monkey hunt, or the chase once every monkey is caught.
+
+The debug camera (Debug Mode on, hold LT + RT and press A) ends with B; A drops the player at the camera, Y goes back to where the player was. It flies equally fast at every frame rate. With the mod Character Switcher, F5 also brings the player back at the camera.
 
 Until 2026-12-23 there was one cheat for the moves of all four (`Cheat_Mad1Moves`, code 8 1 2 4 8 1 2 4) and one costume for the hats (`DF_Penguin_Gear`). `native_cheatvars.h` hands their state on to the
 new ones the first time a profile is used (block 3a and `mad2_cv_read_file`); the old code does nothing any more.

@@ -35,13 +35,16 @@ for k, v in (('Golf_Div72', 1.0), ('Golf_DivNow', 1000.0)):      # what Ball Spe
     new[k] = k; e.value(k, v, src=e.one('ValueInfo', 'Aspect Ratio'))
 more('Monkey_Magnet', 'Cheat_MonkeyMagnet')      # (build_magnet.py)
 more('Give_Coins', 'Cheat_GiveCoins')      # costs 100 coins and gives 1 back (build_shop.py, pausepage.py)
+more('Convoy_Mode', 'Convoy_Mode')      # how Convoy Chase was started, so that Restart does the same again (build_convoy.py): 0 the story decides, 1 / 3 monkey hunt, 2 / 4 chase (3, 4: from the free roam), 20 free roam
+for k in range(1, 15): more('Map_Open_%d' % k, 'Map_Open_%d' % k)      # place k of the map was entered once: open, whatever the story says (build_map.py; set and saved by native_cheatvars.h)
+more('Durian_Magnet', 'Cheat_DurianMagnet'); more('Marty_Kick', 'Cheat_MartyKick')      # (build_durian.py, build_kick.py)
 album = e.one('ValueInfo', 'DF_Photo_Album')
 for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
 for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
     try: sc = e.script(u.name(si))
     except (Exception, SystemExit): continue
     pc = e.pcs(sc, 'OpChangeMembership', mirror)
-    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
 # pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
 item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
 one = None; done = 0
@@ -155,6 +158,9 @@ note = lambda n: e.const(e.op(next(o for o in sc.ops if u.obj_class(o) == 'OpSet
 bnw = e.one('StringInfo', 'filename_BraveNewWild'); asked = next(pc for pc in e.pcs(sc, 'OpCheckReference', bnw, e.one('ScriptReference', 'Change Level')) if pc > first)
 is_level = [x for n in ('IslandFever', 'PrepareToLaunch', 'PrepareToLaunch_Plane') for x in (e.op(sc.ops[asked], {bnw: e.one('StringInfo', 'filename_' + n)}, br=('rel', 2)), note(1))]
 e.insert(sc, first, into_save() + [let(own[k], e.one('ValueInfo', n)) for k, n in STORY.items()] + [note(0), story_if(e.one('ValueInfo', 'start_point'), 0, 10, ('rel', 1 + len(is_level)))] + is_level)
+jeep = e.one('StringInfo', 'filename_JeepChase'); flow = next(o for o in sc.ops if u.obj_class(o) == 'OpFlow')
+off = e.const(e.op(next(o for o in sc.ops if u.obj_class(o) == 'OpSetValue' and e.one('ValueInfo', 'Cutscene State') in e.reach(o) and any(is_const(e, u.ptr(o + q), 0) for q in (0x28, 0x30) if u.ptr(o + q) in u.objects)), {e.one('ValueInfo', 'Cutscene State'): refs['Convoy_Mode']}), 0)
+e.insert(sc, first, [e.op(sc.ops[asked], {bnw: jeep}, br=('rel', 2)), e.op(flow, br=('rel', 2)), off])      # another level than Convoy Chase is asked for: Convoy_Mode = 0
 icon = e.one('SpriteInfo', 'autosave_icon'); stamp, = [pc for pc in e.pcs(keeper, 'OpSetValue', KV['timer_savegame']) if icon in e.reach(keeper.ops[pc - 1])]; e.insert(keeper, stamp, into_save())      # (the line behind it starts the save)
 # the shuffleboard and Lemur Rave of the first game go by the name of Hot Durian (native_mad1level.h): their own title on the loading screen and in the pause menu
 hot = e.one('StringInfo', 'levelName_hot_durian'); at = e.pc1(sc, 'OpSetReference', hot); lm = e.one('ValueInfo', 'Minigame Launch Mode'); chk = next(pc for pc in e.pcs(sc, 'OpCheckValue', lm) if at - 30 < pc < at)
@@ -162,9 +168,11 @@ assert u.obj_class(sc.ops[at + 1]) == 'OpFlow'
 rave = e.const(e.op(sc.ops[chk], {lm: refs['Mad1_Mode']}, br=('rel', 3)), 3); e.words.append(((rave.ref, 0x2c), 1))          # == 3
 own = lambda test, name: [test, e.op(sc.ops[at], {hot: e.string(name)}), e.op(sc.ops[at + 1], br=('pc', sc.br(at + 1)))]
 e.insert(sc, at, own(rave, 'Pause_Lemur_Rave') + own(e.op(sc.ops[chk], {lm: refs['Mad1_Mode']}, br=('rel', 3)), 'Pause_Shuffleboard'))
+LEVEL_TEXTS = ['Pause_Level_Free', 'Pause_Level_Hunt', 'Pause_Level_Chase']      # texts for levels (in global, so every language has them), behind all new variables
+for n in LEVEL_TEXTS: e.clone(e.one('StringInfo', 'Menu_On'), name=n, top=True); e.strings.append(n)
 ix = e.save(f'{O}/global.level.bld')
 T = [u.name(a) if a in u.objects else '' for a in top_list(u)]
-idx = {'Mirror_Mode': 1559, 'Photo_Album': T.index('DF_Photo_Album'), **{k: ix[n] for k, n in new.items()}}
+idx = {**{n: len(top_list(u)) + len(e.values) + i for i, n in enumerate(LEVEL_TEXTS)}, 'Mirror_Mode': 1559, 'Photo_Album': T.index('DF_Photo_Album'), **{k: ix[n] for k, n in new.items()}}
 idx['places'] = {n: T.index(n) for n in ('Coins Spent', 'MonkeyIDs', 'Minigame_Levels', 'levelName_Credits', 'levelName_animal_chess_minigame', 'Monkey_CubeConfigs', 'Monkey_ClothingConfigs', 'MonkeyGallery_Initialized', 'Reward Sequence State', 'Minigame Launch Mode', 'Tournament Mode Active',
                                        'DF_Minigames_Minigolf_Stop', 'option_bonusHoles_disable', 'Player_1_Golfer_ID', 'filename_golf_minigame', 'filename_golf_lovelylumps')}
 json.dump(idx, open(f'{O}/global_index.json', 'w')); print(idx)

@@ -656,8 +656,8 @@ static int mad2_lua_cv_valid(int i, u32 *val_out) {
     return 1;
 }
 static int lua_cheatvars_names(lua_State *L) {
-    lua_createtable(L, CV_N, 0);
-    for (int i = 0; i < CV_N; i++) {
+    lua_createtable(L, CV_MAP, 0);
+    for (int i = 0; i < CV_MAP; i++) {      /* (the places of the map behind them are no cheats) */
         lua_pushstring(L, mad2_cv[i].name);
         lua_rawseti(L, -2, i + 1);
     }
@@ -685,7 +685,7 @@ static int lua_cheatvars_set(lua_State *L) {
     lua_pushinteger(L, n);
     return 1;
 }
-static int lua_cheatvars_count(lua_State *L) { lua_pushinteger(L, CV_N); return 1; }
+static int lua_cheatvars_count(lua_State *L) { lua_pushinteger(L, CV_MAP); return 1; }
 
 /* ---- misc modloader API ------------------------------------------------ */
 static int lua_ml_log(lua_State *L) {

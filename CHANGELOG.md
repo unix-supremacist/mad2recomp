@@ -1,5 +1,16 @@
 # Changes
 
+## Next
+
+- New cheat Durian Magnet: in Juicy Juicy the durians fly to Gloria. Code: Hippo, Leaf, Hippo, Leaf, Flower, Lion, Flower, Lion; also in Duty Free and the pause menu
+- New cheat Marty's Kick: B kicks like in the first game and hurts enemies like Alex's roar. Works with Marty's ordinary movement too, the first game is not needed. Code: Zebra, Monkey, Zebra, Monkey, Zebra, Monkey, Zebra, Monkey; also in Duty Free and the pause menu
+- Convoy Chase, free roam: no rocks on the roads any more; Y starts the monkey hunt. After the level is won it starts in the free roam, and Restart keeps what you were playing. The jeep in Waterhole offers Free Roam beside Drive
+- Map: a level that was entered outside the minigame menu is open on the map from then on, with the levels on the way to it
+- Wooing Gloria starts at the checkpoint that was chosen (it always began where the story was, in the original too)
+- Debug camera (Debug Mode, hold LT + RT and press A): the same speed at every frame rate. B ends it, A drops the player there, Y goes back
+- New mod Character Switcher: play as any character or object of a level (F6, F7; F5 brings the player back at the camera)
+- Graphics page and launcher: "Game logic 60 a second", another way to deal with high frame rates, to compare. Off by default
+
 ## 1.0 beta 2 rc3
 
 - New cheat Give Coins: costs 100 coins, gives 1 back

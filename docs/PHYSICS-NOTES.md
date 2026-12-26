@@ -52,6 +52,13 @@ physical data are identical, only these lines differ or depend on the frame time
 The level reads four globals (`Mort_Push`, `Mort_Brake`, `Mort_Brake2`, `Mort_Platform`; `build_framerate.py`), `native_cheatvars.h` block 3b1 sets them. Measured over the boosters (top speed): normal 16/s, cheat 23/s at 60 fps
 and 24/s at 25 fps, original PC script at 25 fps 24..25/s. Without the hop change the cheat at 25 fps follows the original's path at 25 fps to 0.1. No PAL disc was looked at: 25 fps is put into the US disc's script.
 
+## 4. For comparison: 60 logic steps a second (`source/runtime/native_tick60.h`, off by default, 2026-12-26)
+A friend's fix for the mod loader, rebuilt: the game's events and scripts run only when a 60th of a second is over, however many pictures are drawn; the pictures between two steps are moved on by the last movement.
+`MAD2_TICK60=1` (launcher: Game logic, Graphics page: "60 fps logic (to compare)"), `MAD2_TICK60_SMOOTH=0` without the movement in between, `MAD2_TICK60_SLIDE=1`. It cures every fixed amount per frame at once, also those not known yet,
+and costs the smoothness and quick answer of a real high frame rate. The fixes above stay the ordinary way. At 240 fps: 250 steps for 1000 pictures.
+
+The **debug camera** moved a fixed amount per frame in every level; `tools/content/build_freecam.py` multiplies it with the frame time.
+
 ## Known, not changed (fixed amounts per frame, found by a search of all levels)
 ConvoyChase car (speed * 0.996 / 0.95, heading +-4 / 5), FixThePlane (0.975, 0.95), MartyRace (0.9, 0.95), BraveNewWild (0.95), RitesOfPassage (- 0.125), Waterhole (- 0.7),
 the spin of flying objects in Prepare2Launch (5 degrees per frame).

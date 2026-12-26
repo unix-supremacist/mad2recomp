@@ -60,7 +60,9 @@ Built-in C pages:
 - **Graphics** — live `MAD2_WIDESCREEN` switch (Hor+ FOV + HUD canvas),
   unstretched HUD canvas, vertical FOV scale, aspect override (0 = window),
   shadow-pass alpha-test fix (`MAD2_SHADOW_FIX` equivalent), depth format
-  remap (`MAD2_DEPTH_REMAP` equivalent), and reset-to-defaults.
+  remap (`MAD2_DEPTH_REMAP` equivalent), and reset-to-defaults. Also "60 logic
+  steps a second at any frame rate" (`MAD2_TICK60`, off by default, only to
+  compare; `docs/PHYSICS-NOTES.md` section 4).
 - **Mods** — live enable/disable checkboxes for every Lua mod (unloads/loads
   it from disk), per-mod Reload, Enable all/Disable all/Reload all. All mods are
   off until switched on, here or in the launcher (Mods); both use the list

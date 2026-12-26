@@ -328,3 +328,6 @@ Median frame, uncapped, 1920x1080, render scale 2, quality high, same machine:
 - **Golf ball stuck in a teleporter's exit**: Ball Slow or Ball Stop held there stopped the ball inside the tunnel. For up to 2.2 s it now keeps its speed along the exit until it is 3.8 m out (`mad2_mgx` in `native_mad1golf.h`; the tunnel of hole 1 is 2.9 m long). Test: `MAD2_GOLFHOLD=1` holds B from the teleporter on, 2 = the same without the fix.
 
 Not there yet: golf water is not see-through; seagulls, dragonflies, moles, butterflies, bats; shuffleboard's figure in the ring, eel, torches, the number rings at the sides, cutscenes.
+
+## Marty's kick as a cheat of its own (2026-12-26)
+`Cheat_MartyKick` gives Mad2's own Marty the first game's back kick; First Game Marty is not needed. All in the level script `Player_Marty.ai` (`tools/content/build_kick.py`), states 1 turn, 2 slide, 3 hit, 4 end, about 0.6 s together. The hit gives the reactions that spin, roar and butt bounce already cause.

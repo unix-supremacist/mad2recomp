@@ -34,6 +34,7 @@ type Config struct {
 	KeysAsPad  bool   `json:"keys_as_controller"`
 	GPU        bool   `json:"gpu"`             // false = software (lavapipe) Vulkan
 	FPSCap     int    `json:"fps_cap"`         // index into capNames; only applies with VSync on
+	Tick60     bool   `json:"tick60"`          // MAD2_TICK60=1: the logic runs 60 times a second, with pictures in between (to compare)
 	Patch      bool   `json:"patch"`           // apply the patch packs in <root>/patches into the private override dir
 	HudWide    bool   `json:"hud_wide"`        // widescreen HUD: true = widen the 2D canvas, false = stretch it (vanilla)
 	AA         string `json:"anti_aliasing"`   // MAD2_AA: "", fxaa, taa, msaa2, msaa4, msaa8
@@ -334,6 +335,7 @@ func launchEnv(root string, c Config) ([]string, error) {
 	opt("MAD2_SHADOW_RES", map[bool]string{false: fmt.Sprint(shadowSizes[c.shadowIndex()].size)}[c.shadowIndex() == 0])
 	opt("MAD2_SHADOW_DIST", map[bool]string{false: fmt.Sprint(distIndex(c.ShadowDist))}[distIndex(c.ShadowDist) == 1])
 	opt("MAD2_DRAW_DIST", map[bool]string{false: fmt.Sprint(distIndex(c.DrawDist))}[distIndex(c.DrawDist) == 1])
+	opt("MAD2_TICK60", map[bool]string{true: "1"}[c.Tick60])
 	opt("MAD2_WII_CAVES", map[bool]string{true: "1"}[c.WiiCaves])
 	opt("MAD2_LOOK", map[bool]string{true: "1"}[c.Shaders && c.Quality == len(qualityNames)-1])
 	env = setEnv(env, "MAD2_WS_HUD", sp(map[bool]string{true: "1", false: "0"}[c.HudWide]))
