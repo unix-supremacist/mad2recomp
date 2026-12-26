@@ -24,7 +24,7 @@ Runtime options are environment variables; `run-retail.sh` shows the common ones
 | `launcher/` | the launcher: building, installing, settings (Go; `go test ./...`). From an AppImage it copies the recomp to `~/.local/share/mad2recomp` first (`appimage.go`) |
 | `source/` | see `source/README.md` |
 | `patches/` | changes to the game's files, as differences to the originals. Not in the repository, but in the release downloads. For a launcher built from this tree: put `mad2recomp-patches.zip` into the main folder (unpacked by `launcher/bundle.go`) |
-| `tools/content/` | makes `patches/`: `build_packs.sh RETAIL DEMO WORK` (needs `developer-packs.zip` unpacked here, a real demo copy and, for the languages, those releases) |
+| `tools/content/` | makes `patches/`: `build_packs.sh RETAIL DEMO WORK` (needs `developer-packs.zip`, which is not published, unpacked here, a real demo copy and, for the languages, those releases) |
 | `tools/test/` | scripted runs without touching saves or settings: `run_game.sh`, `title_game.sh`, `physics.sh`; Windows programs in Wine: `wine_run.sh`, `wine_game.sh` |
 | `tools/gfx/` | shaders of the picture effects, button pictures |
 | `tools/ship/` | `build_parts.sh` makes the libraries, the Windows translator and the compiler folders; `make_release.py` packs the downloads, the AppImage too; `make_languages.py` packs your `.lang` files; `common.py` searches the repository for personal paths (run it before a commit) |

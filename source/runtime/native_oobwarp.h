@@ -156,8 +156,8 @@ static int mad2_oob_is_player(u32 actor, const float *t) {
     }
     if (!mad2_oob.pos_valid) return 0;
     float dx = t[0] - mad2_oob.pos_cache[0], dz = t[2] - mad2_oob.pos_cache[2], dy = t[1] - mad2_oob.pos_cache[1];
-    /* (something that he carries checks the ground too, 1.1 above him: once there is a player, another one has to be right at his place) */
-    int close = dx * dx + dz * dz < 0.25f && fabsf(dy) < (mad2_oob.player_actor ? 0.5f : 3.0f);
+    /* (something that he carries checks the ground too, 1.06 to 1.21 above him; the characters themselves are within 0.46. So once there is a player, another one has to be nearer than that) */
+    int close = dx * dx + dz * dz < 0.25f && fabsf(dy) < (mad2_oob.player_actor ? 0.8f : 3.0f);
     if (close && actor != mad2_oob.player_actor && !(mad2_oob.player_actor && dx * dx + dz * dz > 0.01f)) {
         mad2_oob_log("player actor identified: gameActor=%08x (mtx %.2f,%.2f,%.2f / pos %.2f,%.2f,%.2f)\n", actor, t[0], t[1], t[2],
                      mad2_oob.pos_cache[0], mad2_oob.pos_cache[1], mad2_oob.pos_cache[2]);

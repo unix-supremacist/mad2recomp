@@ -35,7 +35,7 @@ support, the demo levels, restored costumes, new cheats, a new Volcano Rave song
 The AppImage brings its own compiler. It works in `~/.local/share/mad2recomp` (about 2 GB with the language files; mods go to `mods/` there).
 After a newer AppImage the *Install* row says *Out of date [Update]*: press it once.
 
-Without the AppImage: unpack `mad2recomp-1.0-beta-linux.tar.gz`, start `./mad2launcher`. It uses the compiler of the system: also install
+Without the AppImage: build from this tree ([BUILDING.md](BUILDING.md)). That uses the compiler of the system: also install
 `clang lib32-gcc-libs` (Arch), `clang gcc-multilib` (Ubuntu, Debian) or `clang glibc-devel.i686 libgcc.i686` (Fedora).
 
 ## Windows (beta)
@@ -62,7 +62,7 @@ Windows user name (the settings are in `%AppData%\mad2recomp-launcher`).
    not needed afterwards, except for later updates.
 4. Press **LAUNCH** or **LAUNCH DEMO**.
 
-Updating with the AppImage: start the new one and press **Out of date [Update]**. With the archives: unpack the new release into a new folder, move your `patches/languages/*.lang` over, and press **Install [Update]**. Only what changed is done again.
+Updating with the AppImage: start the new one and press **Out of date [Update]**. On Windows: unpack the new release into a new folder, move your `patches/languages/*.lang` over, and press **Install [Update]**. Only what changed is done again.
 
 If something goes wrong, the game's messages are in `~/.config/mad2recomp-launcher/last-run.log` (Windows: `%AppData%\mad2recomp-launcher`).
 
