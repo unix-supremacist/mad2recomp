@@ -38,13 +38,14 @@ more('Give_Coins', 'Cheat_GiveCoins')      # costs 100 coins and gives 1 back (b
 more('Convoy_Mode', 'Convoy_Mode')      # how Convoy Chase was started, so that Restart does the same again (build_convoy.py): 0 the story decides, 1 / 3 monkey hunt, 2 / 4 chase (3, 4: from the free roam), 20 free roam
 for k in range(1, 15): more('Map_Open_%d' % k, 'Map_Open_%d' % k)      # place k of the map was entered once: open, whatever the story says (build_map.py; set and saved by native_cheatvars.h)
 more('Durian_Magnet', 'Cheat_DurianMagnet'); more('Marty_Kick', 'Cheat_MartyKick')      # (build_durian.py, build_kick.py)
+more('Skip_Monkeys', 'Cheat_SkipMonkeys'); more('Mort_Mangoes', 'Cheat_MortMangoes')      # (build_magnet.py, build_mort.py)
 album = e.one('ValueInfo', 'DF_Photo_Album')
 for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
 for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
     try: sc = e.script(u.name(si))
     except (Exception, SystemExit): continue
     pc = e.pcs(sc, 'OpChangeMembership', mirror)
-    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
 # pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
 item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
 one = None; done = 0

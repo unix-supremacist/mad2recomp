@@ -23,6 +23,7 @@ The shipped mods replace the features that used to live inside the C overlay:
 | `mods/game_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Game Effects port: per-level PlayerTeleport, MangoMutate and ObjectShuffle |
 | `mods/input_chaos.lua` | Input Chaos port (`mad2inputeffectsmod` + `mad2chaosmod` + `mad2effectshud`): 10 layered input effects, weighted chaos director, active-effects HUD, settings page |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
+| `mods/texture_shuffle.lua` | Texture Shuffle: the pictures on scenery and models change places; menus, letters, button icons and effects keep theirs (config `mods/data/texture_shuffle.cfg`) |
 | `mods/text_sound_shuffle.lua` | Text and Sound Shuffle: the game's texts, voice lines, sound effects and music change places, each on its own switch, from all languages if wanted (config `mods/data/text_sound_shuffle.cfg`) |
 
 Shared libraries:
@@ -355,6 +356,12 @@ Switches for texts, voices, effects and music, and one for "all languages" (else
 is given another text of the same kind (as many numbers and lines, about the same length) out of all levels, and every sound another sound of its own kind.
 Left alone: Yes, No and everything about saving; button pictures; the music of the three levels that go along with their song. "Shuffle again" draws anew;
 switching an option off puts everything back. No file is changed. How it finds texts and sounds in memory is described at the top of the script.
+
+## Texture Shuffle (`mods/texture_shuffle.lua`, 2026-12-26)
+Page "Texture Shuffle": scenery, models, and "mix" (one pot for both); "Shuffle again" deals anew, switching off puts everything back.
+It looks through the engine's memory for texture bindings (vtable 0x2802add4: +0xc slot, +0x10 texture) and textures (0x2802ad64: +0x2c image; image 0x220be02c: +8 name, +0x18 format)
+and exchanges the image pointers of textures that are bound to slot 0 only, within the same format. Left alone by name: shared textures, shaders, letters, sprites, particles, button icons, menus.
+Before a level changes, everything is put back, and the new level is shuffled when it has loaded.
 
 ## Bob-omb Battlefield warps (not a Lua mod, 2026-12-19)
 

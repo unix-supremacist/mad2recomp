@@ -35,9 +35,11 @@ python3 "$HERE/build_switcher.py" "$W/base" "$W/out"      # behind build_checkpo
 python3 "$HERE/build_voices.py" "$W/base" "$W/out" beams      # last: Alex's script in levels others have rebuilt
 python3 "$HERE/build_magnet.py" "$W/base" "$W/out" $MONKEYS VolcanoRave      # behind everything that changes these levels (VolcanoRave: only the counter)
 python3 "$HERE/build_durian.py" "$W/base" "$W/out"
+for l in Waterhole BraveNewWild RitesOfPassage; do echo $l; done | xargs -P 3 -I{} python3 "$HERE/build_mort.py" "$W/base" "$W/out" {}      # behind build_voices.py beams and build_magnet.py (the same levels)
 for l in Waterhole BraveNewWild RitesOfPassage IslandFever FixThePlane Prepare2Launch Prepare2Launch_Plane Dam_Busters; do echo $l; done | xargs -P 4 -I{} python3 "$HERE/build_kick.py" "$W/base" "$W/out" {}      # behind build_sprint.py (it exchanges Marty's script in some)
 python3 "$HERE/build_launch.py" "$W/base" "$W/retail" "$W/out"      # behind everything: joins the finished launch levels (the plane goes into Prepare2Launch)
 python3 "$HERE/build_progress.py" "$W/out" IslandFever Prepare2Launch Prepare2Launch_Plane      # behind everything: free roam leaves the saved story alone
+python3 "$HERE/build_gloria.py" "$W/base" "$W/out" check      # (still there behind all the others)
 for l in $ALL; do echo $l; done | xargs -P 5 -I{} python3 "$HERE/check_scopes.py" "$W/base/{}.level.bld" "$W/out/{}.level.bld" || { echo "a copied script line uses another script's variables (above)"; exit 1; }
 for l in $LEVELS; do for f in "$W/out/$l".level.bld "$W/out/$l".*.pak; do
     [ -f "$f" ] || continue; e=${f##*/$l.}; case $e in CZECH.pak|POLISH.pak|RUSSIAN.pak) continue;; esac; cmp -s "$f" "$W/retail/$l.$e" || "$ML" --root "$ROOT" --make-patch new-cheats --patch-game retail $S/$l.bld "$e" "$f" $([ -f "$f.also.json" ] && echo "$f.also.json") | tail -1

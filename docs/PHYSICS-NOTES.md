@@ -22,7 +22,7 @@ Alex, Waterhole, speed original/fixed: 10 fps 4.57/9.17, 15 fps 6.92/9.16, 60 fp
   Others with a small margin (Gloria 23 / 55 / 36, some birds) were left alone.
 - **Moles on barrels** (2026-12-26): `MoleRidingBarrel` had 0 / 5.5 / 16. Median pace, original: 3.44 m/s at 30 fps, 1.97 at 60, 0.90 at 120. With 11.5 / 200 / 50: 3.45 to 3.5 at 30, 60 and 200 fps.
 - **Beams (tightropes)** (`build_voices.py`, `beams()`): Alex's tilt grew by a fixed step per frame. The step is now multiplied by the script's own `framerate ratio` (elapsed time / 0.017), in the four levels with beams.
-- **Soccer** (`build_checkpoints.py`, `island()`): the swerve of the shoot-out ball, the slowing down of a tackle and the goalie's acceleration were fixed amounts per frame; now times the frame time. At high frame rates straight kicks curved.
+- **Soccer** (`build_checkpoints.py`, `island()`): the slowing down of a tackle and the goalie's acceleration were fixed amounts per frame; now times the frame time. At high frame rates straight kicks curved. The shoot-out ball's pull towards the goal is switched off: the original does not show one.
   Beams and soccer were found by reading the scripts; the paces of the moles are measured.
 
 Mort over the boosters (z after 2 s, start 93), original/fixed: 25 fps 126/107, 30 fps 121/107, 60 fps 107/107, 90 fps 107/109, unlimited 106/109. His walk was never affected (2.9/s).
@@ -53,7 +53,7 @@ The level reads four globals (`Mort_Push`, `Mort_Brake`, `Mort_Brake2`, `Mort_Pl
 and 24/s at 25 fps, original PC script at 25 fps 24..25/s. Without the hop change the cheat at 25 fps follows the original's path at 25 fps to 0.1. No PAL disc was looked at: 25 fps is put into the US disc's script.
 
 ## 4. For comparison: 60 logic steps a second (`source/runtime/native_tick60.h`, off by default, 2026-12-26)
-A friend's fix for the mod loader, rebuilt: the game's events and scripts run only when a 60th of a second is over, however many pictures are drawn; the pictures between two steps are moved on by the last movement.
+setlore's fix for the mod loader (mad2fps), rebuilt: the game's events and scripts run only when a 60th of a second is over, however many pictures are drawn; the pictures between two steps are moved on by the last movement.
 `MAD2_TICK60=1` (launcher: Game logic, Graphics page: "60 fps logic (to compare)"), `MAD2_TICK60_SMOOTH=0` without the movement in between, `MAD2_TICK60_SLIDE=1`. It cures every fixed amount per frame at once, also those not known yet,
 and costs the smoothness and quick answer of a real high frame rate. The fixes above stay the ordinary way. At 240 fps: 250 steps for 1000 pictures.
 

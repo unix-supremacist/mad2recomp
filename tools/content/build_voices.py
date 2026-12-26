@@ -117,7 +117,7 @@ if sys.argv[3:] == ['beams']:
         if os.path.exists(f'{O}/{l}.level.bld'): peppers(l)
     DIVE = ['Wooing_Gloria'] + ['DivingLocation_' + n for n in ('IslandFever', 'PrepareToLaunch', 'RitesOfPassage', 'Waterhole')]
     for l in DIVE:
-        if os.path.exists(f'{B}/{l}.level.bld'): shutil.copy(f'{B}/{l}.level.bld', O)
+        if not os.path.exists(f'{O}/{l}.level.bld') and os.path.exists(f'{B}/{l}.level.bld'): shutil.copy(f'{B}/{l}.level.bld', O)      # (never over one that other steps have edited)
     for l in ['IslandFever'] + DIVE:
         if os.path.exists(f'{O}/{l}.level.bld'): dive(l)
     sys.exit()

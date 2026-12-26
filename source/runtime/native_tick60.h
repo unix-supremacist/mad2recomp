@@ -1,7 +1,7 @@
 /* An option to compare with, off by default: the game's logic runs exactly 60 times a second whatever the frame rate, and the pictures in between show moving things and the camera
  * part of the way. MAD2_TICK60=1 (launcher: 60 fps logic; menu: Graphics). MAD2_TICK60_SMOOTH=0: no pictures in between, MAD2_TICK60_SLIDE=1: Alex slides on after a landing as in the
  * original. The recomp's own way is one step per picture and every line that counted pictures corrected (docs/PHYSICS-NOTES.md).
- * After mad2fps.dll, a mod for the original game by a friend of this project (its way of doing it, its checks and its numbers); here without its sound fixes, which the recomp has in its own way.
+ * After mad2fps.dll, a mod for the original game by setlore (its way of doing it, its checks and its numbers); here without its sound fixes, which the recomp has in its own way.
  *
  * The main loop calls igInsightCore::handleEvents (clock, input, then all managers: scripts, characters, physics, camera, sprites), then drawFrame. The first is left out until 1/60 s is over;
  * the second gets matrices from between the last two ticks and has them put back afterwards. Below about 65 fps and while nothing is drawn (loading) everything runs as without it.

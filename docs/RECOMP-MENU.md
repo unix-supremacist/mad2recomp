@@ -20,7 +20,7 @@ and hosts the Lua mod pages dynamically. The **Mods** page toggles mods live
 | `source/runtime/native_lua.h` | Embedded Lua 5.4 modloader, host API (mem/input/cheatvars/gfx/hud/ui/events/calls), HUD 2D draw layer, BMP textures, 8x12 bitmap font |
 | `source/runtime/native_lua_font.h` | Built-in 8x12 HUD bitmap font (ASCII 32..126) |
 | `source/runtime/third_party/lua/` | Vendored Lua 5.4.8 interpreter sources |
-| `mods/*.lua`, `mods/assets/input_display/*.bmp`, `mods/assets/game_effects/coordinates.yaml` | Shipped Lua mods: `igt_timer`, `input_display`, `live_cheats`, `text_sound_shuffle`, `player_coords_editor`, `player_coords_hud`, `save_editor`, `game_effects`, `input_chaos`, `monkey_name_randomizer` (see `MODS.md`) |
+| `mods/*.lua`, `mods/assets/input_display/*.bmp`, `mods/assets/game_effects/coordinates.yaml` | Shipped Lua mods: `igt_timer`, `input_display`, `live_cheats`, `text_sound_shuffle`, `texture_shuffle`, `player_coords_editor`, `player_coords_hud`, `save_editor`, `game_effects`, `input_chaos`, `monkey_name_randomizer` (see `MODS.md`) |
 | `mods/lib/level.lua` | Shared Lua library: current-level tracking from generic `file_open` events (loaded with `require("level")`) |
 | `mods/lib/effects.lua` | Shared Lua library: reusable effect registry/timer used by Input Chaos (`require("effects").new()`) |
 | `source/runtime/native_d3d9.h` | Calls the overlay from the D3D9 dispatcher (`CreateDevice`, `Reset`, `EndScene`); exposes `mad2_d3d_dedupe_reset()` for the state cache |

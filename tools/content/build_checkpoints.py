@@ -12,7 +12,7 @@ import igs                               # noqa: E402
 from frametime import again as set_again, per_frame, plain      # noqa: E402
 import restore_costumes as rc            # noqa: E402
 from pak import Pak                      # noqa: E402
-from igs import Edit, Op, Ref, glob_key      # noqa: E402
+from igs import Edit, Op, Ref, glob_key, is_const      # noqa: E402
 from igzappend import Job, Level, top_list     # noqa: E402
 LOWER, UPPER = '_P2L_Level_MasterLower.ai', '_P2L_Level_MasterUpper.ai'
 
@@ -174,9 +174,13 @@ def island(src, out):
     # the soccer starter puts the two screens of the pitch up as soon as it runs. In the original it runs near the pitch in a minigame only; with Soccer merged in, it always runs, and one screen stood in the way there
     kick_off = script(e, '/ActivateSoccer.ai'); expect(e, kick_off, {1: 'StartUp', 2: 'Control', 3: 'SetValue', 5: 'Control', 6: 'SetValue', 8: 'ShutDown'})
     expect(e, sc, {14: 'CheckValue'}); only = e.const(e.op(sc.ops[14], ext={glob('start_point'): glob('Minigame Launch Mode')}), 1); only.br = ('pc', 8); e.insert(kick_off, 2, [only])
-    # Marty's shots with a swerve: a push towards the goal in every frame, so 3 times the curve at 200 fps. Now strength * frame time (60 fps stays as it was)
-    # The same in the Soccer game: the braking of a slide tackle and the goalkeeper's acceleration
-    for end, name in (('/ShootOut_Master.ai', 'swerve strength'), ('/Soccer_NPC.ai', 'tackle speed decrease rate'), ('/Goalie.ai', 'goalie acceleration')):
+    # Marty's shots with a nearly full bar were pushed towards the goal in every frame (3 times as much at 200 fps). The lines are in the untouched level file, but players of the
+    # original know no ball that bends: the push is 0 now. The numbers themselves belong to other lines too, so the lines get the 0 of "swerve = 0". Flame, spin and bonus stay.
+    game = script(e, '/ShootOut_Master.ai'); v = {u.tstr[u.word(x + 0x2c)]: x for x in game.vars.values()}; at = e.pcs(game, 'OpSetValue', v['swerve strength']); zero = e.pcs(game, 'OpSetValue', v['swerve'])[0]
+    if len(at) != 3 or not is_const(e, u.ptr(game.ops[zero] + 0x28), 0): raise SystemExit(f'swerve: {at} {zero}')
+    for pc in at: e.poke(game.ops[pc] + 0x28, u.ptr(game.ops[zero] + 0x28))
+    # Also every frame, now times the frame time (60 fps stays as it was): the braking of a slide tackle and the goalkeeper's acceleration
+    for end, name in (('/Soccer_NPC.ai', 'tackle speed decrease rate'), ('/Goalie.ai', 'goalie acceleration')):
         game = script(e, end); v = {u.tstr[u.word(x + 0x2c)]: x for x in game.vars.values()}[name]; at = e.pcs(game, 'OpDisplace', v)
         if len(at) != 1: raise SystemExit(f'{name}: {at}')
         per_frame(e, game.ops[at[0]])

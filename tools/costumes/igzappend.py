@@ -69,7 +69,7 @@ class Appender:
     def __init__(self, u):
         self.u = u; self.jobs = []; self.extra_arrays = []; self.posts = []
         self.extra_rofs = []   # sec1 offsets of pointer slots in EXISTING objects that a post() fills (were null, not in ROFS)
-        self.drop_rext = set()   # sec1 offsets of existing external slots that a post() turns into pointers (with extra_rofs)
+        self.drop_rext = set()   # sec1 offsets of external slots (of new objects too) that a post() turns into pointers (with extra_rofs)
         self.new_section_ok = False   # opt-in: no data-pool section has room for the new handles -> append a new one (flags 0xf)
         self.new_sec = None
         self.records_ok = False   # opt-in: copy lists of records as they are
@@ -373,7 +373,7 @@ class Appender:
             return [top_arr_off + (v - lo) if lo <= v < hi_ else v for v in lst]
         rofs = reloc(raw[6]) + rofs_n + [top_arr_off + (old_top_count + i) * 4 for i in range(len(new_top))]
         rofs += [o for o in self.extra_rofs if o not in set(rofs)]
-        rext = [o for o in reloc(raw[7]) if o not in self.drop_rext] + rext_n; rstr = reloc(raw[4]) + rstr_n
+        rext = [o for o in reloc(raw[7]) + rext_n if o not in self.drop_rext]; rstr = reloc(raw[4]) + rstr_n
         rvtb = list(raw[5]) + rvtb_n; rmhn = list(raw[0xc]) + rmhn_n
         for lst in (rofs, rext, rstr, rvtb, rmhn): lst.sort()
         for lst, nm in ((rofs, 'ROFS'), (rext, 'REXT'), (rstr, 'RSTR'), (rvtb, 'RVTB'), (rmhn, 'RMHN')):

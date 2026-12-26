@@ -9,7 +9,7 @@ GLOB = json.load(open(f'{O}/global_index.json')); GLOB['Bonus_Card'] = 1338     
 CODES = {'Character_Switch': (4, 8, 2, 1, 4, 8, 2, 1), 'Coin_Magnet': (9, 5, 9, 5, 0, 4, 0, 4), 'PAL_Mort': (2, 5, 2, 5, 2, 5, 2, 5), 'Photo_Album': (3, 5) * 4, 'Bonus_Card': (5, 5, 3, 3, 5, 5, 3, 3),
          'Moves_Alex': (4, 9) * 4, 'Moves_Marty': (8, 9) * 4, 'Moves_Gloria': (2, 9) * 4, 'Moves_Melman': (1, 9) * 4,
          'Hat_Skipper': (7, 7, 9, 9) * 2, 'Hat_Private': (7, 7, 3, 3) * 2, 'Hat_Kowalski': (7, 7, 6, 6) * 2, 'Hat_Rico': (7, 7, 10, 10) * 2, 'Stop_72': (7, 2) * 4, 'Stop_Now': (7, 2, 2, 7) * 2, 'First_Golf': (0, 9) * 4, 'Monkey_Magnet': (5, 9, 5, 9, 4, 0, 4, 0), 'Give_Coins': (10, 9) * 4,
-         'Durian_Magnet': (2, 3, 2, 3, 0, 4, 0, 4), 'Marty_Kick': (8, 5) * 4}      # symbols: CHEAT-CODES.md
+         'Durian_Magnet': (2, 3, 2, 3, 0, 4, 0, 4), 'Marty_Kick': (8, 5) * 4, 'Skip_Monkeys': (5,) * 8, 'Mort_Mangoes': (1, 5) * 4}      # symbols: CHEAT-CODES.md
 e = Edit(f'{B}/title.level.bld'); u = e.u
 P = 'title_master.ai', 'title_cheat_entry_menus.ai'
 full = {u.name(a).split('/')[-1]: u.name(a) for a in u.find('ScriptInfo')}

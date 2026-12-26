@@ -1,5 +1,14 @@
 # Changes
 
+## 1.0 beta 2 rc5
+
+- New cheat Skip Monkey Scenes: a monkey is collected without the scene, you keep running. Code: Monkey eight times; also in Duty Free and the pause menu
+- New cheat Mort Projectiles: Alex throws Mort instead of a mango, like Penguin Projectile. Code: Giraffe, Monkey, Giraffe, Monkey, Giraffe, Monkey, Giraffe, Monkey; also in Duty Free and the pause menu
+- New mod Texture Shuffle: the pictures on the scenery, the models or both change places. Off by default
+- Wooing Gloria really starts at the checkpoint that was chosen: the fix announced for rc4 was missing in it
+- Marty against Alex at the end of In Madagascar: shots with a nearly full bar bent towards the goal, now every shot flies straight
+- Debug camera opened during a level's intro (In Madagascar): Drop Player did nothing, because the level put its player in afterwards; fixed
+
 ## 1.0 beta 2 rc4
 
 - New cheat Durian Magnet: in Juicy Juicy the durians fly to Gloria. Code: Hippo, Leaf, Hippo, Leaf, Flower, Lion, Flower, Lion; also in Duty Free and the pause menu
@@ -9,7 +18,7 @@
 - Wooing Gloria starts at the checkpoint that was chosen (it always began where the story was, in the original too)
 - Debug camera (Debug Mode, hold LT + RT and press A): the same speed at every frame rate. B ends it, A drops the player there, Y goes back
 - New mod Character Switcher: play as any character or object of a level (F6, F7; F5 brings the player back at the camera)
-- Graphics page and launcher: "Game logic 60 a second", another way to deal with high frame rates, to compare. Off by default
+- Graphics page and launcher: "Game logic 60 a second", another way to deal with high frame rates, to compare. After a mod by setlore. Off by default
 
 ## 1.0 beta 2 rc3
 
