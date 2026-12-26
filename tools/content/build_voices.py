@@ -62,9 +62,14 @@ def beams(l):
     body = [e.op(sc.ops[early], {V['idle comment next time']: clock}, br=('rel', 2)), None, e.op(sc.ops[pick], {S('Alex Idle Lines Available'): S('Alex Balance Beam Lines')}), *say,
             e.op(sc.ops[after - 1]), e.op(sc.ops[after], {V['idle comment next time']: clock}, lit={60: 12} if lit_of(e, sc.ops[after]) == [60] else {0x42700000: 0x41400000})]
     body[1] = e.op(sc.ops[early + 1], br=('rel', len(body) - 1))
+    # his tilt while he walks grew by a fixed step in every frame: 3 times as fast at 200 fps as at 60. "step = step * framerate ratio" (the script's own: frame time / 0.017) behind it
+    tilt = one([pc for pc in e.pcs(sc, 'OpSetValue', V['math scratch 3'], V['math scratch 2']) if u.word(rhs(u, sc.ops[pc]) + 0xc) == 2 and V['math scratch 4'] not in e.reach(sc.ops[pc])], 'product')
+    lean = one([pc for pc in e.pcs(sc, 'OpSetValue', V['math scratch 3'], V['math scratch']) if tilt - 20 < pc < tilt and u.word(rhs(u, sc.ops[pc]) + 0xc) == 0], 'tilt'); assert cls[lean + 1] == 'Flow' and cls[lean - 1] == 'SetValue'
+    e.insert(sc, lean + 1, [e.op(sc.ops[tilt], {V['math scratch 2']: V['framerate ratio']})])
     e.insert(sc, danger, [e.op(sc.ops[busy], br=('rel', len(body) + 1))] + body); e.save(f); print(l, 'beam lines at', danger, busy, early, pick, after)
 
 
+def rhs(u, op): return next(p for o in range(0x28, u.osize(op), 4) for p in [u.ptr(op + o)] if p in u.objects and u.obj_class(p) == 'ValueRHSVariant')
 def lit_of(e, op): return [v for v in (e.u.word(x + 0x20) for x in e.reach(op) if e.u.obj_class(x) == 'RHSValueStack' and e.u.word(x + 8) == 0) if v]
 
 

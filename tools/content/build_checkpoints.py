@@ -49,6 +49,16 @@ def place(e, actor, level):
     for i, v in enumerate(TOTEM[level]): e.words.append(((actor, 0x50 + 4 * i) if isinstance(actor, Ref) else actor + 0x50 + 4 * i, struct.unpack('<I', struct.pack('<f', v))[0]))
 
 
+def per_frame(e, op):
+    """OpDisplace: its strength (the one plain variable or number among its values that comes first) times System.Frame Rate Scale (frame time * 60)"""
+    u = e.u; scale = u.ext_keys.index(igs.ihash('System.Frame Rate Scale')) | 0x80000000
+    r = next(p for o in range(0x28, u.osize(op), 4) for p in [u.ptr(op + o)] if p in u.objects and u.obj_class(p) == 'ValueRHSVariant')
+    if u.word(r + 0xc) != 0xffffffff: raise SystemExit('per_frame: a product already')
+    # (a copy of a product of the level: the empty second side of a plain value is no pointer for the loader)
+    m = next(x for x in sorted(u.objects) if u.obj_class(x) == 'ValueRHSVariant' and u.word(x + 0xc) == 2 for li in [u.list_info(u.ptr(x + 0x10))] if li and li[2] == 4 and li[1] == 1 and u.word(li[0]) == scale)
+    new = e.clone(m); e.poke((new, 8), e.clone(u.ptr(r + 8))); e.poke(op + next(o for o in range(0x28, u.osize(op), 4) if u.ptr(op + o) == r), new)
+
+
 def figure(e, src, name, at, use=()):
     """an actor out of another level; whatever this level has under the same name is used from here: assets, and the actors in use ({its name: the name here})"""
     w = Level(src); u = e.u; have = {(u.obj_class(a), u.name(a)): a for a in reversed(u.objects) if u.name(a) and u.obj_class(a) in igs.ASSETS}; a = w.find('ActorInfo', name); use = dict(use)
@@ -170,6 +180,15 @@ def island(src, out):
     e.insert(sc.sc, d + 398, if_block(is_free(), look))
     first = [e.const(e.op(sc.ops[5], {e.one('ValueInfo', 'Level Complete'): far}), 8)] + [e.op(sc.ops[125], {e.one('ActorInfo', 'CS_Marty_Intro_Trigger'): x}) for x, _ in signs]
     e.insert(sc.sc, d + 80, if_block(is_free(), first + body))
+    # the soccer starter puts the two screens of the pitch up as soon as it runs. In the original it runs near the pitch in a minigame only; with Soccer merged in, it always runs, and one screen stood in the way there
+    kick_off = script(e, '/ActivateSoccer.ai'); expect(e, kick_off, {1: 'StartUp', 2: 'Control', 3: 'SetValue', 5: 'Control', 6: 'SetValue', 8: 'ShutDown'})
+    expect(e, sc, {14: 'CheckValue'}); only = e.const(e.op(sc.ops[14], ext={glob('start_point'): glob('Minigame Launch Mode')}), 1); only.br = ('pc', 8); e.insert(kick_off, 2, [only])
+    # Marty's shots with a swerve: a push towards the goal in every frame, so 3 times the curve at 200 fps. Now strength * frame time (60 fps stays as it was)
+    # The same in the Soccer game: the braking of a slide tackle and the goalkeeper's acceleration
+    for end, name in (('/ShootOut_Master.ai', 'swerve strength'), ('/Soccer_NPC.ai', 'tackle speed decrease rate'), ('/Goalie.ai', 'goalie acceleration')):
+        game = script(e, end); v = {u.tstr[u.word(x + 0x2c)]: x for x in game.vars.values()}[name]; at = e.pcs(game, 'OpDisplace', v)
+        if len(at) != 1: raise SystemExit(f'{name}: {at}')
+        per_frame(e, game.ops[at[0]])
     e.save(out); print('IslandFever: free roam')
 
 
@@ -222,7 +241,7 @@ def plane(src, low, out):
     start = e.ops(sc, 98, 104, {e.one('ActorInfo', 'Melman'): e.one('ActorInfo', 'Alex')})
     # free roam: Alex on the deck; the climb with its coins stays, nobody starts the rivets
     e.insert(sc, 36, if_block(test(e, sc.ops[17], 1, {save: flag}), start + block(e, sc, 107, e.op(sc.ops[107], {e.one('ActorInfo', 'Ambo_Melman'): e.one('ActorInfo', 'RivetsStarter')}), show, ask, (91, 94), (168, 170))))
-    e.save(out); slingshot(out); print('Prepare2Launch_Plane: checkpoints 5-10, free roam')
+    e.save(out); slingshot(out); print('Prepare2Launch_Plane: checkpoints 5-10, free roam'); texts('Prepare2Launch_Plane', 'IslandFever', O)
 
 
 def slingshot(out):

@@ -164,7 +164,8 @@ ONCE = {
     'FixThePlane': [('Crush_Tower.ai', {6: 1}), ('Rico_Jeep_Body.ai', {6: 1}), ('garbage_ball.ai', {'my ID': 1})]}      # ('my ID': a variable)
 # Top speed, push and braking of an actor (ActorParameters +0xc, feet and seconds). The engine takes braking * time off the speed, adds push * time, and the physics step then costs a part of the speed: with
 # little left between push and braking the top speed is never reached and the pace is halved from 30 to 60 fps. The running moles: 3.0 m/s at 30 fps, 1.5 at 60. Now 10 feet (2.9 m/s) at every rate.
-WALK = {'Prepare2Launch': {'MoleCarryingCrate': ((12.0, 60.0, 50.0), (10.0, 200.0, 50.0))}}
+# The moles on barrels had no top speed and more braking than push (0 / 5.5 / 16); their animation pushed them, once a frame: 3.4 m/s at 30 fps, 2.0 at 60, 0.9 at 120. Now 11.5 feet at every rate.
+WALK = {'Prepare2Launch': {'MoleCarryingCrate': ((12.0, 60.0, 50.0), (10.0, 200.0, 50.0)), 'MoleRidingBarrel': ((0.0, 5.5, 16.0), (11.5, 200.0, 50.0))}}
 # The moles' script is the same on the PlayStation 2, which runs at 30 fps: there a kick is twice the number, on PC at 60 it was half as strong as meant.
 CONSOLE = {'Prepare2Launch': 2}
 if __name__ == '__main__':
