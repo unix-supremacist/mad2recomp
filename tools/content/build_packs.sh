@@ -30,7 +30,7 @@ python3 "$HERE/build_sprint.py" "$W/base" "$W/retail" "$W/out"      # behind bui
 python3 "$HERE/build_checkpoints.py" "$W/base" "$W/retail" "$W/out"      # behind build_sprint.py (IslandFever) and build_framerate.py (launch levels)
 python3 "$HERE/build_switcher.py" "$W/base" "$W/out"      # behind build_checkpoints.py (launch levels)
 python3 "$HERE/build_voices.py" "$W/base" "$W/out" beams      # last: Alex's script in levels others have rebuilt
-python3 "$HERE/build_magnet.py" "$W/base" "$W/out" $MONKEYS      # behind everything that changes these levels (not VolcanoRave: its monkeys would interrupt the song)
+python3 "$HERE/build_magnet.py" "$W/base" "$W/out" $MONKEYS VolcanoRave      # behind everything that changes these levels (VolcanoRave: only the counter)
 python3 "$HERE/build_launch.py" "$W/base" "$W/retail" "$W/out"      # behind everything: joins the finished launch levels (the plane goes into Prepare2Launch)
 python3 "$HERE/build_progress.py" "$W/out" IslandFever Prepare2Launch Prepare2Launch_Plane      # behind everything: free roam leaves the saved story alone
 for l in $LEVELS; do for f in "$W/out/$l".level.bld "$W/out/$l".*.pak; do

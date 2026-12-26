@@ -1,5 +1,9 @@
 # Changes
 
+## Next
+
+- The monkey counter on the screen counts the 101st monkey too; it stopped at 100
+
 ## 1.0 beta 2 rc2
 
 - Shuffleboard (Madagascar 2005): the pucks were still invisible with saves in which the crocodile boss is beaten; fixed

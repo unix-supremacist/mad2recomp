@@ -1,4 +1,4 @@
-"""build_magnet.py BASE_DIR OUT_DIR LEVEL...: the cheat Monkey Magnet (Cheat_MonkeyMagnet) in the script of the collectible monkeys, MonkeyPickup.ai.
+"""build_magnet.py BASE_DIR OUT_DIR LEVEL...: the counter of the 101st monkey (count_pietro) and the cheat Monkey Magnet (Cheat_MonkeyMagnet) in the script of the collectible monkeys, MonkeyPickup.ai.
 
 A monkey is collected once the player is within 5 (feet) of it. With the cheat on, it comes from 50 away, like the coins with Coin Magnet. In every frame, in front of the check that collects it:
     IF Cheat_MonkeyMagnet >= 2 { IF not collected { IF distance to player <= 50 { IF distance > 5 {
@@ -9,14 +9,34 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from igs import Edit, Ref, glob_key
 import frametime
 B, O = sys.argv[1:3]
-CHEAT = glob_key(json.load(open(f'{O}/global_index.json'))['Monkey_Magnet'])
+IX = json.load(open(f'{O}/global_index.json')); CHEAT, PIETRO = glob_key(IX['Monkey_Magnet']), glob_key(IX['Pietro'])
+NUMBER, SHADOW = 0xd184d522, 0xfe5d3390      # what a counter shows, and another value of a sprite (only to copy a line from)
 SELF, CAMERA, TARGET, NEAREST, ANGLES, FACING = 0xcfe3d984, 0x79021671, 0x69792ac0, 0x3702bcba, 0x14c6a591, 0x3d6e3e47      # camera.angles.facing
 TO_PLAYER, HEIGHT, ALPHA = 0xaa1f8a9e, 0xd848bc6, 0x3f5177fd      # of the nearest player, as seen from the actor
+
+
+def count_pietro(e, sc):
+    """The number on the screen counts the list MonkeyIDs, 100 monkeys. The 101st, Pietro, is not in it (build_global.py), so it stopped at 100: number = number + Monkey_Pietro behind both lines that set it."""
+    u = e.u
+    def keys(p):
+        li = u.list_info(p) if p in u.objects else None
+        return [u.ext_keys[u.word(li[0] + 4 * i) & 0xffffff] if u.word(li[0] + 4 * i) >> 31 else 0 for i in range(li[1])] if li and li[2] == 4 else []
+    sets = [n for n, o in enumerate(sc.ops) if u.obj_class(o) == 'OpSetValue' and keys(u.ptr(o + 0x24))[1:] == [NUMBER] and e.one('SpriteInfo', 'Monkeys Collected (Number)') in e.reach(u.ptr(o + 0x24))]
+    own = next(u.ptr(u.ptr(o + 0x28) + 8) for o in sc.ops if u.obj_class(o) == 'OpSetValue' and u.ptr(o + 0x28) in u.objects and keys(u.ptr(u.ptr(o + 0x28) + 8))[1:] == [SHADOW]) if sets else None
+    assert len(sets) == 2, sets
+    plus = next(x for x in sorted(u.objects) if u.obj_class(x) == 'ValueRHSVariant' and u.word(x + 0xc) == 0 and u.ptr(x + 0x10) in u.objects)
+    for n in sets:
+        r = e.clone(plus); e.poke((r, 8), e.clone(own, ext={SHADOW: NUMBER})); e.poke((r, 0x10), frametime.scale(e, PIETRO)); o = e.op(sc.ops[n]); e.poke((o.ref, 0x28), r); e.insert(sc, n + 1, [o])
+    return sets
+
+
 for lv in sys.argv[3:]:
     src = f'{O}/{lv}.level.bld'; src = src if os.path.exists(src) else f'{B}/{lv}.level.bld'
     e = Edit(src); u = e.u
     if CHEAT in u.ext_keys: print(lv, 'monkey magnet done already'); continue
     sc = e.script(next(u.name(a) for a in u.find('ScriptInfo') if (u.name(a) or '').endswith('/MonkeyPickup.ai')))
+    counters = count_pietro(e, sc)
+    if lv == 'VolcanoRave': e.save(f'{O}/{lv}.level.bld'); print('monkey counter:', lv, counters); continue      # (no magnet: the scenes would interrupt the song)
     V = frametime.variables(e, sc); cls = lambda n: u.obj_class(sc.ops[n])
     stack = lambda p: [u.word(u.list_info(p)[0] + 4 * i) for i in range(u.list_info(p)[1])]
     keys = lambda p: [u.ext_keys[w & 0xffffff] if w >> 31 else 0 for w in stack(p)]
@@ -46,4 +66,4 @@ for lv in sys.argv[3:]:
     tests = [on, e.op(sc.ops[free]), dist(0, 50, None), dist(4, 5, None)]
     for k, t in enumerate(tests): t.br = ('rel', len(tests) - k + len(pull))
     e.insert(sc, free, tests + pull)
-    e.save(f'{O}/{lv}.level.bld'); print('monkey magnet:', lv, 'at', free, 'like', act, last, move, up, step, half, slide)
+    e.save(f'{O}/{lv}.level.bld'); print('monkey magnet:', lv, 'at', free, 'like', act, last, move, up, step, half, slide, 'counter', counters)

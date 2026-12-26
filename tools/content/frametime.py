@@ -8,15 +8,15 @@ def variables(e, sc): return {e.u.tstr[e.u.word(v + 0x2c)]: v for v in sc.vars.v
 def rhs(e, op): return next(p for o in range(0x28, e.u.osize(op), 4) for p in [e.u.ptr(op + o)] if p in e.u.objects and e.u.obj_class(p) == 'ValueRHSVariant')
 
 
-def scale(e):
-    """a value [System.Frame Rate Scale]; a level that never uses it has the clock to copy from"""
+def scale(e, want=KEY):
+    """a value [System.Frame Rate Scale] (or of another global variable: want); a level that never uses it has the clock to copy from"""
     u = e.u
     for key in (KEY, NOW):
         if key not in u.ext_keys: continue
         k = u.ext_keys.index(key) | 0x80000000
         for x in sorted(u.objects):
             li = u.list_info(x) if u.obj_class(x) == 'RHSValueStack' else None
-            if li and li[1] == 1 and li[2] == 4 and u.word(li[0]) == k: return e.clone(x, ext={NOW: KEY} if key == NOW else None)
+            if li and li[1] == 1 and li[2] == 4 and u.word(li[0]) == k: return e.clone(x, ext={key: want} if key != want else None)
     raise SystemExit('frametime: no value to copy')
 
 
