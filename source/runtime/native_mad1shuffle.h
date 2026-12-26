@@ -31,7 +31,7 @@ static void mad2_sb_find(void) {
                 if (rd32(q + 0x5c) == 0x3f800000u && rd32(q + 0x9c) == 0x3f800000u) for (int k = 0; k < mad2_sb.nk; k++)
                     if (!mad2_sb.at[k] && mad2_mg_near(q + 0x50, mad2_sb.tag[k]) && mad2_mg_near(q + 0x90, mad2_sb.tag[k])) {
                         if (getenv("MAD2_SB_AUTO")) fprintf(stderr, "mad1shuffle: figure %d at %08x: %08x %08x, model %08x, body %08x, block %08x + %x\n", k, q, rd32(q), rd32(q + 4), rd32(q + 0x144), rd32(q + 0x160), b, n);
-                        mad2_sb.at[k] = q, mad2_sb.block[k] = b, left--, mad2_ws_wf(q + 0x128, 1e7f);          /* drawn within that many feet. The parts lie 3 km from their figure's own place, which circles round the puck as it turns: with the 20000 ft from the file whole pucks went invisible, the riders stayed */
+                        mad2_sb.at[k] = q, mad2_sb.block[k] = b, left--;
                     }
         if (rd32(b) == GUEST_HEAP_MAGIC && n >= 0x1000000u) for (u32 q = b + GUEST_HDR, e = q + n - 0x170; q < e; q += 4) if (rd32(q) == 0x6300d450u && mad2_sb.nc < 8) mad2_sb.cam[mad2_sb.nc++] = q;
         if (z <= b) break;

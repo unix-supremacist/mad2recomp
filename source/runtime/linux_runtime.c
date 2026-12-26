@@ -4047,7 +4047,7 @@ static void imported(XCtx *c, unsigned i) {
                       FILE *fi = fopen(buf, "rb"), *fo = fi ? fopen(bk, "wb") : NULL;
                       if (fi && fo) { char tmp[4096]; size_t k; while ((k = fread(tmp, 1, sizeof tmp, fi)) > 0) fwrite(tmp, 1, k, fo); }
                       if (fi) fclose(fi); if (fo) fclose(fo); } }
-              { const char *sb_ = strrchr(buf, '/'); mad2_cv_note_save(sb_ ? sb_ + 1 : buf); }
+              { const char *sb_ = strrchr(buf, '/'); mad2_cv_note_save(sb_ ? sb_ + 1 : buf); mad2_cv_writing = disp != 3 && sb_ && !strncmp(sb_ + 1, "save_game", 9) ? mad2_cv_open_slot : -1; }
               static unsigned nl; if (nl++ < 20) fprintf(stderr, "mad2-save: -> %s (disp=%u)\n", buf, disp); } }
         mad2_cv_note_open(buf);   /* current-level tracking for the cheat-gated mods */
         mad2_lua_event_push("file_open", buf);   /* generic engine event for Lua mods */
@@ -5651,6 +5651,7 @@ static void imported(XCtx *c, unsigned i) {
         /* (hFile, buf, n, &written, overlapped): a real file handle from CreateFileA: write to the host file. */
         FILE *wf = mad2_fh(stack_arg(c, 0)); u32 b = stack_arg(c, 1), n = stack_arg(c, 2), done = stack_arg(c, 3);
         size_t w = (b && n) ? fwrite(xrc_mem + b, 1, n, wf) : 0;
+        if (n && w == n) mad2_cv_note_write(xrc_mem + b, n);
         if (done) wr32(done, (u32)w);
         c->eax = (w == n) ? 1 : 0;
         { static unsigned nl; if (nl++ < 12) fprintf(stderr, "mad2-save: WriteFile h=%08x %u bytes -> %zu\n", stack_arg(c, 0), n, w); }

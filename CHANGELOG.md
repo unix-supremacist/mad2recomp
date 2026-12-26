@@ -1,5 +1,10 @@
 # Changes
 
+## Next
+
+- Shuffleboard (Madagascar 2005): the pucks were still invisible with saves in which the crocodile boss is beaten; fixed
+- A new game over an old save no longer keeps the old one's cheats, moves, hats and golf holes
+
 ## 1.0 beta 2 rc1
 
 Fixes from the first players:

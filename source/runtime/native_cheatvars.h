@@ -170,6 +170,14 @@ static void mad2_cv_note_save(const char *bn) {
     mad2_cv_open_slot = bn[9] - '0'; mad2_cv_open_mask |= 1u << (bn[9] - '0'); mad2_cv_open_ms = mad2_cv_now_ms();
 }
 static void mad2_cv_slot_path(int slot, char *out, size_t n) { char sd[1024]; mad2_save_dir(sd, sizeof sd); snprintf(out, n, "%s/save_game%d.cheats", sd, slot); }
+/* A new game was begun in a slot (also over an old one, which the game writes over without deleting it): nothing of the old profile is kept. The fourth word of a save
+ * is its completion in 1/100 percent; the title writes a new one with 0, every later save has at least 1 (SaveGameManager_PC.ai). Called from the WriteFile hook. */
+static volatile int mad2_cv_fresh = -1;
+static int mad2_cv_writing = -1;          /* the slot whose file was just opened to be written */
+static void mad2_cv_note_write(const u8 *b, u32 n) {
+    u32 pct; int slot = mad2_cv_writing; if (slot < 0 || n < 0x1000) return;
+    mad2_cv_writing = -1; memcpy(&pct, b + 12, 4); if (!pct || pct == 0xffffffffu) mad2_cv_fresh = slot;
+}
 /* a profile deleted in-game takes its cheats with it (same recoverable rename as the save) */
 static void mad2_cv_note_delete(const char *bn) {
     if (strncmp(bn, "save_game", 9) || bn[9] < '0' || bn[9] > '9' || bn[10]) return;
@@ -243,6 +251,12 @@ static void *mad2_cv_thread(void *arg) {
     for (;; ms += 50) {
         usleep(50 * 1000);
         if (g_heap_top < 0x81000000u) continue;
+        if (mad2_cv_fresh >= 0) {      /* a new game: without the cheats of the one that was there (kept as .replaced, once) */
+            int os = mad2_cv_fresh; mad2_cv_fresh = -1; char pth[1100], old[1150]; mad2_cv_slot_path(os, pth, sizeof pth); snprintf(old, sizeof old, "%s.replaced", pth);
+            { FILE *t = fopen(pth, "rb"); if (t) { fclose(t); remove(old); rename(pth, old); } }      /* (Windows does not rename over a file) */
+           
+            memset(mad2_cv_saved, 0, sizeof mad2_cv_saved); active = os; gen++; fprintf(stderr, "mad2-cheatvars: new game in save_game%d\n", os);
+        }
         /* 0. which profile is active: last save opened, once the open burst has settled */
         { int os = mad2_cv_open_slot; unsigned mk = mad2_cv_open_mask;
           if (mk && mad2_cv_now_ms() - mad2_cv_open_ms > 1500) {

@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	storyVersion = 6 // raise it when the result changes: it is made again
+	storyVersion = 7 // raise it when the result changes: it is made again
 	storyBase    = "Content/Streams/win/Waterhole.bld"
 	storyLeast   = 150 // triangles; smaller areas are leftovers of cutscenes
 )
@@ -668,6 +668,60 @@ func (l *gLevel) reach(a int) map[int]bool {
 	return seen
 }
 
+// storyNoSave keeps the player's save out of a minigame that borrows Waterhole. (1) The block of the start script that takes away what the story is done
+// with: once the crocodile boss is beaten, the actors of the set "Croc Bombing" go, and six of the shuffleboard's figures are such actors: no pucks.
+// Its first two ops become its last two, which only go on. (2) SaveInfoManager.ai, which removes what the lists of the level played before name and
+// writes to them: its three lines "add to the set of things to go through" (mode +0x28 = 0) become "take out of it" (1), and the set stays empty.
+func storyNoSave(l *gLevel, d []byte) {
+	blocks, adds := 0, 0
+	for _, s := range l.find("ScriptInfo") {
+		list := l.ptr(s + 0x20)
+		if list == 0 {
+			continue
+		}
+		arr := l.ptr(list + 0x14)
+		op := func(pc int) int { return l.resolve(l.word(arr + 4*pc)) }
+		if strings.HasSuffix(l.name(s), "/Starting Cutscene.ai") {
+			first := -1
+			for pc := range l.word(list + 8) {
+				o := op(pc)
+				if l.class(o) == "OpUserBehavior" {
+					first = pc
+				}
+				if l.class(o) != "OpForEach" || first < 0 || !l.reachName(o, "ScriptSet", "Croc Bombing") {
+					continue
+				}
+				if l.class(op(pc+3)) == "OpSetBehavior" && l.class(op(pc+4)) == "OpFlowBehavior" {
+					pu32(d, arr+4*(first+1), l.word(arr+4*(pc+3)))
+					pu32(d, arr+4*(first+2), l.word(arr+4*(pc+4)))
+					blocks++
+				}
+			}
+		}
+		if strings.HasSuffix(l.name(s), "/SaveInfoManager.ai") {
+			for pc := 2; pc < 5; pc++ {
+				if o := op(pc); l.class(o) == "OpChangeMembership" && l.word(o+0x28) == 0 {
+					pu32(d, o+0x28, 1)
+					adds++
+				}
+			}
+		}
+	}
+	if blocks != 1 || adds != 3 {
+		golfFail("Waterhole's story scripts are not as expected")
+	}
+}
+
+// reachName: does this op refer to the thing of that class and name?
+func (l *gLevel) reachName(o int, class, name string) bool {
+	for x := range l.reach(o) {
+		if l.class(x) == class && l.name(x) == name {
+			return true
+		}
+	}
+	return false
+}
+
 // storyStart makes the level's start script always put this character at the reset point. Nothing behind its first question runs any more, so
 // three pointers of its list of ops are enough.
 func storyStart(l *gLevel, d []byte, who, point int) {
@@ -1078,6 +1132,9 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 		}
 	}
 	storyStart(l, d, who, point)
+	if lv.key == "shuffle" || lv.key == "rave" {
+		storyNoSave(l, d)
+	}
 
 	evenLight(l, d)
 	for _, a := range l.find("DirectionalLightInfo") { // the light of leaves and figures: as strong as it was, without the orange
