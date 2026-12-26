@@ -22,7 +22,7 @@ def count_pietro(e, sc):
     def keys(p):
         li = u.list_info(p) if p in u.objects else None
         return [u.ext_keys[u.word(li[0] + 4 * i) & 0xffffff] if u.word(li[0] + 4 * i) >> 31 else 0 for i in range(li[1])] if li and li[2] == 4 else []
-    here = u.find('SpriteInfo', 'Monkeys Collected (Number)')      # the diving level in Rites of Passage names the sprite by its key, it is in another file
+    here = u.find('SpriteInfo', 'Monkeys Collected (Number)')      # the diving level in Rites of Passage has only the script, neither monkeys nor counter; the sprite is named by its key
     ours = lambda p: here[0] in e.reach(p) if here else keys(p)[0] == SPRITE
     sets = [n for n, o in enumerate(sc.ops) if u.obj_class(o) == 'OpSetValue' and keys(u.ptr(o + 0x24))[1:] == [NUMBER] and ours(u.ptr(o + 0x24))]
     assert len(sets) == 2, sets
