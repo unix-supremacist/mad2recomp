@@ -2,8 +2,9 @@
   golf_* / Golf_minigame   Julien's "after 3 / 6 / 9 holes" comments (sound_set_after_N_holes) at the standings of a game with several players, before the ones about the places
   DrMelman                 Julien's Win_1..5 (WH_DrMelman_Cured1..5) when a patient is cured; not at the fourth, where Win_outro (the same recording as Win_1) or the question "cure more" comes
   Waterhole, RitesOfPassage, BraveNewWild, Prepare2Launch_Plane   Alex's six "Alex Balance Beam Lines" when he is about to tip off a balance beam (only the warning sound came); at most one in 12 s, never over another line
+  And two corrections in the players' scripts: Alex's tilt on a beam (beams), Gloria's charge under water with the peppers cheat (peppers).
 build_voices.py B O runs behind build_framerate.py (golf); build_voices.py B O beams runs last."""
-import glob, os, sys
+import glob, os, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from igs import Edit, is_const
 B, O = sys.argv[1:3]; BEAMS = ('Waterhole', 'RitesOfPassage', 'BraveNewWild', 'Prepare2Launch_Plane')
@@ -69,6 +70,15 @@ def beams(l):
     e.insert(sc, danger, [e.op(sc.ops[busy], br=('rel', len(body) + 1))] + body); e.save(f); print(l, 'beam lines at', danger, busy, early, pick, after)
 
 
+def peppers(l):
+    """Gloria under water with the peppers cheat: the charge took the direction of the last pepper she ate, if that one leads to another. A charge from the cheat (got pepper still 0) forgets that pepper first."""
+    f = f'{O}/{l}.level.bld'; e = Edit(f); u = e.u; sc = script(e, 'Player_Gloria.ai'); V = variables(e, sc); cls = [u.obj_class(o)[2:] for o in sc.ops]; got, last = V['got pepper'], V['pepper charge pepper']
+    at = one([pc for pc in e.pcs(sc, 'OpSetValue', got) if cls[pc - 1] == 'Flow' and cls[pc + 1] == 'FlowBuiltInBehavior' and is_const(e, u.ptr(sc.ops[pc] + 0x28), 1)], 'cheat charge')
+    if e.pcs(sc, 'OpSetReference', last): return print(l, 'peppers done already')
+    none = one([pc for pc in e.pcs(sc, 'OpSetReference', V['chained pepper activator']) if cls[pc - 1] != 'FindVariable'][:1], 'no pepper'); zero = one([pc for pc in e.pcs(sc, 'OpCheckValue', V['pepper charge time']) if u.word(sc.ops[pc] + 0x2c) == 1 and is_const(e, u.ptr(sc.ops[pc] + 0x30), 0)][:1], 'is 0')
+    e.insert(sc, at, [e.op(sc.ops[zero], {V['pepper charge time']: got}, br=('rel', 2)), e.op(sc.ops[none], {V['chained pepper activator']: last})]); e.save(f); print(l, 'cheat charge at', at)
+
+
 def rhs(u, op): return next(p for o in range(0x28, u.osize(op), 4) for p in [u.ptr(op + o)] if p in u.objects and u.obj_class(p) == 'ValueRHSVariant')
 def lit_of(e, op): return [v for v in (e.u.word(x + 0x20) for x in e.reach(op) if e.u.obj_class(x) == 'RHSValueStack' and e.u.word(x + 8) == 0) if v]
 
@@ -76,6 +86,9 @@ def lit_of(e, op): return [v for v in (e.u.word(x + 0x20) for x in e.reach(op) i
 if sys.argv[3:] == ['beams']:
     for l in BEAMS:
         if os.path.exists(f'{O}/{l}.level.bld'): beams(l)
+    for l in ('Watercaves', 'Waterhole', 'IslandFever'):
+        if not os.path.exists(f'{O}/{l}.level.bld') and os.path.exists(f'{B}/{l}.level.bld'): shutil.copy(f'{B}/{l}.level.bld', O)
+        if os.path.exists(f'{O}/{l}.level.bld'): peppers(l)
     sys.exit()
 if os.path.exists(f'{B}/DrMelman.level.bld'): clinic()
 for p in sorted(glob.glob(f'{B}/golf_*.level.bld') + glob.glob(f'{B}/Golf_minigame.level.bld')): golf(os.path.basename(p))

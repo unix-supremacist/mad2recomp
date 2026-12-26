@@ -19,7 +19,11 @@ Alex, Waterhole, speed original/fixed: 10 fps 4.57/9.17, 15 fps 6.92/9.16, 60 fp
 - **Pace of the running moles** (2026-12-25, `WALK` in build_framerate.py). Engine, ActorInfoLib +0x3890: each frame braking * time comes off the speed, push * time is added up to the top speed, then the physics step costs a part of it.
   ActorParameters (ActorInfo +0x148): +0xc top speed, +0x10 push, +0x14 braking, in feet. The mole had 12 / 60 / 50: with so little left over it hardly gets to 12, and the more frames the slower. Now 10 / 200 / 50.
   Median pace, original: 3.0 m/s at 30 fps (starts at 2, builds up to 3.3), 1.5 at 60; now 2.8 / 2.9 / 3.0 at 30 / 60 / 120. High kicks reach about 60 at 30 and 120 fps. (`MAD2_POSACTOR` used to search the memory every 90 frames and held the game up for 0.3 s each time, which cut runs and flights short in the traces; now every 10 s.) The first 0.7 s of a high kick is close to the original's 30 fps at all three rates.
-  Others with a small margin (Gloria 23 / 55 / 36, some birds) were left alone; `MoleRidingBarrel` (0 / 5.5 / 16) moves by its script and did not come up in the measured runs.
+  Others with a small margin (Gloria 23 / 55 / 36, some birds) were left alone.
+- **Moles on barrels** (2026-12-26): `MoleRidingBarrel` had 0 / 5.5 / 16. Median pace, original: 3.44 m/s at 30 fps, 1.97 at 60, 0.90 at 120. With 11.5 / 200 / 50: 3.45 to 3.5 at 30, 60 and 200 fps.
+- **Beams (tightropes)** (`build_voices.py`, `beams()`): Alex's tilt grew by a fixed step per frame. The step is now multiplied by the script's own `framerate ratio` (elapsed time / 0.017), in the four levels with beams.
+- **Soccer** (`build_checkpoints.py`, `island()`): the swerve of the shoot-out ball, the slowing down of a tackle and the goalie's acceleration were fixed amounts per frame; now times the frame time. At high frame rates straight kicks curved.
+  Beams and soccer were found by reading the scripts; the paces of the moles are measured.
 
 Mort over the boosters (z after 2 s, start 93), original/fixed: 25 fps 126/107, 30 fps 121/107, 60 fps 107/107, 90 fps 107/109, unlimited 106/109. His walk was never affected (2.9/s).
 Golf stop at 10 fps: the ball stands 0.3 s after the button in both versions; on the way there the original is in slow motion (5.5/s instead of 22/s).

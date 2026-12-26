@@ -156,7 +156,8 @@ static int mad2_oob_is_player(u32 actor, const float *t) {
     }
     if (!mad2_oob.pos_valid) return 0;
     float dx = t[0] - mad2_oob.pos_cache[0], dz = t[2] - mad2_oob.pos_cache[2], dy = t[1] - mad2_oob.pos_cache[1];
-    int close = dx * dx + dz * dz < 0.25f && fabsf(dy) < 3.0f;
+    /* (something that he carries checks the ground too, 1.1 above him: once there is a player, another one has to be right at his place) */
+    int close = dx * dx + dz * dz < 0.25f && fabsf(dy) < (mad2_oob.player_actor ? 0.5f : 3.0f);
     if (close && actor != mad2_oob.player_actor && !(mad2_oob.player_actor && dx * dx + dz * dz > 0.01f)) {
         mad2_oob_log("player actor identified: gameActor=%08x (mtx %.2f,%.2f,%.2f / pos %.2f,%.2f,%.2f)\n", actor, t[0], t[1], t[2],
                      mad2_oob.pos_cache[0], mad2_oob.pos_cache[1], mad2_oob.pos_cache[2]);
@@ -192,6 +193,14 @@ static int mad2_oob_check_for_ground(XCtx *c, u32 target) {
     int is_player = mad2_oob_is_player(actor, t);
     if (is_player) { mad2_oob.player_mtx = mtx; mad2_oob.n_player++; }
     int kind = (r == FLT_MAX) ? 2 : (r < -0.01f ? 1 : 0);        /* tiny negatives are skin contact */
+    /* a script put the player somewhere else (a checkpoint after a restart), or he has just arrived in the level: no floor there yet is not "walked off an edge" */
+    static float last_t[3]; static unsigned last_loads; static unsigned long since;
+    if (is_player) {
+        float jx = t[0] - last_t[0], jy = t[1] - last_t[1], jz = t[2] - last_t[2];
+        if (last_loads != loads || (jx * jx + jy * jy + jz * jz > 12.f * 12.f && !mad2_oob.test_done /* MAD2_OOB_TEST wants the warp */)) { since = mad2_oob_ms(); last_loads = loads; mad2_oob.was_grounded = 0; }
+        else if (mad2_oob_ms() - since < 500) mad2_oob.was_grounded = 0;
+        memcpy(last_t, t, sizeof last_t);
+    }
     int was_grounded = mad2_oob.was_grounded;
     if (is_player) mad2_oob.was_grounded = kind != 2 && r <= 6.0f;   /* the newer DLL: "grounded" = floor within 6 units (the source had 0.1524) */
     if (kind == 2) mad2_oob.n_none++;

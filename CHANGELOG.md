@@ -1,6 +1,6 @@
 # Changes
 
-## 1.0
+## 1.0 beta
 
 First release: Linux, and Windows as a beta.
 

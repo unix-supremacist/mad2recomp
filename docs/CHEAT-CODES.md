@@ -72,7 +72,7 @@ Variables live in `global.bld` and start **locked** (a profile keeps whatever it
 Until 2026-12-22 the codes of the five new cheats and golf holes 10/11 switched on the wrong variable (one place off, see NEW-CHEATS.md): Upwarp and Forced
 Story Mode did nothing useful. Fixed; verified in game: Song Skip -> VolcanoRave, Upwarp -> Upwarp.
 
-Every cheat can also be bought and switched on or off while playing: pause -> Extras -> Cheats. Checkpoint Select also changes pause -> Restart: it asks which checkpoint.
+Every cheat can also be bought and switched on or off while playing: pause -> Extras -> Cheats. Two are not for sale and only appear there once their code was entered: A Head of the Game and Checkpoint Select. Checkpoint Select also changes pause -> Restart: it asks which checkpoint.
 
 Until 2026-12-23 there was one cheat for the moves of all four (`Cheat_Mad1Moves`, code 8 1 2 4 8 1 2 4) and one costume for the hats (`DF_Penguin_Gear`). `native_cheatvars.h` hands their state on to the
 new ones the first time a profile is used (block 3a and `mad2_cv_read_file`); the old code does nothing any more.
@@ -93,3 +93,7 @@ Each of these cheats can also be bought in Duty Free > Minigames (the item label
 A purchase sets the cheat's variable to 1 (unlocked, off); it then appears in Extras > Cheats > Toggle Cheats where it is switched on (2). Codes still work too.
 Infinite Sprint, Invulnerability - Alex/Gloria/Marty, Peppers at Will, Giant Frogs, Swim Backwards, Invisible New York Pals, Fast Mangoes, Super Mangoes,
 Penguin Projectiles, Gloria Super-Buttbounce (Super Butt Bounce), Melman's Trash, Song Skip, Upwarp. Since 2026-12-22 also Character Switch, Coin Magnet and Mirror Mode.
+
+Notes on two of them (2026-12-26):
+- **Gloria's peppers cheat under water**: she took the direction of the last pepper she had eaten and kept swimming that way (the original does it too). A charge from the cheat now forgets that pepper first (`build_voices.py`, `peppers()`); chains of real peppers are unchanged.
+- **Upwarp** does nothing in the first half second after the player arrives in a level or is put somewhere else by a script (a checkpoint after a restart): the ground there may not be loaded yet, and that is not "walked off an edge".
