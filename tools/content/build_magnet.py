@@ -15,16 +15,18 @@ SELF, CAMERA, TARGET, NEAREST, ANGLES, FACING = 0xcfe3d984, 0x79021671, 0x69792a
 TO_PLAYER, HEIGHT, ALPHA = 0xaa1f8a9e, 0xd848bc6, 0x3f5177fd      # of the nearest player, as seen from the actor
 
 
+SPRITE = 0x7f087a3      # 'Monkeys Collected (Number)' from outside its file
 def count_pietro(e, sc):
     """The number on the screen counts the list MonkeyIDs, 100 monkeys. The 101st, Pietro, is not in it (build_global.py), so it stopped at 100: number = number + Monkey_Pietro behind both lines that set it."""
     u = e.u
     def keys(p):
         li = u.list_info(p) if p in u.objects else None
         return [u.ext_keys[u.word(li[0] + 4 * i) & 0xffffff] if u.word(li[0] + 4 * i) >> 31 else 0 for i in range(li[1])] if li and li[2] == 4 else []
-    if not u.find('SpriteInfo', 'Monkeys Collected (Number)'): return []      # (the diving level in Rites of Passage has the counter in another file)
-    sets = [n for n, o in enumerate(sc.ops) if u.obj_class(o) == 'OpSetValue' and keys(u.ptr(o + 0x24))[1:] == [NUMBER] and e.one('SpriteInfo', 'Monkeys Collected (Number)') in e.reach(u.ptr(o + 0x24))]
-    own = next(u.ptr(u.ptr(o + 0x28) + 8) for o in sc.ops if u.obj_class(o) == 'OpSetValue' and u.ptr(o + 0x28) in u.objects and keys(u.ptr(u.ptr(o + 0x28) + 8))[1:] == [SHADOW]) if sets else None
+    here = u.find('SpriteInfo', 'Monkeys Collected (Number)')      # the diving level in Rites of Passage names the sprite by its key, it is in another file
+    ours = lambda p: here[0] in e.reach(p) if here else keys(p)[0] == SPRITE
+    sets = [n for n, o in enumerate(sc.ops) if u.obj_class(o) == 'OpSetValue' and keys(u.ptr(o + 0x24))[1:] == [NUMBER] and ours(u.ptr(o + 0x24))]
     assert len(sets) == 2, sets
+    own = next(u.ptr(u.ptr(o + 0x28) + 8) for o in sc.ops if u.obj_class(o) == 'OpSetValue' and u.ptr(o + 0x28) in u.objects and keys(u.ptr(u.ptr(o + 0x28) + 8))[1:] == [SHADOW] and ours(u.ptr(u.ptr(o + 0x28) + 8)))
     plus = next(x for x in sorted(u.objects) if u.obj_class(x) == 'ValueRHSVariant' and u.word(x + 0xc) == 0 and u.ptr(x + 0x10) in u.objects)
     for n in sets:
         r = e.clone(plus); e.poke((r, 8), e.clone(own, ext={SHADOW: NUMBER})); e.poke((r, 0x10), frametime.scale(e, PIETRO)); o = e.op(sc.ops[n]); e.poke((o.ref, 0x28), r); e.insert(sc, n + 1, [o])

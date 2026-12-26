@@ -1,5 +1,9 @@
 # Changes
 
+## Next
+
+- The monkey counter counts the 101st monkey in the diving part of Rites of Passage too (rc3 left this level out)
+
 ## 1.0 beta 2 rc3
 
 - New cheat Give Coins: costs 100 coins, gives 1 back
