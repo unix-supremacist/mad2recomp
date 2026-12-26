@@ -32,9 +32,16 @@ for f, lab in zip(facts, labels):
     e.insert(sc, chk + 1, icon_ops()); last = (add, chk, sc.br(chk), f)
 add, chk, end, f = last
 new = {k: e.string('Shop_' + k, src=song3) for k in NEW}
+# Give Coins: the price on show is 100, and behind the line that takes it 1 comes back
+SLOW_COST = e.one('ValueInfo', 'cost_Minigolf_stop'); COST100 = e.value('cost_Give_Coins', 100, src=SLOW_COST)
+CI = next(v for v in sc.vars.values() if u.tstr[u.word(v + 0x2c)] == 'Current Item Cost'); SPENT = u.ext_keys.index(glob_key(GLOB['places']['Coins Spent']))
+pay = [pc for pc in e.pcs(sc, 'OpSetValue', CI) if SPENT in ext_words(e, sc.ops[pc])]; assert len(pay) == 1, pay
+minus1 = next(x for x in sorted(u.objects) if u.obj_class(x) == 'ValueRHSVariant' and u.word(x + 0xc) == 1 and u.ptr(x + 0x10) in u.objects and u.word(u.ptr(x + 0x10) + 8) == 0 and u.word(u.ptr(x + 0x10) + 0x20) == 1)
+back = e.op(sc.ops[pay[0]]); less = e.clone(minus1); e.poke((less, 8), e.clone(u.ptr(u.ptr(sc.ops[pay[0]] + 0x28) + 8))); e.poke((back.ref, 0x28), less)
+e.insert(sc, pay[0] + 1, [e.op(sc.ops[chk], {f: new['Give_Coins']}, br=('rel', 2)), back])
 e.insert(sc, add + 1, [e.op(sc.ops[add], {f: r}) for r in new.values()])
 for k, r in new.items():
-    o = e.ops(sc, chk, end, repl={f: r}, ext={UPWARP: glob_key(GLOB[k])})
+    o = e.ops(sc, chk, end, repl={f: r, **({SLOW_COST: COST100} if k == 'Give_Coins' else {})}, ext={UPWARP: glob_key(GLOB[k])})
     o[0].br = ('rel', len(o) + 7); o[1:1] = icon_ops()
     e.insert(sc, end, o)
 song4 = e.string('Shop_VRave_Song4', src=song3)

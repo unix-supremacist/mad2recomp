@@ -8,7 +8,8 @@
 -- player's own packs (<level>.bld holds <LANGUAGE>.pak) into memory of our own,
 -- so nothing points into a level that is gone. A text is only replaced by one of
 -- the same kind: as many numbers (@) and lines, about the same length. Button
--- pictures stay what they were. Yes, No and everything about saving stay too.
+-- pictures stay what they were. Yes, No and everything about saving stay too,
+-- and the names of the level files, which the game keeps as texts as well.
 --
 -- Sounds: a SoundInfo points at +0x60 to a SoundDataInfo: +0x14 size and +0x18
 -- place of a sound in memory, or +0x1c = the name's hash in the level's .arc;
@@ -32,6 +33,8 @@ local PACKS = { "global", "title", "IslandFever", "Waterhole", "BraveNewWild", "
     "golf_targetTree", "MartyRace", "DivingLocation_Waterhole", "DivingLocation_IslandFever", "DivingLocation_PrepareToLaunch",
     "DivingLocation_RitesOfPassage", "RoP_MusicalChairs", "Watercaves", "DrMelman", "animal_chess", "Minigame_HotDurian", "map",
     "Soccer", "HungryHippo", "Morts_Adventure", "MultiplayerTourneyFinish" }
+local FILES = {}
+for _, p in ipairs(PACKS) do FILES[p:lower()] = true end
 -- levels that go along with their song
 local SONG_LEVELS = { volcanorave = true, rop_musicalchairs = true, minigame_hotdurian = true }
 
@@ -202,7 +205,8 @@ local function read_next_pack()
                 local s = plain(raw):lower()
                 keep[i] = s == "yes" or s == "no" or s:find("sure") or s:find("overwrit") or s:find("delete") or s:find("sav") or s:find("power") or s:find("lost")
             end
-            if keep[i] then g.known[raw] = false
+            local s = plain(raw):lower()
+            if keep[i] or FILES[s] or #s > 5 and s:find("_", 1, true) and s:find("^[%w_]+$") then g.known[raw] = false
             elseif g.known[raw] == nil then
                 local k = kind_of(raw)
                 g.known[raw] = k or false

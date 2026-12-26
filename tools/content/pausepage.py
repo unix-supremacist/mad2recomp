@@ -21,7 +21,7 @@ CHEATS = [('Cheat_Marty_SprintJuice', 25, (T, 'Cheat_MartySprint')), ('DF_Invinc
           ('DF_Gloria_swims_backwards', 25, (T, 'Cheat_GloriaSwimBackw')), ('DF_Invisible_Zooster', 25, (T, 'Cheat_InvisZoosters')), ('DF_Alex_Fast_Mango', 25, (T, 'Cheat_AlexFastMangoes')),
           ('Cheat_GiantMangoes', 25, (T, 'Cheat_BigMangoes')), ('Cheat_Penguin_Mangoes', 25, (T, 'Cheat_PenguinMangoes')), ('DF_Gloria_Buttbounce', 25, (T, 'Cheat_Buttbounce')),
           ('Cheat_Debug_FixThePlane', 25, (T, 'DEBUG: prompt_set_startPoint')), ('Cheat_Debug_VolcanoRave', 25, (T, 'DEBUG: Deletion finishes')), ('Cheat_Debug_Upwarp', 25, (T, 'DEBUG: Low storage Situation')),
-          ('Cheat_MirrorMode', 25, 'Mirror_Mode'), ('Cheat_Switcher', 25, 'Character_Switch'), ('Cheat_CoinMagnet', 25, 'Coin_Magnet'), ('Cheat_MonkeyMagnet', 25, 'Monkey_Magnet'), ('Cheat_PalMort', 25, 'PAL_Mort'), ('DF_Photo_Album', 25, 'Photo_Album'), ('DF_Minigames_Minigolf_Stop', 25, 'Ball_Slow'), ('Cheat_Golf72Stop', 25, 'Stop_72'), ('Cheat_GolfStopNow', 25, 'Stop_Now'),
+          ('Cheat_MirrorMode', 25, 'Mirror_Mode'), ('Cheat_Switcher', 25, 'Character_Switch'), ('Cheat_CoinMagnet', 25, 'Coin_Magnet'), ('Cheat_MonkeyMagnet', 25, 'Monkey_Magnet'), ('Cheat_GiveCoins', 100, 'Give_Coins'), ('Cheat_PalMort', 25, 'PAL_Mort'), ('DF_Photo_Album', 25, 'Photo_Album'), ('DF_Minigames_Minigolf_Stop', 25, 'Ball_Slow'), ('Cheat_Golf72Stop', 25, 'Stop_72'), ('Cheat_GolfStopNow', 25, 'Stop_Now'),
           ('Cheat_Heads', None, (T, 'Cheat_Heads')), ('Cheat_Debug_Checkpoint', None, (T, 'DEBUG: Load finishes')), ('Cheat_Debug_MinigameFix', None, (T, 'DEBUG: saving game')),
           *(('Cheat_Mad1Moves_' + n, 25, 'Moves_' + n) for n in MOVES),
           # (asked: Checkpoint Select, A Head of the Game and Forced Story Mode are never for sale, above)
@@ -226,6 +226,7 @@ def add(e, new):
         for v, p, s, _ in g: nx = Lab(); if_str(c, 'string scratch', s, nx); set_ref(c, 'value scratch 2', val(v)); set_val(c, price, p or 0); set_val(c, kind, k); flow(c, common); c.lab(nx)
     flow(c, none); c.lab(common); not_buy, poor, game1, game2, toggle, turn_on, heads = (Lab() for _ in range(7))
     if_str(c, 'menu return', s_buy, not_buy); money(c); if_val(c, V['math scratch 4'], '>=', 0, poor, var=price)
+    full = Lab(); if_val(c, price, '==', 100, full); set_val(c, price, 99); c.lab(full)      # Give Coins costs 100 and gives 1 back: that is all it does
     add_op(c, val('Coins Spent'), price); one_more = e.op(ops[SETV], {V['value scratch']: kind}); e.const(one_more, 1)
     if_val(c, kind, '==', 2, game1); set_val(c, thing, 1); new_sub(c, 'options menu current actor', s_own); flow(c, game2); c.lab(game1); set_val(c, thing, 2); new_sub(c, 'options menu current actor', on); c.lab(game2)
     c.put(one_more); add_op(c, val('Number_Items_Purchased'), kind); c.put(e.op(ops[REMOVE])); money(c)

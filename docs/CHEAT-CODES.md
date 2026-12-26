@@ -55,6 +55,7 @@ Variables live in `global.bld` and start **locked** (a profile keeps whatever it
 | Mirror Mode | Penguin, Penguin, Lady, Lady, Monkey, Monkey, Penguin, Penguin | `7 7 10 10 5 5 7 7` | mirrors the 3D world; left/right of controller, keys and mouse follow. Starts locked since 2026-12-22. Also in Duty Free |
 | Coin Magnet | Pink, Monkey, Pink, Monkey, Flower, Lion, Flower, Lion | `9 5 9 5 0 4 0 4` | coins nearby fly to the player. Also in Duty Free |
 | Monkey Magnet | Monkey, Pink, Monkey, Pink, Lion, Flower, Lion, Flower | `5 9 5 9 4 0 4 0` | the collectible monkeys come from 50 away and are collected, several at once too. Not in Volcano Rave. Also in Duty Free and the pause page (`Cheat_MonkeyMagnet`, `tools/content/build_magnet.py`) |
+| Give Coins | Lady, Pink ×4 | `10 9 10 9 10 9 10 9` | a joke: costs 100 coins in Duty Free or on the pause page and gives 1 back (so 99 are gone). Nothing else; the coins of the levels and the progress stay as they are |
 | First Game Alex | Lion, Pink ×4 | `4 9 4 9 4 9 4 9` | Alex: run, turn, fall and jump like in the first game. Also in Duty Free and the pause page |
 | First Game Marty | Zebra, Pink ×4 | `8 9 8 9 8 9 8 9` | Marty: the same, and jump again in the air = long jump, Y while running = slide, crawling, ledges. Also in Duty Free and the pause page |
 | First Game Gloria | Hippo, Pink ×4 | `2 9 2 9 2 9 2 9` | Gloria: the same, and ledges. Also in Duty Free and the pause page |

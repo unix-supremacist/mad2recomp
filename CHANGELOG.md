@@ -1,8 +1,10 @@
 # Changes
 
-## Next
+## 1.0 beta 2 rc3
 
+- New cheat Give Coins: costs 100 coins, gives 1 back
 - The monkey counter on the screen counts the 101st monkey too; it stopped at 100
+- Text and Sound Shuffle: with Texts on, the game could not change levels any more (rc2)
 
 ## 1.0 beta 2 rc2
 

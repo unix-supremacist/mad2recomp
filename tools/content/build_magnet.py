@@ -21,6 +21,7 @@ def count_pietro(e, sc):
     def keys(p):
         li = u.list_info(p) if p in u.objects else None
         return [u.ext_keys[u.word(li[0] + 4 * i) & 0xffffff] if u.word(li[0] + 4 * i) >> 31 else 0 for i in range(li[1])] if li and li[2] == 4 else []
+    if not u.find('SpriteInfo', 'Monkeys Collected (Number)'): return []      # (the diving level in Rites of Passage has the counter in another file)
     sets = [n for n, o in enumerate(sc.ops) if u.obj_class(o) == 'OpSetValue' and keys(u.ptr(o + 0x24))[1:] == [NUMBER] and e.one('SpriteInfo', 'Monkeys Collected (Number)') in e.reach(u.ptr(o + 0x24))]
     own = next(u.ptr(u.ptr(o + 0x28) + 8) for o in sc.ops if u.obj_class(o) == 'OpSetValue' and u.ptr(o + 0x28) in u.objects and keys(u.ptr(u.ptr(o + 0x28) + 8))[1:] == [SHADOW]) if sets else None
     assert len(sets) == 2, sets

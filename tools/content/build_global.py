@@ -34,13 +34,14 @@ more('Stop_Now', 'Cheat_GolfStopNow'); more('First_Golf', 'Cheat_Mad1Golf')     
 for k, v in (('Golf_Div72', 1.0), ('Golf_DivNow', 1000.0)):      # what Ball Speed and Ball Stop divide the ball's speed by every frame, / 1.05 (build_framerate.py; Golf_Div72: native_timestep.h)
     new[k] = k; e.value(k, v, src=e.one('ValueInfo', 'Aspect Ratio'))
 more('Monkey_Magnet', 'Cheat_MonkeyMagnet')      # (build_magnet.py)
+more('Give_Coins', 'Cheat_GiveCoins')      # costs 100 coins and gives 1 back (build_shop.py, pausepage.py)
 album = e.one('ValueInfo', 'DF_Photo_Album')
 for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
 for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
     try: sc = e.script(u.name(si))
     except (Exception, SystemExit): continue
     pc = e.pcs(sc, 'OpChangeMembership', mirror)
-    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
 # pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
 item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
 one = None; done = 0
@@ -164,7 +165,7 @@ e.insert(sc, at, own(rave, 'Pause_Lemur_Rave') + own(e.op(sc.ops[chk], {lm: refs
 ix = e.save(f'{O}/global.level.bld')
 T = [u.name(a) if a in u.objects else '' for a in top_list(u)]
 idx = {'Mirror_Mode': 1559, 'Photo_Album': T.index('DF_Photo_Album'), **{k: ix[n] for k, n in new.items()}}
-idx['places'] = {n: T.index(n) for n in ('MonkeyIDs', 'Minigame_Levels', 'levelName_Credits', 'levelName_animal_chess_minigame', 'Monkey_CubeConfigs', 'Monkey_ClothingConfigs', 'MonkeyGallery_Initialized', 'Reward Sequence State', 'Minigame Launch Mode', 'Tournament Mode Active',
+idx['places'] = {n: T.index(n) for n in ('Coins Spent', 'MonkeyIDs', 'Minigame_Levels', 'levelName_Credits', 'levelName_animal_chess_minigame', 'Monkey_CubeConfigs', 'Monkey_ClothingConfigs', 'MonkeyGallery_Initialized', 'Reward Sequence State', 'Minigame Launch Mode', 'Tournament Mode Active',
                                        'DF_Minigames_Minigolf_Stop', 'option_bonusHoles_disable', 'Player_1_Golfer_ID', 'filename_golf_minigame', 'filename_golf_lovelylumps')}
 json.dump(idx, open(f'{O}/global_index.json', 'w')); print(idx)
 for l in [x for x in LANGS if os.path.exists(f'{B}/global.{x}.pak')]:
