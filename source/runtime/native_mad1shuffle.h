@@ -22,14 +22,17 @@ static void mad2_sb_open(const char *area) {
 }
 /* the figures lie where the launcher put them; the level is in one of the game's large pools */
 static void mad2_sb_find(void) {
-    int left = mad2_sb.nk; mad2_sb.nc = 0;
-    for (int k = 0; k < mad2_sb.nk; k++) mad2_sb.at[k] = 0;
+    /* the ones found before stay: they are moved away from the place this looks at, so a second search never found them again and those pucks stayed invisible */
+    int left = 0; mad2_sb.nc = 0; for (int k = 0; k < mad2_sb.nk; k++) left += !mad2_sb.at[k];
     for (u32 b = 0x80000000u; b + 16 < g_heap_top && (rd32(b) == GUEST_HEAP_MAGIC || rd32(b) == GUEST_HEAP_DEAD); ) {
         u32 n = rd32(b + 4), z = b + GUEST_HDR + (rd32(b + 8) ? rd32(b + 8) : (n + 15) & ~15u);
         if (rd32(b) == GUEST_HEAP_MAGIC && n >= 0x100000u)
             for (u32 q = b + GUEST_HDR, e = q + n - 0x170; q < e; q += 4)
                 if (rd32(q + 0x5c) == 0x3f800000u && rd32(q + 0x9c) == 0x3f800000u) for (int k = 0; k < mad2_sb.nk; k++)
-                    if (!mad2_sb.at[k] && mad2_mg_near(q + 0x50, mad2_sb.tag[k]) && mad2_mg_near(q + 0x90, mad2_sb.tag[k])) mad2_sb.at[k] = q, mad2_sb.block[k] = b, left--;
+                    if (!mad2_sb.at[k] && mad2_mg_near(q + 0x50, mad2_sb.tag[k]) && mad2_mg_near(q + 0x90, mad2_sb.tag[k])) {
+                        if (getenv("MAD2_SB_AUTO")) fprintf(stderr, "mad1shuffle: figure %d at %08x: %08x %08x, model %08x, body %08x, block %08x + %x\n", k, q, rd32(q), rd32(q + 4), rd32(q + 0x144), rd32(q + 0x160), b, n);
+                        mad2_sb.at[k] = q, mad2_sb.block[k] = b, left--, mad2_ws_wf(q + 0x128, 1e7f);          /* drawn within that many feet. The parts lie 3 km from their figure's own place, which circles round the puck as it turns: with the 20000 ft from the file whole pucks went invisible, the riders stayed */
+                    }
         if (rd32(b) == GUEST_HEAP_MAGIC && n >= 0x1000000u) for (u32 q = b + GUEST_HDR, e = q + n - 0x170; q < e; q += 4) if (rd32(q) == 0x6300d450u && mad2_sb.nc < 8) mad2_sb.cam[mad2_sb.nc++] = q;
         if (z <= b) break;
         b = z;

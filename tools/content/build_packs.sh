@@ -5,7 +5,7 @@
 #   CZECH=DIR POLISH=DIR RUSSIAN=DIR  Content/Streams/win of those releases: needed for patches/languages (their texts build on these packs, so give all three every time)
 set -e
 R=$(cd "$1" && pwd); D=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); S=Content/Streams/win
-ALL="global title DutyFree"; [ -f "$HERE/build_rave.py" ] && ALL="$ALL VolcanoRave"; ALL="$ALL ConvoyChase FixThePlane Waterhole RoP_MusicalChairs RitesOfPassage IslandFever MartyRace BraveNewWild DrMelman map Watercaves"
+ALL="global title DutyFree"; [ -f "$HERE/build_rave.py" ] && ALL="$ALL VolcanoRave"; ALL="$ALL ConvoyChase FixThePlane Waterhole RoP_MusicalChairs RitesOfPassage IslandFever MartyRace BraveNewWild DrMelman map Watercaves Wooing_Gloria DivingLocation_IslandFever DivingLocation_PrepareToLaunch DivingLocation_RitesOfPassage DivingLocation_Waterhole"
 FR="Morts_Adventure Prepare2Launch Prepare2Launch_Plane Golf_minigame golf_3holes golf_baggagecheck golf_cake golf_cratercrossing golf_crossedpaths golf_foosaBall golf_junkyard golf_lovelylumps golf_maze golf_ravenousRhinos golf_targetTree"      # (build_framerate.py)
 ALL="$ALL $FR"; SRC="penguins"; LEVELS=${LEVELS:-$ALL}
 export XDG_CONFIG_HOME=$W/cfg MAD2_GAME_DIR=$R; ML=$ROOT/launcher/mad2launcher; mkdir -p "$W/cfg" "$W/base" "$W/retail" "$W/out" "$W/root"
@@ -30,6 +30,7 @@ python3 "$HERE/build_checkpoints.py" "$W/base" "$W/retail" "$W/out"      # behin
 python3 "$HERE/build_switcher.py" "$W/base" "$W/out"      # behind build_checkpoints.py (launch levels)
 python3 "$HERE/build_voices.py" "$W/base" "$W/out" beams      # last: Alex's script in levels others have rebuilt
 python3 "$HERE/build_launch.py" "$W/base" "$W/retail" "$W/out"      # behind everything: joins the finished launch levels (the plane goes into Prepare2Launch)
+python3 "$HERE/build_progress.py" "$W/out" IslandFever Prepare2Launch Prepare2Launch_Plane      # behind everything: free roam leaves the saved story alone
 for l in $LEVELS; do for f in "$W/out/$l".level.bld "$W/out/$l".*.pak; do
     [ -f "$f" ] || continue; e=${f##*/$l.}; case $e in CZECH.pak|POLISH.pak|RUSSIAN.pak) continue;; esac; cmp -s "$f" "$W/retail/$l.$e" || "$ML" --root "$ROOT" --make-patch new-cheats --patch-game retail $S/$l.bld "$e" "$f" $([ -f "$f.also.json" ] && echo "$f.also.json") | tail -1
 done; done

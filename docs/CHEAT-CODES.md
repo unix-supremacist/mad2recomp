@@ -72,7 +72,7 @@ Variables live in `global.bld` and start **locked** (a profile keeps whatever it
 Until 2026-12-22 the codes of the five new cheats and golf holes 10/11 switched on the wrong variable (one place off, see NEW-CHEATS.md): Upwarp and Forced
 Story Mode did nothing useful. Fixed; verified in game: Song Skip -> VolcanoRave, Upwarp -> Upwarp.
 
-Every cheat can also be bought and switched on or off while playing: pause -> Extras -> Cheats. Two are not for sale and only appear there once their code was entered: A Head of the Game and Checkpoint Select. Checkpoint Select also changes pause -> Restart: it asks which checkpoint.
+Every cheat can also be bought and switched on or off while playing: pause -> Extras -> Cheats. Three are not for sale and only appear there once their code was entered: A Head of the Game, Checkpoint Select and Forced Story Mode. Checkpoint Select also changes pause -> Restart: it asks which checkpoint.
 
 Until 2026-12-23 there was one cheat for the moves of all four (`Cheat_Mad1Moves`, code 8 1 2 4 8 1 2 4) and one costume for the hats (`DF_Penguin_Gear`). `native_cheatvars.h` hands their state on to the
 new ones the first time a profile is used (block 3a and `mad2_cv_read_file`); the old code does nothing any more.

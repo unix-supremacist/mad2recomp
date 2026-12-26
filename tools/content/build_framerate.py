@@ -9,7 +9,8 @@ And Mort_Player.ai brakes him by a fixed 0.1 / 0.2 per frame above his top speed
 import json, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from igs import Edit, Ref, glob_key, ihash      # noqa: E402
-SCALE = ihash('System.Frame Rate Scale'); NO_OP, ADD, MULT = 0xffffffff, 0, 2
+import frametime                         # noqa: E402
+SCALE = ihash('System.Frame Rate Scale'); NO_OP, ADD, MINUS, MULT = 0xffffffff, 0, 1, 2
 f32 = lambda v: struct.unpack('<I', struct.pack('<f', v))[0]
 
 
@@ -154,6 +155,34 @@ def mort(path, out):
     e.save(out); print(os.path.basename(path), 'brakes at pcs', use[0][0], [a[0] for a in plain])
 
 
+def copter(path):
+    """Mort's copter in Fix the Plane (Mort_Lander_Easy.ai). Lift, tilt and roll were made for any frame rate (AdjustmentValue = 48 * frame time), the rest was not: heading - stick, a sideways push of 1.25 and
+    "times 0.975 / 0.9 / 0.95" in every frame. At 240 fps it turned 4 times as fast as at 60, was pushed 4 times as hard and leaned less. Now all of it times the frame time, 60 fps as before."""
+    e = Edit(path); u = e.u; sc = e.script(next(u.name(x) for x in u.objects if u.obj_class(x) == 'ScriptInfo' and (u.name(x) or '').endswith('/Mort_Lander_Easy.ai')))
+    V = frametime.variables(e, sc); N = range(len(sc.ops)); cls = lambda n: u.obj_class(sc.ops[n])[2:]; rhs = lambda n: frametime.rhs(e, sc.ops[n]); left = lambda n: u.ptr(sc.ops[n] + 0x24)
+    tmp, adj = V['TempValue'], V['AdjustmentValue']; num = lambda x: u.word(x + 0x20) if x in u.objects and u.obj_class(x) == 'RHSValueStack' and u.word(x + 8) == 0 else None
+    push = [n for n in e.pcs(sc, 'OpDisplace', tmp) if num(u.ptr(rhs(n) + 8)) == f32(1.25)]; assert len(push) == 2, push
+    slow = [(n, k) for n in N if cls(n) == 'SetValue' and cls(n - 1) != 'FindVariable' and u.word(rhs(n) + 0xc) == MULT for k in (.975, .9, .95) if num(u.ptr(rhs(n) + 0x10)) == f32(k)]; assert len(slow) == 4, slow      # speed forward, roll, tilt, climbing at the ceiling
+    scaled = e.pcs(sc, 'OpSetValue', tmp, adj)[0]; stick = scaled - 1; assert cls(stick) == 'SetValue' and tmp in e.reach(left(stick))
+    keys = lambda x: [u.ext_keys[u.word(u.list_info(x)[0] + 4 * i) & 0xffffff] for i in range(u.list_info(x)[1])] if x in u.objects and u.list_info(x) and u.word(x + 8) > 1 else []
+    turn = [n for n in N if cls(n) == 'SetValue' and u.word(rhs(n) + 0xc) == MINUS and 0x6056da4d in keys(u.ptr(rhs(n) + 0x10))]; assert len(turn) == 2, turn      # (player 1's controller)
+    lift = [n for n in e.pcs(sc, 'OpSetValue', V['AfterburnerBuffer']) if num(u.ptr(rhs(n) + 0x10)) == f32(.2)]; assert len(lift) == 2, lift      # the start: + 0.2
+    # the edge of the map turns it back: 1.25 degrees a frame, and the second script for farther out 3 (set once when it begins, so with the frame time of that moment)
+    edge = [n for n in e.pcs(sc, 'OpSetValue', V['DistanceCheckFacing']) if num(u.ptr(rhs(n) + 0x10)) is None and u.word(rhs(n) + 0xc) in (ADD, MINUS) and u.ptr(rhs(n) + 0x10) in u.objects]; assert len(edge) == 2, edge
+    far = e.script(next(u.name(x) for x in u.objects if u.obj_class(x) == 'ScriptInfo' and (u.name(x) or '').endswith('/distance_check.ai'))); F = frametime.variables(e, far)['Facing']
+    back = [n for n in e.pcs(far, 'OpSetValue', F) if u.word(frametime.rhs(e, far.ops[n]) + 0xc) == NO_OP]; assert len(back) == 2, back
+    for n in back: frametime.per_frame(e, far.ops[n])
+    value = lambda: e.clone(u.ptr(rhs(scaled) + 8))      # [TempValue]
+    for n in turn + edge + lift:      # temp = stick (or 0.2) * frame time, heading = heading - temp
+        o = e.op(sc.ops[stick]); r = rhs(stick); e.poke((o.ref, next(i for i in range(0x28, u.osize(sc.ops[stick]), 4) if u.ptr(sc.ops[stick] + i) == r)), frametime.times(e, u.ptr(rhs(n) + 0x10)))
+        e.insert(sc, n, [o]); e.poke(rhs(n) + 0x10, value())
+    for n in push: frametime.per_frame(e, sc.ops[n])
+    for n, k in slow:      # temp = x * (1 - k) * frame time, x = x - temp
+        o = e.op(sc.ops[n]); r = Ref(o.ref.job, rhs(n)); e.poke((o.ref, 0x24), e.clone(left(stick))); q = e.clone(u.ptr(rhs(n) + 0x10)); e.poke((q, 0x20), f32((1 - k) / .8)); e.poke((r, 0x10), q)
+        e.insert(sc, n, [o, e.op(sc.ops[scaled])]); e.poke(rhs(n) + 0x10, value()); e.poke(rhs(n) + 0xc, MINUS)
+    e.save(path); print('FixThePlane copter: turn', turn, 'edge', edge, back, 'start', lift, 'push', push, 'slower', slow)
+
+
 GOLF = ['Golf_minigame', 'golf_3holes', 'golf_baggagecheck', 'golf_cake', 'golf_cratercrossing', 'golf_crossedpaths', 'golf_foosaBall', 'golf_junkyard',
         'golf_lovelylumps', 'golf_maze', 'golf_ravenousRhinos', 'golf_targetTree']
 ONCE = {
@@ -174,3 +203,4 @@ if __name__ == '__main__':
         src = f'{O}/{lv}.level.bld' if os.path.exists(f'{O}/{lv}.level.bld') and lv == 'FixThePlane' else f'{B}/{lv}.level.bld'      # (behind build_hats.py)
         if lv == 'Morts_Adventure': mort(src, f'{O}/{lv}.level.bld')
         else: (once(src, f'{O}/{lv}.level.bld', ONCE[lv], CONSOLE.get(lv, 1)) if lv in ONCE else golf(src, f'{O}/{lv}.level.bld'))
+        if lv == 'FixThePlane': copter(f'{O}/{lv}.level.bld')

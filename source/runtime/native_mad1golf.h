@@ -137,6 +137,8 @@ static int mad2_mg_crane(u32 b, u32 r, const float *p, float speed, double now) 
     float v[3] = { 0, -1.5f, 0 }; if (i < 2) c[1] = g[1] + .02f; mad2_mg_set(b, r, c, v); return 1;
 }
 
+int mad2_mg_hold;          /* test: MAD2_GOLFHOLD=1 holds B from the moment a teleporter fires, 2 = the same without the push out of the exit below */
+static struct { double t0; float to[3], dir[3], s; } mad2_mgx;          /* the teleporter the ball is coming out of */
 /* once a frame */
 static void mad2_mad1_golf(void) {
     static int put = -1; if (put < 0) put = getenv("MAD2_GOLFPUT") != NULL;
@@ -197,13 +199,19 @@ static void mad2_mad1_golf(void) {
             float q = 5.f + 2 * mad2_mg_rnd(), w[3] = { d[0] * q, 3.f, d[2] * q }; mad2_mg_set(b, r, 0, w); mad2_mgb[k].t0 = 1; MG_SAY("cart %d hits the ball at %.2f %.2f\n", k, p[0], p[2]); return;
         }
     }
+    /* out of the exit: Ball Slow (and Ball Stop) held down stopped the ball inside the thing it comes out of, where it stayed. It keeps its speed until it is clear of it */
+    if (mad2_mgx.t0 && now >= mad2_mgx.t0 && now < mad2_mgx.t0 + 2.2 && mad2_mg_hold != 2) {
+        const float *x = mad2_mgx.to, *y = mad2_mgx.dir; float way = (p[0] - x[0]) * y[0] + (p[2] - x[2]) * y[2], along = v[0] * y[0] + v[2] * y[2];
+        if (way > 3.8f || along < -.3f || p[1] < x[1] - 3) mad2_mgx.t0 = 0;          /* clear of the tunnel (hole 1: 2.9 m), or thrown back by something */
+        else if (along < mad2_mgx.s * .9f) { float w[3] = { y[0] * mad2_mgx.s, v[1], y[2] * mad2_mgx.s }; mad2_mg_set(b, r, 0, w); }
+    } else mad2_mgx.t0 = 0;
     if (now < mad2_mg_wait) return;
     for (int i = 0; i < mad2_mg_n; i++) {
         const float *lo = mad2_mg[i].lo, *hi = mad2_mg[i].hi, *to = mad2_mg[i].to, *di = mad2_mg[i].dir;
         if (p[0] < lo[0] || p[0] > hi[0] || p[1] < lo[1] || p[1] > hi[1] || p[2] < lo[2] || p[2] > hi[2]) continue;
         float s = sqrtf(v[0] * v[0] + v[2] * v[2]); if (s < 2.f) s = 2.f; if (s > 4.f) s = 4.f;
         float n[3] = { to[0], to[1] + .35f, to[2] }, w[3] = { di[0] * s, 2.f, di[2] * s };
-        mad2_mg_set(b, r, n, w); mad2_mg_wait = now + 1.; MG_SAY("teleporter %d\n", i);
+        mad2_mg_set(b, r, n, w); mad2_mg_wait = now + 1.; memcpy(mad2_mgx.to, to, 12); memcpy(mad2_mgx.dir, di, 12); mad2_mgx.s = s; mad2_mgx.t0 = now; MG_SAY("teleporter %d\n", i); { const char *h = getenv("MAD2_GOLFHOLD"); if (h) mad2_mg_hold = atoi(h); }
         return;
     }
 }

@@ -2,11 +2,12 @@
   golf_* / Golf_minigame   Julien's "after 3 / 6 / 9 holes" comments (sound_set_after_N_holes) at the standings of a game with several players, before the ones about the places
   DrMelman                 Julien's Win_1..5 (WH_DrMelman_Cured1..5) when a patient is cured; not at the fourth, where Win_outro (the same recording as Win_1) or the question "cure more" comes
   Waterhole, RitesOfPassage, BraveNewWild, Prepare2Launch_Plane   Alex's six "Alex Balance Beam Lines" when he is about to tip off a balance beam (only the warning sound came); at most one in 12 s, never over another line
-  And two corrections in the players' scripts: Alex's tilt on a beam (beams), Gloria's charge under water with the peppers cheat (peppers).
+  And four corrections: Melman's bed in the clinic (steer) and the turning stick of the dives (dive) at every frame rate, Alex's tilt on a beam (beams), Gloria's charge under water with the peppers cheat (peppers).
 build_voices.py B O runs behind build_framerate.py (golf); build_voices.py B O beams runs last."""
-import glob, os, shutil, sys
+import glob, os, shutil, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from igs import Edit, is_const
+import frametime
 B, O = sys.argv[1:3]; BEAMS = ('Waterhole', 'RitesOfPassage', 'BraveNewWild', 'Prepare2Launch_Plane')
 
 
@@ -33,6 +34,16 @@ def golf(f):
     e.save(f'{O}/{f}'); print(f, 'standings comments at', at, 'wait', three)
 
 
+def steer(e, sc, V, cls):
+    """Melman's bed: speed + 0.08 (0.08 less without the stick), then moved by the speed, all of it every frame: 4 times as fast at 240 fps as at 60. Now times the frame time."""
+    for way in ('Verticle', 'Horizontal'):
+        rate, stick, speed = V[f'Change Speed {way}'], V[f'Scaled Change Speed {way}'], V[f'{way} Movement Speed']
+        first = one([pc for pc in e.pcs(sc, 'OpSetValue', rate) if e.u.ptr(sc.ops[pc] + 0x24) in [x for x in e.reach(sc.ops[pc])] and rate in e.reach(e.u.ptr(sc.ops[pc] + 0x24))], way)      # rate = 0.08, once at the start
+        use = one([pc for pc in e.pcs(sc, 'OpSetValue', rate, stick)], way + ' stick'); move = one(e.pcs(sc, 'OpDisplace', speed), way + ' move'); assert first < use < move
+        e.insert(sc, use, [frametime.again(e, sc.ops[first], frametime.plain(e, sc.ops[first]))])      # rate = 0.08 * frame time, in every frame before it is used
+        frametime.per_frame(e, sc.ops[move])
+
+
 def clinic(f='DrMelman.level.bld'):
     e = Edit(f'{B}/{f}'); u = e.u; sc = script(e, 'DR_MEL_UI_controls.ai'); V = variables(e, sc); cls = [u.obj_class(o)[2:] for o in sc.ops]; S = lambda n: e.one('SoundInfo', n)
     said, toggle, level = V['Current_Julian_Dialogue'], V['Julian Dialogue Toggle'], e.one('ValueInfo', 'Game Level')
@@ -48,6 +59,7 @@ def clinic(f='DrMelman.level.bld'):
     n = len(talk) + len(body); talk[0].br = ('rel', n + 1); four = e.const(e.op(sc.ops[eq], br=('rel', n + 1)), 4); e.words.append(((four.ref, 0x2c), 5))
     talk[0:1] = [talk[0], four]; talk[1].br = ('rel', n)
     e.insert(sc, up + 1, talk + body); e.insert(sc, done, [e.op(sc.ops[quiet], br=('pc', sc.br(done - 1)))])
+    steer(e, sc, V, cls)
     e.save(f'{O}/{f}'); print('clinic: cured', up + 1, 'waits', done, 'next', sc.br(done - 1))
 
 
@@ -73,8 +85,8 @@ def beams(l):
 def peppers(l):
     """Gloria under water with the peppers cheat: the charge took the direction of the last pepper she ate, if that one leads to another. A charge from the cheat (got pepper still 0) forgets that pepper first."""
     f = f'{O}/{l}.level.bld'; e = Edit(f); u = e.u; sc = script(e, 'Player_Gloria.ai'); V = variables(e, sc); cls = [u.obj_class(o)[2:] for o in sc.ops]; got, last = V['got pepper'], V['pepper charge pepper']
-    at = one([pc for pc in e.pcs(sc, 'OpSetValue', got) if cls[pc - 1] == 'Flow' and cls[pc + 1] == 'FlowBuiltInBehavior' and is_const(e, u.ptr(sc.ops[pc] + 0x28), 1)], 'cheat charge')
     if e.pcs(sc, 'OpSetReference', last): return print(l, 'peppers done already')
+    at = one([pc for pc in e.pcs(sc, 'OpSetValue', got) if cls[pc - 1] == 'Flow' and cls[pc + 1] == 'FlowBuiltInBehavior' and is_const(e, u.ptr(sc.ops[pc] + 0x28), 1)], 'cheat charge')
     none = one([pc for pc in e.pcs(sc, 'OpSetReference', V['chained pepper activator']) if cls[pc - 1] != 'FindVariable'][:1], 'no pepper'); zero = one([pc for pc in e.pcs(sc, 'OpCheckValue', V['pepper charge time']) if u.word(sc.ops[pc] + 0x2c) == 1 and is_const(e, u.ptr(sc.ops[pc] + 0x30), 0)][:1], 'is 0')
     e.insert(sc, at, [e.op(sc.ops[zero], {V['pepper charge time']: got}, br=('rel', 2)), e.op(sc.ops[none], {V['chained pepper activator']: last})]); e.save(f); print(l, 'cheat charge at', at)
 
@@ -83,12 +95,31 @@ def rhs(u, op): return next(p for o in range(0x28, u.osize(op), 4) for p in [u.p
 def lit_of(e, op): return [v for v in (e.u.word(x + 0x20) for x in e.reach(op) if e.u.obj_class(x) == 'RHSValueStack' and e.u.word(x + 8) == 0) if v]
 
 
+def dive(l, every=.0145):
+    """Diving: which way the stick turns is the average of the last 6 frames ("heading larger or smaller than before"), at least 0.2. Above 60 fps most frames bring no news from the
+    controller (125 a second is usual), the turn is lost again and again and the trick ends. Now 6 looks at least 14.5 ms apart: every frame at 60 fps as before, every fourth at 240."""
+    f = f'{O}/{l}.level.bld'; e = Edit(f); u = e.u; sc = script(e, 'StickRotationReader.ai'); V = variables(e, sc); cls = [u.obj_class(o)[2:] for o in sc.ops]
+    start, spent, period, idle = V['speed check start time'], V['speed check time elapsed'], V['speed check time period'], V['Wii shake twist threshold']      # (the last one is for the Wii only: free)
+    if idle in e.reach(sc.ops[56]): return print(l, 'dive done already')
+    last = V['stick heading last frame']; first = one([pc for pc in e.pcs(sc, 'OpSetValue', V['stick heading'], last) if cls[pc - 1] == 'SetReference'], 'heading') - 1
+    after = one([pc for pc in range(first, len(cls)) if cls[pc] == 'ForEach'], 'sum') - 1; assert cls[after - 2:after + 1] == ['CheckValue', 'SetValue', 'SetValue'] and [sc.br(pc) for pc in range(first, after) if cls[pc] == 'CheckValue'][-1] == after, cls[first:after + 1]
+    size = e.pcs(sc, 'OpSetValue', period)[0]; took = one(e.pcs(sc, 'OpSetValue', spent, start), 'took'); enough = one(e.pcs(sc, 'OpCheckValue', spent, period), 'enough')
+    now = [pc for pc in e.pcs(sc, 'OpSetValue', start) if spent not in e.reach(sc.ops[pc])][0]; assert size < took < enough and u.word(sc.ops[enough] + 0x2c) == 2      # >=
+    e.insert(sc, first, [e.const(e.op(sc.ops[size]), struct.unpack('<I', struct.pack('<f', every))[0]), e.op(sc.ops[took], {start: idle}), e.op(sc.ops[enough], br=('pc', after)), e.op(sc.ops[now], {start: idle})])
+    e.save(f); print(l, 'stick looks at', first, 'to', after)
+
+
 if sys.argv[3:] == ['beams']:
     for l in BEAMS:
         if os.path.exists(f'{O}/{l}.level.bld'): beams(l)
     for l in ('Watercaves', 'Waterhole', 'IslandFever'):
         if not os.path.exists(f'{O}/{l}.level.bld') and os.path.exists(f'{B}/{l}.level.bld'): shutil.copy(f'{B}/{l}.level.bld', O)
         if os.path.exists(f'{O}/{l}.level.bld'): peppers(l)
+    DIVE = ['Wooing_Gloria'] + ['DivingLocation_' + n for n in ('IslandFever', 'PrepareToLaunch', 'RitesOfPassage', 'Waterhole')]
+    for l in DIVE:
+        if os.path.exists(f'{B}/{l}.level.bld'): shutil.copy(f'{B}/{l}.level.bld', O)
+    for l in ['IslandFever'] + DIVE:
+        if os.path.exists(f'{O}/{l}.level.bld'): dive(l)
     sys.exit()
 if os.path.exists(f'{B}/DrMelman.level.bld'): clinic()
 for p in sorted(glob.glob(f'{B}/golf_*.level.bld') + glob.glob(f'{B}/Golf_minigame.level.bld')): golf(os.path.basename(p))

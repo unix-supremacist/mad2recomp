@@ -9,6 +9,7 @@ Reads OUT_DIR/LEVEL when an earlier step has written it."""
 import glob as files, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import igs                               # noqa: E402
+from frametime import again as set_again, per_frame, plain      # noqa: E402
 import restore_costumes as rc            # noqa: E402
 from pak import Pak                      # noqa: E402
 from igs import Edit, Op, Ref, glob_key      # noqa: E402
@@ -47,16 +48,6 @@ JULIEN = (-1381.0, 63.0, -2.5)      # at the plane: next to the slingshot
 
 def place(e, actor, level):
     for i, v in enumerate(TOTEM[level]): e.words.append(((actor, 0x50 + 4 * i) if isinstance(actor, Ref) else actor + 0x50 + 4 * i, struct.unpack('<I', struct.pack('<f', v))[0]))
-
-
-def per_frame(e, op):
-    """OpDisplace: its strength (the one plain variable or number among its values that comes first) times System.Frame Rate Scale (frame time * 60)"""
-    u = e.u; scale = u.ext_keys.index(igs.ihash('System.Frame Rate Scale')) | 0x80000000
-    r = next(p for o in range(0x28, u.osize(op), 4) for p in [u.ptr(op + o)] if p in u.objects and u.obj_class(p) == 'ValueRHSVariant')
-    if u.word(r + 0xc) != 0xffffffff: raise SystemExit('per_frame: a product already')
-    # (a copy of a product of the level: the empty second side of a plain value is no pointer for the loader)
-    m = next(x for x in sorted(u.objects) if u.obj_class(x) == 'ValueRHSVariant' and u.word(x + 0xc) == 2 for li in [u.list_info(u.ptr(x + 0x10))] if li and li[2] == 4 and li[1] == 1 and u.word(li[0]) == scale)
-    new = e.clone(m); e.poke((new, 8), e.clone(u.ptr(r + 8))); e.poke(op + next(o for o in range(0x28, u.osize(op), 4) if u.ptr(op + o) == r), new)
 
 
 def figure(e, src, name, at, use=()):
@@ -220,6 +211,8 @@ def lower(src, out):
     goal = script(e, '_P2L_Goal_Complete.ai'); expect(e, goal, {31: 'SetValue', 32: 'ForEach', 75: 'Remove', 76: 'FlowBuiltInBehavior'})
     # the end of the replay, without a load: the level's master starts over at its checkpoint when a goal is done, and checkpoint 3 with the free roam's note is the free roam
     e.insert(goal, 32, if_block(on(again), [e.const(e.op(goal.ops[31]), 3), e.op(sc.ops[16], {pos: flag}), e.const(e.op(sc.ops[16], {pos: again}), 0)]))
+    # on the way up to the plane the climb is still to come. (Only the end film ever set it back, so a climb done by free roam or a chosen checkpoint counted for the story that came later)
+    expect(e, end, {6: 'SetValue'}); e.insert(end, 6, [e.const(e.op(end.ops[6], ext={glob('Save_Point_P2L'): glob('Alex_Platforming_Pt')}), 0)])
     talk = script(e, '/KickSuitCaseStart.ai'); expect(e, talk, {42: 'SetValue', 43: 'FlowBehavior'}); leave(e, talk, 42, on(flag), *to(KICK), end=stop(talk, 43))
     e.insert(sc, 37, if_block(test(e, sc.ops[17], 1, {pos: flag}), block(e, sc, 73, (63, 73), show, ask, (81, 83))))
     gates(e)
@@ -254,6 +247,12 @@ def slingshot(out):
     game = script(e, 'Slingshot_minigame.ai'); expect(e, game, {691: 'SetValue', 718: 'FlowBehavior'}); leave(e, game, 691, on(again), *to(FREE + 1), end=[e.op(game.ops[718], br=('end',))])
     expect(e, game, {680: 'SetValue', 681: 'Flow'}); wait = e.op(game.ops[680]); one = [x for x in e.reach(game.ops[680]) if e.u.obj_class(x) == 'RHSValueStack' and e.u.word(x + 0x20) == 1]
     if len(one) != 1: raise SystemExit(f'slingshot timer: {len(one)}')
+    # aiming: "pos X scaler" = stick * 0.5, then pos X - it, in every frame: half a degree per frame, 4 times as fast at 240 fps. Times the frame time.
+    v = {e.u.tstr[e.u.word(x + 0x2c)]: x for x in game.vars.values()}
+    for axis in 'XY':
+        step, pos = v[f'pos {axis} scaler'], v[f'pos {axis}']; put = [pc for pc in e.pcs(game, 'OpSetValue', step) if pos not in e.reach(game.ops[pc])]; use = e.pcs(game, 'OpSetValue', step, pos)
+        if len(put) != 1 or len(use) != 1 or not put[0] < use[0]: raise SystemExit(f'slingshot aim {axis}: {put} {use}')
+        e.insert(game, use[0], [set_again(e, game.ops[put[0]], plain(e, game.ops[use[0]], 0x10))])
     e.words.append(((Ref(wait.ref.job, one[0]), 0x20), 4)); e.insert(game, 681, if_block(on(again), [wait]))          # 4 seconds, not 1: the last target's coin has to arrive before the level goes
     talk = script(e, '/KickSuitCaseStart.ai'); expect(e, talk, {42: 'SetValue', 43: 'FlowBehavior'}); leave(e, talk, 42, on(flag), *to(SLING), end=[e.op(talk.ops[43], br=('end',))])
     e.save(out)

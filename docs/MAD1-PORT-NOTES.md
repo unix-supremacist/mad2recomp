@@ -323,4 +323,8 @@ Median frame, uncapped, 1920x1080, render scale 2, quality high, same machine:
 | Golf, Street | 3.31 ms, 297 fps | 2.45 ms, 401 fps |
 | King of New York with its story (`kingofnyplay`) | 16.8 ms, 64 fps | about 8-9 ms, 112-125 fps |
 
+## Two faults the first players found (2026-12-26)
+- **Shuffleboard pucks turned invisible**: the figures are drawn only within a distance (ActorInfo +0x128, 20000 ft), measured from the figure's own place. A puck's parts lie 3 km from that place, which circles round the puck as it turns. `native_mad1shuffle.h` sets the distance to 1e7. It also keeps the figures it has when it searches again: moved ones were never found a second time.
+- **Golf ball stuck in a teleporter's exit**: Ball Slow or Ball Stop held there stopped the ball inside the tunnel. For up to 2.2 s it now keeps its speed along the exit until it is 3.8 m out (`mad2_mgx` in `native_mad1golf.h`; the tunnel of hole 1 is 2.9 m long). Test: `MAD2_GOLFHOLD=1` holds B from the teleporter on, 2 = the same without the fix.
+
 Not there yet: golf water is not see-through; seagulls, dragonflies, moles, butterflies, bats; shuffleboard's figure in the ring, eel, torches, the number rings at the sides, cutscenes.

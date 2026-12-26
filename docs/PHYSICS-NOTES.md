@@ -30,6 +30,13 @@ Golf stop at 10 fps: the ball stands 0.3 s after the button in both versions; on
 (Before the change of 2026-12-25:) Moles, spin with Melman held in their path: original 6..11 high at 30 fps and about 1 at 60; fixed about 1..2 at 60, 90 and unlimited (30 fps not clear: few hits). The headbash flight (64 high) is a scripted path,
 the same at every rate. 60 fps behaves as before in every measurement. FixThePlane's roller and the pepper charge use the same method but were only checked for starting without a crash.
 
+- **More lines that ran once per frame** (2026-12-26, `tools/content/frametime.py`; 60 fps stays as it was):
+  - Melman's clinic, moving the bed (`build_voices.py` `steer`): 9.9 m in 1.76 s at 30 fps, 15.6 m in 1.25 s at 60, in 0.31 s at 240. Now about 15.5 m in 1.25 s at all three.
+  - Mort aiming the slingshot in Up to the Plane (`build_checkpoints.py` `slingshot`): half a degree per frame. Now 30 degrees a second.
+  - Mort's copter in Fix the Plane (`build_framerate.py` `copter`): turning, the way it is turned round at the edge of the map, the sideways push, the fading of tilt, roll and speed, the build-up at the start. Lift, tilt and roll were made for any frame rate already.
+  - Diving (`build_voices.py` `dive`; Wooing Gloria, Island Fever, the four `DivingLocation_*`): `StickRotationReader.ai` compares the last six frames. At high rates a pad reports less often than the game
+    draws, so frames without a change counted as "the stick rests" and flips broke off. Now the looks are at least 14.5 ms apart. A stick turned slower than about once a second is lost at 60 fps in the original too.
+
 ## 3. Cheat "Fast Mort (PAL PS2)" (`Cheat_PalMort`, code Hippo Monkey x4 = 2 5 2 5 2 5 2 5, Duty Free and pause > Extras, 2026-12-23)
 Mort's Adventure as on a European PlayStation 2, at any frame rate. The scripts of the US disc (`LEVEL_08/MORTS_1.BLD`, unpacks with `mad2repack`) were compared line by line with the PC's; Mort's
 physical data are identical, only these lines differ or depend on the frame time (`System.Frame Rate Scale` = 60 / fps: 2 at 30 fps, **2.4 at 25 fps**):

@@ -60,6 +60,13 @@ load = [pc for pc in range(len(L)) if cls(pc) == 'OpSetReference' and V['level_t
 assert [cls(first + i) for i in range(5)] == ['OpCheckMembership', 'OpFlow'] * 2 + ['OpFlow'], first
 for k, (kind, pc) in zip(new, ((1, load[3]), (4, load[3]), (2, load[4]), (3, load[4]))):                                             # mini-golf, Hot Durian
     e.insert(rows, first, [e.op(L[isit], {p1: new[k]}, br=('rel', 4)), e.const(e.op(L[mode0], ext={MODE: glob_key(GLOB['Mad1_Mode'])}), kind), e.op(L[pc]), e.op(L[pc + 1], br=('pc', rows.br(pc + 1)))])
+# DEBUG Menu > Other Levels > Credits did nothing in the original: a choice only counts as a level when it is in StoryMode_Levels or Minigame_Levels, and the credits are in neither. Now they count as well
+def keys(op): return {u.ext_keys[u.word(li[0] + 4 * i) & 0xffffff] for x in e.reach(op) for li in [u.list_info(x)] if li and li[2] == 4 for i in range(li[1]) if u.word(li[0] + 4 * i) >> 24 == 0x80}
+names = lambda x: glob_key(GLOB['places'][x])
+is_credits = [pc for pc, op in enumerate(rows.ops) if u.obj_class(op) == 'OpCheckReference' and names('levelName_Credits') in keys(op)]
+known = [pc for pc, op in enumerate(rows.ops) if u.obj_class(op) == 'OpCheckMembership' and names('Minigame_Levels') in keys(op) and pc < is_credits[0]][-1]; first = known + 3      # (check, "goes on", "no level", then the first name)
+assert len(is_credits) == 1 and [u.obj_class(rows.ops[known + i]) for i in (1, 2, 3)] == ['OpFlow', 'OpFlow', 'OpCheckReference'] and rows.br(known + 1) == first, (is_credits, known)
+e.insert(rows, known + 2, [e.op(rows.ops[first], ext={names('levelName_animal_chess_minigame'): names('levelName_Credits')}, br=('rel', 2)), e.op(rows.ops[known + 1], br=('pc', first))]); print('credits in the debug menu', known)
 e.save(f'{O}/title.level.bld')
 SLOW = [n for n in map(u.name, u.find('StringInfo')) if not (n or '').startswith('^')].index('Cheat_GolfBallStopper')
 gu = Edit(f'{B}/global.level.bld').u; GOLF = [gu.name(a) for a in gu.find('StringInfo') if not (gu.name(a) or '').startswith('^')].index('levelName_golf_minigame')

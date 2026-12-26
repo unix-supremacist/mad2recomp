@@ -1,5 +1,19 @@
 # Changes
 
+## 1.0 beta 2 rc1
+
+Fixes from the first players:
+
+- The same speed at every frame rate: moving Melman's bed in the clinic, Mort's aim in Up to the Plane, Mort's copter in Fix the Plane
+- Diving: turning the stick for flips works at high frame rates
+- Coin Magnet pulls coins in again
+- Penguin Caper starts in Waterhole again; the game no longer goes straight to collecting monkeys
+- Free Roam leaves the story's save points alone
+- Forced Story Mode is no longer for sale; its code still unlocks it
+- Debug menu: Credits can be chosen (it did nothing in the original)
+- Shuffleboard (Madagascar 2005): the pucks no longer turn invisible
+- Golf (Madagascar 2005): Ball Slow and Ball Stop no longer leave the ball stuck in a teleporter's exit
+
 ## 1.0 beta
 
 First release: Linux, and Windows as a beta.

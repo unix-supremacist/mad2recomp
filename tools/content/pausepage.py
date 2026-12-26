@@ -22,9 +22,9 @@ CHEATS = [('Cheat_Marty_SprintJuice', 25, (T, 'Cheat_MartySprint')), ('DF_Invinc
           ('Cheat_GiantMangoes', 25, (T, 'Cheat_BigMangoes')), ('Cheat_Penguin_Mangoes', 25, (T, 'Cheat_PenguinMangoes')), ('DF_Gloria_Buttbounce', 25, (T, 'Cheat_Buttbounce')),
           ('Cheat_Debug_FixThePlane', 25, (T, 'DEBUG: prompt_set_startPoint')), ('Cheat_Debug_VolcanoRave', 25, (T, 'DEBUG: Deletion finishes')), ('Cheat_Debug_Upwarp', 25, (T, 'DEBUG: Low storage Situation')),
           ('Cheat_MirrorMode', 25, 'Mirror_Mode'), ('Cheat_Switcher', 25, 'Character_Switch'), ('Cheat_CoinMagnet', 25, 'Coin_Magnet'), ('Cheat_PalMort', 25, 'PAL_Mort'), ('DF_Photo_Album', 25, 'Photo_Album'), ('DF_Minigames_Minigolf_Stop', 25, 'Ball_Slow'), ('Cheat_Golf72Stop', 25, 'Stop_72'), ('Cheat_GolfStopNow', 25, 'Stop_Now'),
-          ('Cheat_Heads', None, (T, 'Cheat_Heads')), ('Cheat_Debug_Checkpoint', None, (T, 'DEBUG: Load finishes')), ('Cheat_Debug_MinigameFix', 25, (T, 'DEBUG: saving game')),
+          ('Cheat_Heads', None, (T, 'Cheat_Heads')), ('Cheat_Debug_Checkpoint', None, (T, 'DEBUG: Load finishes')), ('Cheat_Debug_MinigameFix', None, (T, 'DEBUG: saving game')),
           *(('Cheat_Mad1Moves_' + n, 25, 'Moves_' + n) for n in MOVES),
-          # (asked: Checkpoint Select and A Head of the Game are never for sale, above)
+          # (asked: Checkpoint Select, A Head of the Game and Forced Story Mode are never for sale, above)
           # the bonus holes are sold under Minigames, and Unlock Levels gives the story away: these need their code first
           ('Cheat_Golf_Hole10', None, (T, 'DEBUG: Delete corrupt savegame')), ('Cheat_Golf_Hole11', None, (T, 'DEBUG: Gone to Wii Menu')), ('Cheat_Golf_Hole12', None, (T, 'Cheat_GolfHole')),
           ('Cheat_Supercheat', None, (T, 'Cheat_UnlockLevelsCode')), ('DEBUG_CHEATS_ENABLED', None, (T, 'Cheat_DEBUGENABLED'))]
