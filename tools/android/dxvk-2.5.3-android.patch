@@ -1,0 +1,215 @@
+--- a/src/dxvk/dxvk_adapter.cpp	2026-12-25 01:55:26.207720072 -0600
++++ b/src/dxvk/dxvk_adapter.cpp	2026-12-25 01:55:26.253354835 -0600
+@@ -402,9 +402,10 @@
+     // Require robustBufferAccess2 since we use the robustness alignment
+     // info in a number of places, and require null descriptor support
+     // since we no longer have a fallback for those in the backend
+-    enabledFeatures.extRobustness2.robustBufferAccess2 = VK_TRUE;
++    // (Mad2 recomp: phones do without; DxvkContext::dummyImageView, DxvkUnboundResources)
++    enabledFeatures.extRobustness2.robustBufferAccess2 = m_deviceFeatures.extRobustness2.robustBufferAccess2;
+     enabledFeatures.extRobustness2.robustImageAccess2 = m_deviceFeatures.extRobustness2.robustImageAccess2;
+-    enabledFeatures.extRobustness2.nullDescriptor = VK_TRUE;
++    enabledFeatures.extRobustness2.nullDescriptor = m_deviceFeatures.extRobustness2.nullDescriptor;
+ 
+     // We use this to avoid decompressing SPIR-V shaders in some situations
+     enabledFeatures.extShaderModuleIdentifier.shaderModuleIdentifier =
+@@ -965,6 +966,12 @@
+       m_deviceFeatures.nvxImageViewHandle = VK_TRUE;
+ 
+     m_vki->vkGetPhysicalDeviceFeatures2(m_handle, &m_deviceFeatures.core);
++
++    if (env::getEnvVar("DXVK_NO_ROBUSTNESS2") == "1") {
++      m_deviceFeatures.extRobustness2.robustBufferAccess2 = VK_FALSE;
++      m_deviceFeatures.extRobustness2.robustImageAccess2 = VK_FALSE;
++      m_deviceFeatures.extRobustness2.nullDescriptor = VK_FALSE;
++    }
+   }
+ 
+ 
+--- a/src/dxvk/dxvk_context.cpp	2026-12-25 01:55:26.208301065 -0600
++++ b/src/dxvk/dxvk_context.cpp	2026-12-25 01:55:26.244200280 -0600
+@@ -1014,6 +1014,54 @@
+   }
+ 
+ 
++  void DxvkContext::fillNullImage(DxvkDescriptorInfo& info, VkImageViewType type) {
++    if (likely(m_device->features().extRobustness2.nullDescriptor))
++      return;
++
++    bool is3D = type == VK_IMAGE_VIEW_TYPE_3D;
++    auto& image = m_nullImages[is3D];
++
++    if (unlikely(!image)) {
++      DxvkImageCreateInfo desc;
++      desc.type = is3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
++      desc.format = VK_FORMAT_R8G8B8A8_UNORM;
++      desc.flags = is3D ? 0 : VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
++      desc.sampleCount = VK_SAMPLE_COUNT_1_BIT;
++      desc.extent = { 1, 1, 1 };
++      desc.numLayers = is3D ? 1 : 6;
++      desc.mipLevels = 1;
++      desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++      desc.stages = m_device->getShaderPipelineStages() | VK_PIPELINE_STAGE_TRANSFER_BIT;
++      desc.access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
++      desc.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++      desc.debugName = "Null image";
++      image = m_device->createImage(desc, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
++
++      VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, desc.numLayers };
++      initImage(image, range, VK_IMAGE_LAYOUT_UNDEFINED);
++    }
++
++    auto& view = m_nullViews[uint32_t(type) % m_nullViews.size()];
++
++    if (unlikely(!view)) {
++      DxvkImageViewKey key;
++      key.viewType = type;
++      key.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
++      key.format = VK_FORMAT_R8G8B8A8_UNORM;
++      key.aspects = VK_IMAGE_ASPECT_COLOR_BIT;
++      key.mipIndex = 0;
++      key.mipCount = 1;
++      key.layerIndex = 0;
++      key.layerCount = type == VK_IMAGE_VIEW_TYPE_CUBE || type == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY ? 6 : 1;
++      view = image->createView(key);
++    }
++
++    info.image.imageView = view->handle();
++    info.image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++    m_cmd->track(image, DxvkAccess::Read);
++  }
++
++
+   void DxvkContext::initImage(
+     const Rc<DxvkImage>&            image,
+     const VkImageSubresourceRange&  subresources,
+@@ -5369,6 +5417,7 @@
+               descriptorInfo.image.sampler = VK_NULL_HANDLE;
+               descriptorInfo.image.imageView = VK_NULL_HANDLE;
+               descriptorInfo.image.imageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++              fillNullImage(descriptorInfo, binding.viewType);
+             }
+           } break;
+ 
+@@ -5413,6 +5462,7 @@
+               descriptorInfo.image.sampler = m_common->dummyResources().samplerHandle();
+               descriptorInfo.image.imageView = VK_NULL_HANDLE;
+               descriptorInfo.image.imageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++              fillNullImage(descriptorInfo, binding.viewType);
+             }
+           } break;
+ 
+@@ -5449,7 +5499,8 @@
+ 
+               m_cmd->track(res.bufferSlice.buffer(), DxvkAccess::Read);
+             } else {
+-              descriptorInfo.buffer.buffer = VK_NULL_HANDLE;
++              descriptorInfo.buffer.buffer = m_device->features().extRobustness2.nullDescriptor
++                ? VK_NULL_HANDLE : m_common->dummyResources().bufferHandle();
+               descriptorInfo.buffer.offset = 0;
+               descriptorInfo.buffer.range = VK_WHOLE_SIZE;
+             }
+@@ -5464,7 +5515,8 @@
+               m_cmd->track(res.bufferSlice.buffer(), (binding.access & vk::AccessWriteMask)
+                 ? DxvkAccess::Write : DxvkAccess::Read);
+             } else {
+-              descriptorInfo.buffer.buffer = VK_NULL_HANDLE;
++              descriptorInfo.buffer.buffer = m_device->features().extRobustness2.nullDescriptor
++                ? VK_NULL_HANDLE : m_common->dummyResources().bufferHandle();
+               descriptorInfo.buffer.offset = 0;
+               descriptorInfo.buffer.range = VK_WHOLE_SIZE;
+             }
+@@ -5785,9 +5837,10 @@
+ 
+         m_cmd->track(m_state.vi.vertexBuffers[binding].buffer(), DxvkAccess::Read);
+       } else {
+-        buffers[i] = VK_NULL_HANDLE;
++        bool nullOk = m_device->features().extRobustness2.nullDescriptor;
++        buffers[i] = nullOk ? VK_NULL_HANDLE : m_common->dummyResources().bufferHandle();
+         offsets[i] = 0;
+-        lengths[i] = 0;
++        lengths[i] = nullOk ? 0 : MaxUniformBufferSize;
+         strides[i] = 0;
+       }
+     }
+--- a/src/dxvk/dxvk_context.h	2026-12-25 01:55:26.208614223 -0600
++++ b/src/dxvk/dxvk_context.h	2026-12-25 01:55:26.244941307 -0600
+@@ -1382,6 +1382,12 @@
+     uint32_t                m_renderPassIndex = 0u;
+     
+     Rc<DxvkCommandList>     m_cmd;
++
++    // Stand-ins for unbound textures without nullDescriptor: 2D (and cube), 3D
++    std::array<Rc<DxvkImage>, 2>     m_nullImages;
++    std::array<Rc<DxvkImageView>, 7> m_nullViews;
++
++    void fillNullImage(DxvkDescriptorInfo& info, VkImageViewType type);
+     Rc<DxvkBuffer>          m_zeroBuffer;
+ 
+     DxvkContextFlags        m_flags;
+--- a/src/dxvk/dxvk_extensions.h	2026-12-25 01:55:26.209076815 -0600
++++ b/src/dxvk/dxvk_extensions.h	2026-12-25 01:55:26.241285835 -0600
+@@ -310,7 +310,7 @@
+     DxvkExt extMemoryPriority                 = { VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME,                    DxvkExtMode::Optional };
+     DxvkExt extNonSeamlessCubeMap             = { VK_EXT_NON_SEAMLESS_CUBE_MAP_EXTENSION_NAME,              DxvkExtMode::Optional };
+     DxvkExt extPageableDeviceLocalMemory      = { VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME,       DxvkExtMode::Optional };
+-    DxvkExt extRobustness2                    = { VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,                       DxvkExtMode::Required };
++    DxvkExt extRobustness2                    = { VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,                       DxvkExtMode::Optional };
+     DxvkExt extShaderModuleIdentifier         = { VK_EXT_SHADER_MODULE_IDENTIFIER_EXTENSION_NAME,           DxvkExtMode::Optional };
+     DxvkExt extShaderStencilExport            = { VK_EXT_SHADER_STENCIL_EXPORT_EXTENSION_NAME,              DxvkExtMode::Optional };
+     DxvkExt extSwapchainColorSpace            = { VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME,              DxvkExtMode::Optional };
+--- a/src/wsi/sdl3/wsi_platform_sdl3.cpp	2026-12-25 01:55:26.216506119 -0600
++++ b/src/wsi/sdl3/wsi_platform_sdl3.cpp	2026-12-25 01:58:08.916133129 -0600
+@@ -16,8 +16,12 @@
+ #elif defined(__APPLE__)
+         "libSDL3.0.dylib"
+ #else
++#ifdef __ANDROID__
++        "libSDL3.so"
++#else
+         "libSDL3.so.0"
+ #endif
++#endif
+       );
+     if (libsdl == nullptr)
+       throw DxvkError("SDL3 WSI: Failed to load SDL3 DLL.");
+--- a/src/d3d9/d3d9_device.cpp
++++ b/src/d3d9/d3d9_device.cpp
+@@ -4511,7 +4511,8 @@
+     enabled.core.features.shaderCullDistance = VK_TRUE;
+ 
+     // Ensure we support real BC formats and unofficial vendor ones.
+-    enabled.core.features.textureCompressionBC = VK_TRUE;
++    // (Mad2 recomp: PowerVR phones have BC1-BC5 as formats, but not the switch for all of them)
++    enabled.core.features.textureCompressionBC = supported.core.features.textureCompressionBC;
+ 
+     // SM2 level hardware
+     enabled.core.features.occlusionQueryPrecise = VK_TRUE;
+--- a/src/d3d9/d3d9_swapchain.cpp
++++ b/src/d3d9/d3d9_swapchain.cpp
+@@ -837,7 +837,13 @@
+ 
+       VkResult status = m_wctx->presenter->acquireNextImage(sync, imageIndex);
+ 
++      // (Mad2 recomp: a phone held sideways says "suboptimal" for every picture, since we leave the turning to Android;
++      // making the swap chain again each time cost more than the game. A lost screen has other codes.)
++#ifdef __ANDROID__
++      while (status != VK_SUCCESS && status != VK_SUBOPTIMAL_KHR) {
++#else
+       while (status != VK_SUCCESS) {
++#endif
+         RecreateSwapChain();
+         
+         info = m_wctx->presenter->info();
+@@ -928,7 +934,11 @@
+     // Recreate swap chain if the previous present call failed
+     VkResult status = m_device->waitForSubmission(&m_presentStatus);
+ 
++#ifdef __ANDROID__
++    if (status != VK_SUCCESS && status != VK_SUBOPTIMAL_KHR)
++#else
+     if (status != VK_SUCCESS)
++#endif
+       RecreateSwapChain();
+   }
+ 

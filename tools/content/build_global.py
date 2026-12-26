@@ -1,0 +1,147 @@
+"""build_global.py BASE_DIR OUT_DIR: new global variables (always at the end of the master list: levels refer to globals by place)."""
+import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from igs import Edit, glob_key, is_const
+from pak import Pak
+from igzappend import top_list
+from texts import HATS, MOVES
+B, O = sys.argv[1:3]
+
+
+e = Edit(f'{B}/global.level.bld'); u = e.u
+mirror = e.one('ValueInfo', 'Cheat_MirrorMode'); u7 = e.one('ValueInfo', 'Cheat_Debug_Upwarp')
+new = {'Character_Switch': 'Cheat_Switcher', 'Coin_Magnet': 'Cheat_CoinMagnet', 'Song4': 'DF_Minigames_Volcano_Rave_Song_4', 'Pietro': 'Monkey_Pietro'}
+refs = {k: e.value(n, 0, src=u7) for k, n in new.items()}
+plus1 = e.value('Monkey_Pietro_Counts', 1, src=u7)
+def more(k, var): new[k] = var; refs[k] = e.value(var, 0, src=u7)
+more('Moves_Alex', 'Cheat_Mad1Moves_Alex')      # (native_mad1moves.h; one cheat per character, the others at the end of the list)
+new['PAL_Mort'] = 'Cheat_PalMort'; refs['PAL_Mort'] = e.value('Cheat_PalMort', 0, src=u7)
+# what Mort's level reads (build_framerate.py); native_cheatvars.h sets the other values while the cheat is on
+for k, v in (('Mort_Push', 1.0), ('Mort_Brake', .1), ('Mort_Brake2', .2), ('Mort_Platform', 2)):
+    new[k] = k; e.value(k, v, src=e.one('ValueInfo', 'Aspect Ratio') if isinstance(v, float) else u7)
+for n in MOVES:
+    if n != 'Alex': more('Moves_' + n, 'Cheat_Mad1Moves_' + n)
+for n in HATS: more('Hat_' + n, 'Cheat_Hat_' + n)      # (build_hats.py; native_cheatvars.h saves them)
+more('Photo_Request', 'Photo_Request')      # 1 = take a picture, 2 = show the album (pause menu)
+more('Photo_Kept', 'Photo_Kept'); more('Photo_Stored', 'Photo_Stored')      # pictures as files, see native_photos.h
+more('Switcher_Here', 'Switcher_Here')      # a character switcher is running (build_switcher.py): counts down, see below
+# always add new variables at the END: levels and patches name them by their number
+more('Stop_72', 'Cheat_Golf72Stop')      # the golf ball stop as the original does it at 72 fps (Golf_Stop, build_framerate.py, native_cheatvars.h)
+new['Golf_Stop'] = 'Golf_Stop'; e.value('Golf_Stop', .05, src=e.one('ValueInfo', 'Aspect Ratio'))
+more('Mad1_Mode', 'Mad1_Mode')      # what a minigame level is opened as: 0 the game's own, 1 holes of the first game, 2 its shuffleboard, 3 its Lemur Rave (title; native_mad1golf.h, native_mad1level.h)
+more('Mad1_Golf_Here', 'Mad1_Golf_Here'); more('Mad1_Shuffle_Here', 'Mad1_Shuffle_Here'); more('Mad1_Rave_Here', 'Mad1_Rave_Here')      # set by native_cheatvars.h: they were made from the player's copy
+more('Stop_Now', 'Cheat_GolfStopNow'); more('First_Golf', 'Cheat_Mad1Golf')      # golf ball stops at once; the first game's holes are there (>= 1: bought or by its code)
+for k, v in (('Golf_Div72', 1.0), ('Golf_DivNow', 1000.0)):      # what Ball Speed and Ball Stop divide the ball's speed by every frame, / 1.05 (build_framerate.py; Golf_Div72: native_timestep.h)
+    new[k] = k; e.value(k, v, src=e.one('ValueInfo', 'Aspect Ratio'))
+album = e.one('ValueInfo', 'DF_Photo_Album')
+for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
+for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
+    try: sc = e.script(u.name(si))
+    except (Exception, SystemExit): continue
+    pc = e.pcs(sc, 'OpChangeMembership', mirror)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+# pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
+item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
+one = None; done = 0
+for si in u.find('ScriptInfo'):
+    try: sc = e.script(u.name(si))
+    except (Exception, SystemExit): continue
+    add = e.pcs(sc, 'OpChangeMembership', item)
+    if not add: continue
+    src = [pc for pc in e.pcs(sc, 'OpCheckValue', mode) if u.word(sc.ops[pc] + 0x2c) == 4]            # IF [Minigame Launch Mode] > 0
+    ones = {u.ptr(op + 0x30) for op in sc.ops if u.obj_class(op) == 'OpCheckValue' and is_const(e, u.ptr(op + 0x30), 1)}
+    assert len(add) == 1 and src and ones, (add, src, ones)
+    o = e.op(sc.ops[src[0]], {mode: refs['Character_Switch']}, br=('rel', 3)); here = e.op(sc.ops[src[0]], {mode: refs['Switcher_Here']}, br=('rel', 2))
+    e.words.append(((o.ref, 0x30), min(ones) - u.sec1)); e.insert(sc, add[0], [o, here]);
+    # Switcher_Here is a heartbeat: 10 from every frame of a running switcher, one less per frame that is not paused
+    PV = {u.tstr[u.word(v + 0x2c)]: v for v in sc.vars.values()}; top = e.pcs(sc, 'OpCheckValue', PV['do unpause next frame'])[0]; now = [pc for pc in e.pcs(sc, 'OpCheckValue', PV['pause state']) if u.word(sc.ops[pc] + 0x2c) == 1 and is_const(e, u.ptr(sc.ops[pc] + 0x30), 0)][0]
+    down = next(o for o in sc.ops if u.obj_class(o) == 'OpDecValue'); up, = e.pcs(sc, 'OpIncValue', e.one('ValueInfo', 'SavedStats_LevelLoads')); assert u.osize(down) == u.osize(sc.ops[up]) == 0x28 and top < now
+    less = e.op(down); e.poke((less.ref, 0x24), e.clone(u.ptr(sc.ops[up] + 0x24), {e.one('ValueInfo', 'SavedStats_LevelLoads'): refs['Switcher_Here']}))
+    pause = (sc, top, src[0])
+    e.insert(sc, top, [e.op(sc.ops[now], br=('rel', 3)), e.op(sc.ops[src[0]], {mode: refs['Switcher_Here']}, br=('rel', 2)), less]); done += 1; print('pause gate', u.name(si).split('/')[-1], add)
+assert done == 1
+# The photo album the game never switched on (TakePictureMaster.ai: "Do you want to keep this picture?", six places, a page that shows them): with DF_Photo_Album
+# on (2) every picture asks; Photo_Request takes one or opens the page.
+cam = e.script(next(u.name(a) for a in u.find('ScriptInfo') if (u.name(a) or '').endswith('/TakePictureMaster.ai'))); CV = {u.tstr[u.word(v + 0x2c)]: v for v in cam.vars.values()}
+offer, take, show, qual = (CV[n] for n in ('offer_to_save_picture?', 'take_picture', 'show_pictures', 'photo_quality_value')); asks, = e.pcs(cam, 'OpCheckValue', offer)
+idle = e.pcs(cam, 'OpCheckValue', take)[0]; clear = e.pcs(cam, 'OpSetValue', take)[0]; text = e.pcs(cam, 'OpCheckValue', qual)[0]
+def cam_if(v, rel, n, br): o = e.const(e.op(cam.ops[asks], {offer: v}, br=br), n); e.words.append(((o.ref, 0x2c), rel)); return o
+cam_set = lambda v, n: e.const(e.op(cam.ops[clear], {take: v}), n); req = refs['Photo_Request']
+e.insert(cam, idle, [cam_if(req, 1, 1, ('rel', 3)), cam_set(req, 0), cam_set(take, 1), cam_if(req, 1, 2, ('rel', 3)), cam_set(req, 0), cam_set(show, 1)])
+hide = text - 2; assert u.obj_class(cam.ops[hide]) == 'OpCheckValue' and u.obj_class(cam.ops[hide + 1]) == 'OpSetValue'
+# asks for the player's own pictures; the safari and the photo shoot judge theirs and go on by their own clock: the good ones (2) are kept without a question
+assert u.obj_class(cam.ops[asks - 4]) == 'OpCheckValue' and cam.br(asks - 4) > asks and qual in e.reach(cam.ops[asks - 1])      # IF shown for 3 s { text off, no text, not judged; IF offer ...
+e.insert(cam, asks - 3, [cam_set(offer, 0), cam_if(album, 4, 1, ('rel', 6)), cam_set(offer, 1), cam_if(qual, 1, 1, ('rel', 2)), cam_set(offer, 0), cam_if(qual, 1, 2, ('rel', 2)), cam_set(offer, 2)])
+e.poke(cam.ops[asks] + 0x2c, 2); spawn = next(pc for pc in range(asks, len(cam.ops)) if u.obj_class(cam.ops[pc]) == 'OpSpawn'); plain = next(o for o in cam.ops if u.obj_class(o) == 'OpFlow')
+bad, = e.pcs(cam, 'OpSetReference', e.one('StringInfo', 'generic_bad_photo_string')); yes = e.op(cam.ops[bad], {CV['photo_quality_string']: CV['menu return'], e.one('StringInfo', 'generic_bad_photo_string'): e.one('StringInfo', 'Menu_Yes')})
+e.insert(cam, asks + 2, [cam_if(offer, 1, 2, ('rel', 3)), yes, e.op(plain, br=('pc', cam.br(spawn)))])
+e.insert(cam, hide, [cam_if(qual, 4, 0, ('pc', cam.br(hide)))])      # a picture nobody judges has no line of text (it said "Loading...")
+each = [pc for pc, o in enumerate(cam.ops) if u.obj_class(o) == 'OpForEach']; free, close = each[-2:]; kept, stored = refs['Photo_Kept'], refs['Photo_Stored']; pic, cur_ = CV['temp_sprite'], CV['current_photo']
+assert [u.obj_class(o)[2:] for o in cam.ops[free:free + 6]] == ['ForEach', 'CheckValue', 'SetReference', 'SetValue', 'Flow', 'FlowLoop'] and [u.obj_class(o)[2:] for o in cam.ops[close:close + 4]] == ['ForEach', 'SetValue', 'SetValue', 'FlowLoop']
+last = max(e.pcs(cam, 'OpSetReference', pic, CV['scratch_photo'])); e.insert(cam, last + 1, [cam_set(kept, 1)])
+swap = e.pcs(cam, 'OpChangeMembership', pic)[0]; assert free < swap < last; e.insert(cam, swap, [e.op(cam.ops[free + 3], {pic: CV['scratch_photo']})])      # the picture that goes in is "used" too, or the next one takes its place
+first = e.pcs(cam, 'OpSetReference', cur_, CV['scratch_photo'])[0]; look = [e.op(cam.ops[first + k], {cur_: pic}) for k in (3, 6, 9)]                 # visible, fully transparent, take the frame
+o = e.ops(cam, free, free + 6); more_ = look + [cam_set(stored, 2)]; k = len(more_)
+for x in (0, 1, 5): o[x].br = (o[x].br[0], o[x].br[1] + (k if x < 5 else -k))
+o[4].br = ('rel', 2); o[4:4] = more_
+hidden = e.ops(cam, close, close + 4)
+e.insert(cam, idle, [cam_if(stored, 1, 1, ('rel', len(o) + 2)), cam_set(stored, 4)] + o + [cam_if(stored, 1, 3, ('rel', len(hidden) + 2))] + hidden + [cam_set(stored, 0)])
+# the picture goes beside the buttons of the question (it went behind the sign)
+slide = [pc for pc, o in enumerate(cam.ops) if u.obj_class(o) == 'OpSlideValue' and pc > asks][:4]; toy = u.ptr(cam.ops[slide[3]] + 0x2c)
+for pc, v in ((slide[2], -250), (slide[3], 95)): e.poke(cam.ops[pc] + 0x2c, e.clone(toy, lit={-160: v}))
+# Pietro, monkey number 100 (the 101st): his name, and one more place in the three monkey lists. SaveGame gets its members (one saved word each) from the
+# lists at start-up; they grow only after that, so the save files keep their format. Whether he was found is Monkey_Pietro (native_cheatvars.h saves it).
+n0 = len([a for a in u.find('StringInfo') if not (u.name(a) or '').startswith('^')])
+e.add_member(e.one('ScriptSet', 'Monkey Names'), e.string('Name100', src=e.one('StringInfo', 'Name099')))
+save = e.one('ScriptSet', 'SaveGame'); grown = 0
+for lst, n, more in (('MonkeyIDs', 100, 1), ('Monkey_ClothingConfigs', 300, 3), ('Monkey_CubeConfigs', 800, 8)):
+    s = e.one('ScriptSet', lst)
+    for si in u.find('ScriptInfo'):
+        try: sc = e.script(u.name(si))
+        except (Exception, SystemExit): continue
+        size = [pc for pc in e.pcs(sc, 'OpSetValue', s) if is_const(e, u.ptr(sc.ops[pc] + 0x28), n)]
+        if not size: continue
+        into = e.pcs(sc, 'OpChangeMembership', s, save); assert len(size) == 1 and len(into) == 1 and into[0] > size[0], (lst, size, into)
+        e.insert(sc, into[0] + 1, [e.op(sc.ops[size[0]], lit={n: n + more})]); grown += 1; print(lst, n + more, 'in', u.name(si).split('/')[-1])
+    if lst == 'MonkeyIDs':          # share of monkeys found: still out of 100
+        pct = [(sc, pc) for sc in list(e.scripts.values()) for pc in e.pcs(sc, 'OpSetValue', s) if s in e.reach(u.ptr(sc.ops[pc] + 0x28))]
+        for sc, pc in pct:
+            h = [x for x in e.reach(sc.ops[pc]) if u.obj_class(x) == 'RHSValueStack' and s in e.reach(x)]; assert len(h) == 1 and u.word(h[0] + 8) == 2
+            for o, v in ((8, 0), (0xC, 0), (0x1c, 0xd), (0x20, 100)): e.poke(h[0] + o, v)       # [MonkeyIDs, count] -> the integer 100
+            grown += 10; print('percentage of 100 in', u.name(sc.si).split('/')[-1], pc)
+assert grown == 14
+# Extras and the checkpoints of Restart in the pause menu
+import pausepage; from texts import LANGS
+# pause menu > Progress: Volcano Rave has 6 monkeys and the game 101. The lists and 10_VolcanoRave_MonkeyCount themselves decide the size of the save file and stay as they are.
+sc = e.script(next(u.name(a) for a in u.find('ScriptInfo') if (u.name(a) or '').endswith('/PauseController.ai'))); V = {u.tstr[u.word(v + 0x2c)]: v for v in sc.vars.values()}
+cl = [u.obj_class(o) for o in sc.ops]; cur, top, vs = V['goal menu monkeys cur'], V['goal menu monkeys max'], V['value scratch']
+rave, = e.pcs(sc, 'OpSetValue', e.one('ValueInfo', '10_VolcanoRave_MonkeyCount')); total, = e.pcs(sc, 'OpSetReference', e.one('ScriptSet', 'MonkeyCounts'))
+assert cl[total + 1:total + 4] == ['OpSetValue', 'OpFlowLoop', 'OpFlow'] and {top, vs} <= e.reach(sc.ops[total + 1]) and top in e.reach(sc.ops[rave]) and sc.br(total - 1) == total + 3
+for at in (rave + 1, total + 3): e.insert(sc, at, [e.op(sc.ops[total + 1], {top: v, vs: r}) for v, r in ((top, plus1), (cur, refs['Pietro']))])
+names = [u.name(a) for a in u.find('StringInfo') if not (u.name(a) or '').startswith('^')]
+pausepage.add(e, {new[k]: r for k, r in refs.items()})
+# Launch_Half (build_launch.py): the free roam below and at the plane is one level, and Skipper changes sides without a load. What this script sets for a level when it is picked
+# (coins, monkeys, their counters) has to follow: 1 = ground, 2 = plane, 0 = nothing to do.
+sc, top, src = pause; half = e.value('Launch_Half', 0, src=u7); new['Launch_Half'] = 'Launch_Half'; add = e.pcs(sc, 'OpSetReference', e.one('ScriptReference', 'Level_CoinCount')); clear = min(e.pcs(sc, 'OpChangeMembership', e.one('ScriptSet', 'Level_AdditionalCoinCounts')))
+def half_if(rel, n, br): o = e.const(e.op(sc.ops[src], {mode: half}, br=br), n); e.words.append(((o.ref, 0x2c), rel)); return o
+def side(coins):      # the lines from "coins of the level" on (not the third, *_GlobalRemoves: SaveInfoManager writes its whole list there, so the plane's saved list would be replaced by the ground's), and the other half's total
+    at = [pc for pc in e.pcs(sc, 'OpChangeMembership', e.one('ScriptSet', 'CurrentLevel_Coins'), e.one('ScriptSet', coins))]; assert len(at) == 1 and at[0] + 3 in add, (at, add)
+    more_ = next(pc for pc in e.pcs(sc, 'OpChangeMembership', e.one('ScriptSet', 'Level_AdditionalCoinCounts')) if pc > at[0]); assert more_ - at[0] == 8, more_
+    return e.ops(sc, at[0], at[0] + 2) + e.ops(sc, at[0] + 3, at[0] + 5) + [e.op(sc.ops[clear]), e.op(sc.ops[more_])]
+put = next(o for o in sc.ops if u.obj_class(o) == 'OpSetValue' and e.one('ValueInfo', 'Cutscene State') in e.reach(o) and not u.ptr(o + 0x2c) and any(is_const(e, u.ptr(o + q), 0) for q in (0x28, 0x30) if u.ptr(o + q) in u.objects))
+ground, plane = side('02_PrepareForLaunch_Coins'), side('18_PrepareForLaunchPlane_Coins')
+e.insert(sc, top, [half_if(4, 0, ('rel', len(ground) + len(plane) + 4)), half_if(1, 1, ('rel', len(ground) + 1))] + ground + [half_if(4, 1, ('rel', len(plane) + 1))] + plane + [e.op(put, {e.one('ValueInfo', 'Cutscene State'): half})])
+# the shuffleboard and Lemur Rave of the first game go by the name of Hot Durian (native_mad1level.h): their own title on the loading screen and in the pause menu
+hot = e.one('StringInfo', 'levelName_hot_durian'); at = e.pc1(sc, 'OpSetReference', hot); lm = e.one('ValueInfo', 'Minigame Launch Mode'); chk = next(pc for pc in e.pcs(sc, 'OpCheckValue', lm) if at - 30 < pc < at)
+assert u.obj_class(sc.ops[at + 1]) == 'OpFlow'
+rave = e.const(e.op(sc.ops[chk], {lm: refs['Mad1_Mode']}, br=('rel', 3)), 3); e.words.append(((rave.ref, 0x2c), 1))          # == 3
+own = lambda test, name: [test, e.op(sc.ops[at], {hot: e.string(name)}), e.op(sc.ops[at + 1], br=('pc', sc.br(at + 1)))]
+e.insert(sc, at, own(rave, 'Pause_Lemur_Rave') + own(e.op(sc.ops[chk], {lm: refs['Mad1_Mode']}, br=('rel', 3)), 'Pause_Shuffleboard'))
+ix = e.save(f'{O}/global.level.bld')
+T = [u.name(a) if a in u.objects else '' for a in top_list(u)]
+idx = {'Mirror_Mode': 1559, 'Photo_Album': T.index('DF_Photo_Album'), **{k: ix[n] for k, n in new.items()}}
+idx['places'] = {n: T.index(n) for n in ('MonkeyIDs', 'Monkey_CubeConfigs', 'Monkey_ClothingConfigs', 'MonkeyGallery_Initialized', 'Reward Sequence State', 'Minigame Launch Mode', 'Tournament Mode Active',
+                                       'DF_Minigames_Minigolf_Stop', 'option_bonusHoles_disable', 'Player_1_Golfer_ID', 'filename_golf_minigame', 'filename_golf_lovelylumps')}
+json.dump(idx, open(f'{O}/global_index.json', 'w')); print(idx)
+for l in [x for x in LANGS if os.path.exists(f'{B}/global.{x}.pak')]:
+    p = Pak(f'{B}/global.{l}.pak'); own = pausepage.texts(B, l, [n for n in e.strings if n.startswith('Pause_')], dict(zip(names, p.texts))); k = names.index('Prompt_Take_Picture_Keep'); p.texts[k] = p.texts[k].strip(); p.texts = p.texts[:n0] + [own.get(n, 'Pietro') for n in e.strings]; p.save(f'{O}/global.{l}.pak')

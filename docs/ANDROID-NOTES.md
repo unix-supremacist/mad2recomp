@@ -1,0 +1,53 @@
+# Android (started 2026-12-25)
+
+State: the game runs in Google's Android emulator (Android 16 image), as x86-64 and as the ARM64 build phones use: title screen 60 fps, Waterhole.
+**Runs on a real phone since 2026-12-25**: Pixel 10 Pro XL (Android 17, PowerVR DXT-48-1536, Vulkan 1.4). 60 fps (the cap) in Island Fever and first-game golf at 720 lines;
+without the cap 70 at 1080 lines and 51 at the full 1344 (Island Fever), 120 (the screen's limit) in Waterhole's first scene at 720. Pictures right, Home and back in a level works, 1.05 GB of memory.
+Tried with a scripted pad only, not yet with a real controller, saves, or for longer than two minutes.
+
+## Making and installing it
+1. Android SDK with NDK, build-tools, a platform and platform-tools, and Java. `ANDROID_HOME` names the SDK's folder (`~/Android/Sdk` is found by itself).
+2. `launcher/mad2launcher --build --android` makes `bin/mad2.apk` from the player's own game, like the PC program (own objects in `build/obj-android-*`).
+   `--abi x86_64` makes one for the emulator (`bin/mad2-emulator.apk`; the emulator also runs the ARM one). The app contains translated code of the game: like the PC program it is made at home and not given away.
+3. Phone: Android 10 or newer, 64-bit ARM, Vulkan 1.3, USB debugging on. `launcher/mad2launcher --phone` installs the app and copies the installed game
+   (the Game folder must be an install made by the launcher), the launcher's game settings and the first game's minigames. Again = only what changed.
+   Saved games on the phone are never touched by that, but **uninstalling the app deletes the copied game and the saves** (Android removes the app's folder).
+4. A controller is needed: there are no touch controls.
+
+On the phone everything is in `Android/data/recomp.mad2/files`: `game/`, `override/`, `extra/`, `saves/`, `mods/`, `mad2.log`, `settings.txt` (written by the launcher,
+NAME=value, the runtime's usual names) and `my-settings.txt` (yours, wins). Useful there: `MAD2_ANDROID_LINES=1080` (height of the picture, 720 unless set; the width follows
+the screen's shape), `MAD2_RENDER_SCALE`, `MAD2_AA`, `MAD2_ONE_CORE=1` (test, see below), `DXVK_LOG_PATH`, `DXVK_NO_ROBUSTNESS2=1`.
+
+## How it works
+- **64-bit runtime.** Android on new phones runs only 64-bit programs. `linux_runtime64.c` is the same runtime with `MAD2_HOST64` (`native_host64.h`): the game's 4 GB of
+  addresses are one block at `xrc_mem`; `G2H(a)` makes a host pointer of a game address, `H2G(p)` the reverse (for local variables handed to the game's or
+  Direct3D's functions: a token `0xE0000000|slot<<20|offset` from a ring of 256 per thread, which only `G2H` understands). On 32-bit both do nothing.
+  New runtime code that gives a pointer to translated code or reads one from it has to use them.
+- **Direct3D.** DXVK is a 64-bit library there, the game's objects are 32-bit addresses: `native_d3d9_64.h` gives the game small stand-ins (0xC0000000-0xE0000000) whose
+  "function table" numbers lead to `d9_sig` (which argument is an interface, a structure, an output). Locked textures and buffers are copies in game memory, written back at Unlock.
+- **Function pointers** in the call caches are 32-bit distances from `xrc_dispatch` (`XRC_FN_PACK` / `XRC_FN_OF` in `xrc.h`; redo when XRC is updated).
+- **Start.** `native_android.h`: SDL's own activity calls `SDL_main`; settings, folders, log, size of the picture. It also has the `backtrace` Android 10-12 lacks.
+- **DXVK 2.5.3 with a patch** (`tools/android/dxvk-2.5.3-android.patch`): phone drivers often lack `VK_EXT_robustness2`; without it empty picture and buffer slots get small dummies.
+  `DXVK_NO_ROBUSTNESS2=1` behaves like that anywhere. Tested so on the PC: title, Waterhole, golf, convoy.
+- `android/lib`, `android/classes.dex`: finished SDL 3.4.22, DXVK and vkd3d-shader 1.18; `tools/android/build_libs.sh` makes them from their sources.
+- `tools/android/run_app.sh SECS [SETTING=value ...]` starts the app through adb, takes a picture and shows crashes and frame rate.
+- The 64-bit runtime can be built for the PC too (`tools/android/build_pc64.sh`): the quick way to find 64-bit mistakes.
+
+## What a real phone has to show
+- **Order of memory accesses.** x86 shows other threads writes in order, ARM does not have to. The game's own `lock` instructions are full barriers, all its critical sections are
+  real on ARM (`MAD2_REAL_CS=0` = as on the PC), and the table of Direct3D objects is published in order. Code of the game that relies on plain writes between threads could still
+  fail now and then. The emulator translates ARM on an x86 processor and cannot show this. If a phone crashes at random: `MAD2_ONE_CORE=1`; if that cures it, this is the cause.
+- **Graphics driver.** DXVK needs Vulkan 1.3 and texture formats BC1-BC3. Recent Qualcomm Adreno (Snapdragon 8 Gen 1 and later) has the best chances; Mali, Xclipse and PowerVR are open.
+- Speed and memory: 0.9 GB in Waterhole.
+
+What the first real phone needed (all in `dxvk-2.5.3-android.patch`, except the last):
+- PowerVR has the BC1-BC5 formats but not the feature `textureCompressionBC`, which DXVK demanded: now only asked for where it exists.
+- A phone held sideways answers `VK_SUBOPTIMAL_KHR` to every picture, because we leave the turning to Android. DXVK made the swap chain again each time: 23 fps instead of 120, with processor and graphics
+  chip nearly idle. Now accepted on Android.
+- Its screen shows 120 pictures a second, the game's physics are made for 60: `MAD2_FPS_LIMIT=60` unless set (0 = no cap).
+Measuring: the manifest allows Android's profiler (`profileable`): `adb shell simpleperf record --app recomp.mad2 --trace-offcpu -e cpu-clock --call-graph fp --duration 5 -o /data/local/tmp/p.data`.
+
+## Missing
+Touch controls (so nothing after "Press Start" without a controller or keyboard), a settings screen on the phone, movies (as on the PC).
+Tested in the emulator only: title, menus and saving by a scripted pad, New Game into Island Fever, Waterhole, going to the background and back (title screen).
+Not tested on Android at all: a real controller.

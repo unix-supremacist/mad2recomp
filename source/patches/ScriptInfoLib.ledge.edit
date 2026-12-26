@@ -1,0 +1,16 @@
+# First Game Moves: Melman grabs an edge out of his flight. His script ends the flight (rotor, spinning) only when "my ground, vertical offset"
+# is exactly 0. While he hangs the runtime (m1_feet_on in native_mad1moves.h) names his ContactInfo here, and the answer is 0: he has landed.
+file page_4a00.c
+<<<<
+void XRC_CC xf_4a00d630(XCtx *c) {
+====
+extern u32 mad2_m1_ground __attribute__((weak));
+static void XRC_CC mad2_voffset_body(XCtx *c);
+void XRC_CC xf_4a00d630(XCtx *c) {
+    u32 who_ = c->ecx, out_ = 0; int on_ = &mad2_m1_ground && mad2_m1_ground && (who_ & ~1u) == mad2_m1_ground;
+    if (on_) { XRC_LOCALS XEA_T r_esp; XRC_PROLOGUE out_ = MX32(r_esp + 4); }
+    mad2_voffset_body(c);
+    if (on_) { XRC_LOCALS XEA_T r_esp; XRC_PROLOGUE MX32(out_) = 0; }
+}
+static void XRC_CC mad2_voffset_body(XCtx *c) {
+>>>>

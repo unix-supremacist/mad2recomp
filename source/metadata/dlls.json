@@ -1,0 +1,329 @@
+{
+ "about": "Engine DLLs of the international PC version: address in the recomp, checksums of the code and data sections after moving",
+ "modules": {
+  "ActorInfoLib": {
+   "file": "ActorInfoLib.dll",
+   "base": 1140850688,
+   "sums": {
+    ".text": "ad74f2405b67e8cce8f92e914a6861e6",
+    ".data": "acef1421d8cb5413567675ed785cb2ce"
+   }
+  },
+  "ActorRTLib": {
+   "file": "ActorRTLib.dll",
+   "base": 1656750080,
+   "sums": {
+    ".text": "6b5d25c87a9b529c52fac279072ca32f",
+    ".data": "688bc7746f59a66c0a00327eead99f20"
+   }
+  },
+  "AlchemyCommonLib": {
+   "file": "AlchemyCommonLib.dll",
+   "base": 1006632960,
+   "sums": {
+    ".text": "f952a08b90054e2b7e7bcb1d4ef0e117",
+    ".data": "ad0b0d41db36a39ad89326d3e519f915"
+   }
+  },
+  "AlchemyUtils": {
+   "file": "AlchemyUtils.dll",
+   "base": 1040187392,
+   "sums": {
+    ".text": "8c3aac8d20f8fef405742b24287358d0",
+    ".data": "92823e9c51a7b0e2b5fcf7ca496385b0"
+   }
+  },
+  "animalChessInfoLib": {
+   "file": "animalChessInfoLib.dll",
+   "base": 1409286144,
+   "sums": {
+    ".text": "2b75daedef6cfa1e74200c5561095a9d",
+    ".data": "5f48e450e96bf28eb0097f733c22a0cb"
+   }
+  },
+  "animalChessRTLib": {
+   "file": "animalChessRTLib.dll",
+   "base": 1677721600,
+   "sums": {
+    ".text": "9f8e73eb7ab359fdb88832a68771efeb",
+    ".data": "ec9fa024f8372fec5912d7432caded45"
+   }
+  },
+  "AWL": {
+   "file": "AWL.dll",
+   "base": 1107296256,
+   "sums": {
+    ".text": "3d6c16ca9f0f6667d662b962c761616c",
+    ".data": "6fdf91ef42cc4009821575e2fe43af41"
+   }
+  },
+  "fmod": {
+   "file": "fmod.dll",
+   "base": 268435456,
+   "sums": {
+    ".text": "7637bd954c01f91ad1668031bd4334fe",
+    ".data": "1274ee238c20b56026768a3c97dbd95f"
+   }
+  },
+  "havokLinkCommonLib": {
+   "file": "havokLinkCommonLib.dll",
+   "base": 1652555776,
+   "sums": {
+    ".text": "09a001f9b036945e8817554638d18f91",
+    ".data": "c548012086c7f60e1b7b1f844529b5d2"
+   }
+  },
+  "havokLinkInfoLib": {
+   "file": "havokLinkInfoLib.dll",
+   "base": 1476395008,
+   "sums": {
+    ".text": "023fed141cdd3f90563507565d9b4ad6",
+    ".data": "7d275f773bd5ccca7c7c9f33f3aef2bd"
+   }
+  },
+  "igAnim": {
+   "file": "igAnim.dll",
+   "base": 738197504,
+   "sums": {
+    ".text": "f5c1a0ee831547c83a11bd167cd3c923",
+    ".data": "fd654fef80e203380d5a11d23aa22c3e"
+   }
+  },
+  "igAttrs": {
+   "file": "igAttrs.dll",
+   "base": 671088640,
+   "sums": {
+    ".text": "8e8654e20bff83fdfa208ba7bcd0908d",
+    ".data": "898176df178fd42593d39c8eb7e23f61"
+   }
+  },
+  "igAudio": {
+   "file": "igAudio.dll",
+   "base": 838860800,
+   "sums": {
+    ".text": "a0474fefbc0efaf7ab6843932475b2bf",
+    ".data": "a1b8688b6b8e9179d7af87957b803d68"
+   }
+  },
+  "igBinkMovie": {
+   "file": "igBinkMovie.dll",
+   "base": 905969664,
+   "sums": {
+    ".text": "346ca5d67d313fad8ba3a40e0eaf081d",
+    ".data": "b2a168ed082ca017717cdfccd70e8666"
+   }
+  },
+  "igCore": {
+   "file": "igCore.dll",
+   "base": 536870912,
+   "sums": {
+    ".text": "68b61abb0fe1d01ca73bb998b7d72566",
+    ".data": "ac809ac36035580022517b66014fba65"
+   }
+  },
+  "igDisplay": {
+   "file": "igDisplay.dll",
+   "base": 704643072,
+   "sums": {
+    ".text": "b33959fa130e1d8f841e22dd495c01fc",
+    ".data": "2797e844895dbbc5c503ff4effdf9377"
+   }
+  },
+  "igGfx": {
+   "file": "igGfx.dll",
+   "base": 570425344,
+   "sums": {
+    ".text": "21a4620c7c16694be91f1a98d1aa3162",
+    ".data": "8f36c6a0d9846de6cded97421096a152"
+   }
+  },
+  "igGui": {
+   "file": "igGui.dll",
+   "base": 771751936,
+   "sums": {
+    ".text": "df957c899d0c34e86db2c467202a3c28",
+    ".data": "80b93593f6febdbe8300b1ec949eaf51"
+   }
+  },
+  "igInsight": {
+   "file": "igInsight.dll",
+   "base": 939524096,
+   "sums": {
+    ".text": "73eae2c9dde9ab1af4a6afee3e1f5984",
+    ".data": "72bbe2f8fa3bd65aeb607949b39553c9"
+   }
+  },
+  "igMath": {
+   "file": "igMath.dll",
+   "base": 603979776,
+   "sums": {
+    ".text": "97581094ce6e350e382a59a9247ee66c",
+    ".data": "a01cc6f91564bf5e7997a766697d105a"
+   }
+  },
+  "igMovie": {
+   "file": "igMovie.dll",
+   "base": 872415232,
+   "sums": {
+    ".text": "d8eeb4d15ae5aad47986b2de46d7014f",
+    ".data": "d9d219113ab6738711288ecb32f3fc77"
+   }
+  },
+  "igSg": {
+   "file": "igSg.dll",
+   "base": 637534208,
+   "sums": {
+    ".text": "78b9b4d3214cb6e1ff736f6a93f0d55e",
+    ".data": "0b5ccdedf2000a22abb2aac7607aa392"
+   }
+  },
+  "igUtils": {
+   "file": "igUtils.dll",
+   "base": 805306368,
+   "sums": {
+    ".text": "d86ce1b8db49f663d01e2e89be75b607",
+    ".data": "efc461817ed13a2f8655526ee10ca75c"
+   }
+  },
+  "igViewer": {
+   "file": "igViewer.dll",
+   "base": 973078528,
+   "sums": {
+    ".text": "a66016f8b1f598b85723d8d8c05b8a73",
+    ".data": "c9cf9dded073fdb3e30c022f6a8144ee"
+   }
+  },
+  "LightInfoLib": {
+   "file": "LightInfoLib.dll",
+   "base": 1342177280,
+   "sums": {
+    ".text": "c617c306cd684f6b4bc8eeaedd1668bd",
+    ".data": "9e186536eecb82427dcdcea27abd7b85"
+   }
+  },
+  "LightRTLib": {
+   "file": "LightRTLib.dll",
+   "base": 1669332992,
+   "sums": {
+    ".text": "90d4cfa970a7f7d1c1757fac8ca992b7",
+    ".data": "82cf44550c2729c1fba378b78d9e72bf"
+   }
+  },
+  "ModelInfoLib": {
+   "file": "ModelInfoLib.dll",
+   "base": 1174405120,
+   "sums": {
+    ".text": "0cc55a985f7d1eea935644db3d30a72e",
+    ".data": "3d321c531d242345939fb71243bdd626"
+   }
+  },
+  "msvcr80": {
+   "file": "msvcr80.dll",
+   "base": 1610612736
+  },
+  "ParticleInfoLib": {
+   "file": "ParticleInfoLib.dll",
+   "base": 1207959552,
+   "sums": {
+    ".text": "17e9aa7cec730c570c289e6883ddba5b",
+    ".data": "7e0bb47aea2da28906b7048f3acaddb1"
+   }
+  },
+  "ParticleRTLib": {
+   "file": "ParticleRTLib.dll",
+   "base": 1644167168,
+   "sums": {
+    ".text": "a796b8088710026093f99331320e96dc",
+    ".data": "8aa977cf3f14afb298c3330bed9a2494"
+   }
+  },
+  "PlacementRTLib": {
+   "file": "PlacementRTLib.dll",
+   "base": 1665138688,
+   "sums": {
+    ".text": "e00928f24c889be0a6b7c302277e1390",
+    ".data": "64bd9b5238c68241a6e8fd31fc899604"
+   }
+  },
+  "ScriptInfoLib": {
+   "file": "ScriptInfoLib.dll",
+   "base": 1241513984,
+   "sums": {
+    ".text": "9bcc2822b74f8e1aead6c518c1813aad",
+    ".data": "36563e394553508923d9e3b5336950a7"
+   }
+  },
+  "SoundInfoLib": {
+   "file": "SoundInfoLib.dll",
+   "base": 1275068416,
+   "sums": {
+    ".text": "d51a7d6c18d6f8972ae5ba79a6ef0b76",
+    ".data": "3e3a93d0883497376ade6d36ec46aad9"
+   }
+  },
+  "SoundRTLib": {
+   "file": "SoundRTLib.dll",
+   "base": 1648361472,
+   "sums": {
+    ".text": "2fb7ea59c2988d7ec2127a64c15fb78e",
+    ".data": "cef99964d72dd07294b6c8494462047f"
+   }
+  },
+  "SpriteInfoLib": {
+   "file": "SpriteInfoLib.dll",
+   "base": 1308622848,
+   "sums": {
+    ".text": "33edc6255995d30ed3cef3880341a68d",
+    ".data": "acde9a0991a28644887e6e832a8362f2"
+   }
+  },
+  "SpriteRTLib": {
+   "file": "SpriteRTLib.dll",
+   "base": 1673527296,
+   "sums": {
+    ".text": "c53e710f3a7972f110ba4240c8e9d7a6",
+    ".data": "7d275f773bd5ccca7c7c9f33f3aef2bd"
+   }
+  },
+  "TfbHavokLibrary": {
+   "file": "TfbHavokLibrary.dll",
+   "base": 1509949440,
+   "sums": {
+    ".text": "e72f97098f41d50ed3c3882ea680c91f",
+    ".data": "d2d547bd4b103a1abda7d168acd84cd5"
+   }
+  },
+  "ViewerCommonLib": {
+   "file": "ViewerCommonLib.dll",
+   "base": 1442840576,
+   "sums": {
+    ".text": "1a862a061c578d0cbd7baf17b469fc6d",
+    ".data": "3ed7e5397e5f0a54830162f9e1d8fa0d"
+   }
+  },
+  "ViewportInfoLib": {
+   "file": "ViewportInfoLib.dll",
+   "base": 1375731712,
+   "sums": {
+    ".text": "2d4efadbb457863ba64e96881e0b1feb",
+    ".data": "3176451b4b09e0328e9cdbb135749960"
+   }
+  },
+  "ViewportRTLib": {
+   "file": "ViewportRTLib.dll",
+   "base": 1660944384,
+   "sums": {
+    ".text": "51f8446a71e8338938a1e4f7f3b8131c",
+    ".data": "6b9c23916e1834f6460179aade46e6bc"
+   }
+  },
+  "Win32Utils": {
+   "file": "Win32Utils.dll",
+   "base": 1073741824,
+   "sums": {
+    ".text": "95b5212e82d960c09147d63d6bee838d",
+    ".data": "a97a7f5fac998e6442762755d0873f77"
+   }
+  }
+ }
+}

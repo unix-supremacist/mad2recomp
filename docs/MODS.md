@@ -1,0 +1,350 @@
+# Lua modloader for the native recomp (2026-12-18)
+
+The native32 runtime embeds Lua 5.4.8 and loads **single-file Lua mods** from
+`./mods/` (or `MAD2_MODS_DIR=<dir>`). A mod is one top-level `.lua` file plus
+optional assets under `mods/assets/...`; persistent data goes under
+`mods/data/`. Shared Lua libraries live under `mods/lib/` and are loaded with
+`require("<name>")` (they are not loaded as mods themselves).
+Mods can draw 2D HUD overlays every frame, register pages in the Nuklear debug
+menu, observe engine events, scan/read/write guest memory, call module
+exports, and use the host APIs below.
+
+The shipped mods replace the features that used to live inside the C overlay:
+
+| Mod file | What it does |
+|---|---|
+| `mods/player_coords_editor.lua` | Player Coords editor menu page (live X/Y/Z editing) |
+| `mods/fps_counter.lua` | FPS counter: any corner, text size, optionally the slowest frame of the last second (settings page, `mods/data/fps_counter.cfg`) |
+| `mods/player_coords_hud.lua` | mad2playercoords-style X/Y/Z HUD overlay + its settings page |
+| `mods/live_cheats.lua` | Live Cheats page: new recomp cheat variables (`Cheat_*`) **and** the original 18 in-memory cheats from mad2debugmenu |
+| `mods/save_editor.lua` | Save Editor page: save_game0..9 cheats, story progress, coins, CRC32 footer |
+| `mods/igt_timer.lua` | IGT timer mod port: IGT/RTA/Playtime HUD, persistence, F9 / START+BACK reset, settings page |
+| `mods/input_display.lua` + `mods/assets/input_display/*.bmp` | Input display mod port: Xbox icon HUD, d-pad dot, stick indicators, L3/R3 badges, settings page |
+| `mods/game_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Game Effects port: per-level PlayerTeleport, MangoMutate and ObjectShuffle |
+| `mods/input_chaos.lua` | Input Chaos port (`mad2inputeffectsmod` + `mad2chaosmod` + `mad2effectshud`): 10 layered input effects, weighted chaos director, active-effects HUD, settings page |
+| `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
+
+Shared libraries:
+
+| Library | What it does |
+|---|---|
+| `mods/lib/level.lua` | `require("level")` → tracks the current level from generic `file_open` events; `level.current()`, `level.lower()`, `level.is(name)` |
+| `mods/lib/effects.lua` | `require("effects").new()` → reusable effect registry/timer (`register`, `trigger`, `clear`, `tick`, `active`, `pick_weighted`) |
+
+## Mods menu (Nuklear)
+
+The built-in **Mods** page in the Nuklear debug menu lists every mod with an
+enable checkbox, status/id and a **Reload** button, plus **Enable all**,
+**Disable all** and **Reload all**:
+
+- Unchecking a mod **live-unloads** it: its `on_frame` / `on_hud` callbacks
+  stop, its menu pages disappear immediately, and its id is
+  removed from `mods/data/enabled_mods.txt`.
+- Checking a disabled mod **re-reads its `.lua` file from disk, runs `init()`
+  again** and re-enables it live.
+- **Reload** re-reads the mod's `.lua` file and replaces its callbacks/pages
+  in place (state is recreated by `init()`); if the new file fails to load,
+  the previous definition is kept.
+- **Reload all** reloads every mod that is on.
+
+**All mods are off until switched on**, there or on the launcher's Mods page; both keep `mods/data/enabled_mods.txt` (one id per line). A mod that is off
+is only listed: `id` and `name` are read from its text and the script does not run, so write them as plain strings (`id = "my_mod", name = "My Mod"`).
+`MAD2_MODS_ENABLE=all` (or `id,id`) switches mods on for one run without saving it (`run-monkey-isles.sh` does this for its companion mod).
+
+Textures loaded with `gfx.load` are deduplicated by path, so reloading a mod
+that loads assets (e.g. Input Display) reuses its textures and works without
+restarting the game.
+
+## Mod file format
+
+A mod returns a table (or calls `modloader.register(table)`):
+
+```lua
+local mod = { id = "my_mod", name = "My Mod", version = "1.0" }
+
+function mod.init()
+    -- called once at startup, after engine modules are loaded (no D3D device yet)
+end
+
+function mod.on_frame(dt)
+    -- called every rendered frame (dt in seconds), menu open or closed
+end
+
+function mod.on_hud(hud, viewport_w, viewport_h)
+    -- draw immediate-mode HUD primitives under the Nuklear menu
+    hud.text(20, 20, "hello from Lua", 0xFFFFFFFF, 2, true)
+end
+
+function mod.page_render(ui)
+    ui.section("My Mod")
+    local v = ui.prop_int_row("Value", 5, 0, 10, 1)
+end
+
+mod.page = { title = "My Mod", render = mod.page_render }
+return mod
+```
+
+Optional callbacks: `init`, `on_frame`, `on_hud`, and a `page` table
+`{ title = "...", render = function(ui) ... end }` (or `pages = { ... }` for
+multiple pages from one file). Lua errors in a callback are logged as
+`mad2-lua: <id>: <callback>: <message>`; a mod is disabled after 3 errors.
+
+### Shared libraries (`mods/lib/`)
+
+`package.path` includes `mods/lib/?.lua` and `mods/lib/?/init.lua`, so mods
+can share helper code:
+
+```lua
+local level = require("level")   -- loads mods/lib/level.lua once per process
+local cur = level.current()      -- e.g. "TITLE", "ISLANDFEVER", ...
+```
+
+`require` caches the result for the whole process, so shared libraries stay
+loaded across mod enable/disable/reload (edit a library, then restart the
+runtime or clear `package.loaded["name"]`). A library can subscribe to engine
+events persistently with `modloader.on(event, fn, true)`; that subscription
+is not removed when the mod that first required the library is disabled.
+
+`mods/lib/effects.lua` is a reusable effect registry/timer. `require("effects").new()`
+returns an independent registry (`register`, `unregister`, `trigger`, `clear`,
+`clear_all`, `tick`, `active`, `active_names`, `remaining_ms`, `set_display`,
+`pick_weighted`). Effect descriptors have `name`, `display`, `weight`, `min_ms`,
+`max_ms` and callbacks `apply(e, effects)`, optional `clear(e, effects)` (if
+present the effect is timed/active until cleared) and optional
+`tick(e, effects, now_ms)`. See `mods/input_chaos.lua` for a complete user.
+
+### Engine events
+
+Runtime hooks publish generic events into a small history ring
+(`MAD2_LUA_EVENT_RING = 1024` entries, newest kept on overflow). Lua callbacks
+run on the render thread during `on_frame`, before mod `on_frame` callbacks:
+
+| Event | Payload | Source |
+|---|---|---|
+| `file_open` | normalized guest path string | `CreateFileA/W` hook (all asset/save opens) |
+| `file_delete` | normalized guest path string | `DeleteFileA` hook (save deletions) |
+
+```lua
+local tok = modloader.on("file_open", function(path)
+    if path:lower():find("/streams/win/", 1, true) then log("opened " .. path) end
+end)
+-- tok can be passed to modloader.off(tok)
+```
+
+Subscriptions registered from mod `init()`, callbacks or pages are owned by
+that mod and are removed automatically on unload/reload; errors count toward
+the mod's 3-error limit. Subscriptions made at file top-level or with the third
+argument `true` are persistent (`owner = -1`) and usually belong to shared
+libraries. Use `modloader.events([name])` to inspect retained history (for
+example to catch up after being enabled mid-game), and `modloader.emit(name,
+...)` to raise a custom synchronous Lua event (`emit` callbacks receive the
+extra arguments; nesting is capped at 8).
+
+## Host API
+
+Globals `modloader`, `mem`, `input`, `cheatvars`, `gfx`, `log` are available
+in every mod (`mem` etc. are the same tables as `modloader.mem` etc.).
+
+### modloader
+
+| Function / field | Description |
+|---|---|
+| `modloader.version` | `"1.2"` |
+| `modloader.log(fmt, ...)` | Write to stderr (`mad2-lua: ...`) |
+| `modloader.register(tbl)` | Register a mod table from inside a script (alternative to `return tbl`) |
+| `modloader.mods_dir()` | Absolute mods directory path |
+| `modloader.data_path(name)` | Path under `mods/data/` (directory is created at startup) |
+| `modloader.module_base(name)` | Guest base address of a loaded DLL (e.g. `"ActorInfoLib.dll"`), or `nil` |
+| `modloader.modules()` | Array of `{ name, base, size }` for all loaded modules |
+| `modloader.module_export(module, name)` | Guest address of an exported module symbol (e.g. a mangled C++ export), or `nil` if missing/forwarded |
+| `modloader.call(addr[, a0, a1, a2, a3])` | Call a translated guest function (up to 4 integer stack arguments on a scratch stack) and return its `eax` integer; `nil` if `addr` is not a translated function. **Can crash the game if misused** |
+| `modloader.call_this(ecx, addr[, a0, a1, a2, a3])` | Same as `call`, but sets guest `ecx` first (thiscall/member functions) |
+| `modloader.time_ms()` | Monotonic milliseconds (integer) |
+| `modloader.save_dir()` | The game save directory (honours `MAD2_SAVE_DIR` / `MAD2_GAME_DIR`) |
+| `modloader.crc32(string)` | Standard CRC-32/IEEE (final XOR included) |
+| `modloader.on(event, fn[, persistent])` | Subscribe to an engine or custom event; returns a handle (or `nil` if full) |
+| `modloader.off(handle)` | Unsubscribe a handle returned by `modloader.on`; returns boolean |
+| `modloader.events([name])` | Snapshot of the retained event history (oldest→newest) as `{seq, name, data}` tables, optionally filtered by event name |
+| `modloader.emit(name, ...)` | Synchronously call all subscribers for `name` with the extra arguments; returns callbacks called |
+
+`modloader.call`/`call_this` run guest code through the runtime's translated
+function dispatcher with a dedicated scratch stack and only EAX is returned
+(integers only; no float return values). Prefer them for small getter/helper
+exports rather than arbitrary game logic from the render thread.
+
+### mem — safe guest memory access
+
+All accesses validate that the address/length lies in a loaded module image or
+the guest heap; invalid addresses return `nil`/`false` instead of crashing.
+Heap addresses allocated with `mem.alloc` are zeroed and stay valid for the
+process lifetime.
+
+| Function | Description |
+|---|---|
+| `mem.read_u8/i8/u16/i16/u32/i32/float/double(addr)` | Read a scalar → number or `nil` |
+| `mem.write_u8/u16/u32/i32/float/double(addr, value)` | Write a scalar → boolean |
+| `mem.read_bytes(addr, len)` | Read up to 1 MiB → string or `nil` |
+| `mem.write_bytes(addr, string)` | Write up to 1 MiB → boolean |
+| `mem.read_string(addr[, maxlen])` | Read a NUL-terminated ASCII/UTF-8 string (default 256, max 4096 chars) → string or `nil` |
+| `mem.read_wstring(addr[, maxlen])` | Read a NUL-terminated UTF-16LE string and convert to UTF-8 (default 256, max 1024 code units) → string or `nil` |
+| `mem.valid(addr[, len])` | Boolean |
+| `mem.follow(root, offsets)` | Dereference `u32` at `root`, then follow each offset in the `offsets` array; returns the final address or `0` if any hop is unreadable/below `0x10000` |
+| `mem.alloc(size)` | Allocate zeroed guest heap memory (1..16 MiB) → address or `nil` |
+| `mem.heap_bounds()` | Returns `low, high` for the guest heap (`0x80000000`, current heap top) |
+| `mem.scan_u32(value[, start[, stop[, step]]])` | Scan readable memory (default whole guest heap, `step=4`) for 32-bit values → array of addresses (capped at 65536 results) |
+| `mem.scan_bytes(needle[, start[, stop[, step]]])` | Scan readable memory for a byte pattern → array of addresses |
+| `mem.find_bytes(needle[, start[, stop[, step]]])` | First matching address or `nil` |
+
+`scan_u32`/`scan_bytes`/`find_bytes` skip unreadable gaps and run synchronously
+on the render thread; scanning the whole heap is fast in C but can cause a
+brief one-frame hitch on large heaps. `mem.scan_bytes` returns every byte
+offset unless you pass a `start`/`step` that enforces alignment; `scan_u32`
+uses `step=4` by default.
+
+### input
+
+| Function | Description |
+|---|---|
+| `input.key_down(vk)` | True while the keyboard key with Win32 virtual-key code `vk` (e.g. `0x78` = F9) is held. Returns false while the Nuklear menu owns input. |
+| `input.gamepad(index)` | **Raw** state: returns `nil` if disconnected, else `{ connected=true, buttons=mask, left_trigger=0..255, right_trigger=0..255, thumb_lx, thumb_ly, thumb_rx, thumb_ry }` for XInput index 0..3 (includes physical pads, virtual pad, keyboard-as-pad, `MAD2_PAD_SCRIPT` and `MAD2_PAD_FORCE`; never includes mod override layers). |
+| `input.overridden_gamepad(index)` | Same table as `gamepad`, but with all active override layers applied — this is what the game receives (zero while the Nuklear menu owns input). |
+| `input.add_override(spec)` | Add a layered input override and return an integer handle (`nil` if full/invalid). Layers apply in insertion order to every matching XInput slot. Owned by the calling mod unless `spec.persistent=true` (or called at file top-level) and removed automatically on mod unload/reload. |
+| `input.update_override(handle, spec)` | Replace a layer's transform fields in place (keeps its position and, if `spec.player` is omitted, its existing target). Returns boolean. |
+| `input.remove_override(handle)` | Remove a layer by handle; returns boolean. |
+
+`input.buttons` exposes the button bit constants (`DPAD_UP`, `DPAD_DOWN`,
+`DPAD_LEFT`, `DPAD_RIGHT`, `START`, `BACK`, `LEFT_THUMB`, `RIGHT_THUMB`, `LB`,
+`RB`, `A`, `B`, `X`, `Y`) and `input.blocks` exposes the stick-direction block
+bits (`LEFT_UP`, `LEFT_DOWN`, `LEFT_LEFT`, `LEFT_RIGHT`, `RIGHT_UP`,
+`RIGHT_DOWN`, `RIGHT_LEFT`, `RIGHT_RIGHT`).
+
+Override `spec` fields (all optional; omitted fields mean "no transform"):
+
+| Field | Description |
+|---|---|
+| `player` | XInput slot `0..3`, or `"all"` (default: all controllers) |
+| `persistent` | If true, layer is not auto-removed when the mod unloads (for shared libraries) |
+| `force_hold_buttons` | Button mask OR'd into `buttons` |
+| `force_block_buttons` | Button mask AND-NOT'd out of `buttons` |
+| `swap_ab`, `swap_xy` | Swap the A/B or X/Y button bits |
+| `swap_sticks` | Swap left and right stick axes |
+| `invert_lx`, `invert_ly`, `invert_rx`, `invert_ry` | Negate a stick axis (`-32768` clamps to `32767`) |
+| `scale_l`, `scale_r` | Number `0..1`; scales both axes of that stick (presence enables scaling) |
+| `bias_lx`, `bias_ly`, `bias_rx`, `bias_ry` | Additive axis bias (clamped to int16) |
+| `block_stick_directions` | Bitmask from `input.blocks`: zeroes a stick direction when pushed that way |
+| `force_lx`, `force_ly`, `force_rx`, `force_ry` | Exact axis value `-32768..32767` applied last (presence enables forcing; `0` is valid) |
+
+Each layer applies its transforms in this fixed order: hold/block buttons,
+swap A/B, swap X/Y, swap sticks, invert axes, scale sticks, bias, block stick
+directions, force axes. Multiple layers compose in insertion order, so e.g.
+JoystickReversal and RandomPressA can be active together. The raw
+`input.gamepad()` path is unchanged, so Input Display and hotkey detection
+continue to see physical input while the game sees overridden input.
+
+XInput button bits: DPAD_UP `0x0001`, DPAD_DOWN `0x0002`, DPAD_LEFT `0x0004`,
+DPAD_RIGHT `0x0008`, START `0x0010`, BACK `0x0020`, LEFT_THUMB `0x0040`,
+RIGHT_THUMB `0x0080`, LEFT_SHOULDER/LB `0x0100`, RIGHT_SHOULDER/RB `0x0200`,
+A `0x1000`, B `0x2000`, X `0x4000`, Y `0x8000`.
+
+### cheatvars — recomp cheat variables (new cheats)
+
+Backed by `native_cheatvars.h` (the `Cheat_*` ValueInfos in `global.bld`).
+
+| Function | Description |
+|---|---|
+| `cheatvars.names()` | Array of the 8 variable names in `CV_*` order |
+| `cheatvars.get(name)` | Current value `0/1/2`, or `nil` if not found yet |
+| `cheatvars.found(name)` | Boolean (object located and value valid) |
+| `cheatvars.set(name, val)` | Writes `0..2` through `mad2_cv_write_all()`; returns objects written; the cheatvars thread persists it to `save_gameN.cheats` |
+| `cheatvars.count()` | Number of known cheat variables (`9`, including `Cheat_MirrorMode`) |
+
+### gfx — textures
+
+`gfx.load(path)` loads a 32-bit or 24-bit uncompressed BMP (relative paths are
+resolved against the mods directory, e.g. `"assets/input_display/xbox_a.bmp"`),
+returns an integer texture handle or `nil`. D3D9 textures are created lazily
+on first draw and recreated automatically after a device reset.
+`gfx.size(handle)` returns `width, height` or `nil`.
+
+### hud — 2D overlay drawing (inside `on_hud`)
+
+Colors are `0xAARRGGBB` (D3DCOLOR; text alpha 0 is treated as opaque for
+convenience in `ui`, but `hud` uses alpha as given).
+
+| Function | Description |
+|---|---|
+| `hud.rect(x, y, w, h, color)` | Filled rectangle (blended) |
+| `hud.outline(x, y, w, h, color)` | 1px rectangle outline |
+| `hud.image(tex, x, y, w, h, tint)` | Draw texture handle modulated by `tint` (`0xFFFFFFFF` = full, `0x64646464` = dim) |
+| `hud.text(x, y, text, color[, scale[, outline]])` | Draw ASCII text with the built-in 8×12 bitmap font; `scale` default 2 (=16×24 px glyphs), `outline` default true (black 4-way outline) |
+| `hud.text_width(text[, scale])` | Width in pixels |
+
+### ui — Nuklear page widgets (inside a page `render(ui)`)
+
+Colors are `0xAARRGGBB`.
+
+| Function | Description |
+|---|---|
+| `ui.row(height, cols)` | Start a dynamic row with `cols` columns (for custom layouts) |
+| `ui.label(text)` / `ui.label_colored(text, color)` | Label in current layout |
+| `ui.label_wrap(text, height, color)` | Wrapped label in its own row |
+| `ui.space(height)` | Vertical spacer |
+| `ui.section(text)` | Gold section heading |
+| `ui.hint(text[, height])` | Gray wrapped hint (default height 34) |
+| `ui.button(label)` | Button in current layout → clicked boolean |
+| `ui.button_row(label)` | Full-width button → clicked boolean |
+| `ui.checkbox_row(label, bool)` | Label + `On/Off` checkbox row → new boolean |
+| `ui.prop_int_row(label, value, min, max, step)` | Label + int property widget → new integer |
+| `ui.prop_float_row(label, value, min, max, step[, inc_per_pixel])` | Label + float property widget → new number |
+| `ui.slider_float_row(label, value, min, max[, step])` | Label + slider → new number |
+
+## Notes
+
+- `MAD2_MODS_DIR` overrides the mods directory; `MAD2_MENU=0` hides the
+  Nuklear menu but Lua mods (including HUDs) still run.
+- Lua standard libraries are open (`io`, `os`, `string`, `table`, `math`, ...),
+  so mods can persist simple files with `io.open`; use
+  `modloader.data_path(name)` for the mods data folder.
+- New engine features should be built from the generic layers first (events,
+  `mem` scanners/string readers/pointer chains, `modloader.module_export` +
+  `call`/`call_this`, shared `mods/lib/` helpers) rather than adding one-off
+  host bindings; `mods/lib/level.lua` is the reference example of tracking the
+  current level purely from `file_open` events and the event history.
+- HUD draws run inside the D3D9 `EndScene` hook before the real EndScene, with
+  D3D state saved/restored and the runtime state cache invalidated, same as
+  the Nuklear overlay.
+- The runtime compiles Lua 5.4.8 from `source/runtime/third_party/lua/*.c`
+  into `source/build/native32/lua/*.o` and links those objects into
+  `bin/mad2-retail` (see BUILDING.md).
+
+## Monkey Name Randomizer (`mods/monkey_name_randomizer.lua`)
+
+The mod finds the global `Monkey Names` ScriptSet in guest memory (by scanning
+for the string, then the pointer to it, then the 100-entry ScriptGroupStack and
+each `StringInfo +0x20` UTF-16 display pointer), shuffles those 100 pointers,
+and writes them back without touching any file. It runs automatically once
+global data is loaded; its Nuklear page has an **Enabled** toggle and a
+**Reshuffle** button, and persists only the enabled flag in
+`mods/data/monkey_name_randomizer.cfg`.
+
+More names (2026-12-25): `mods/assets/monkey_names.txt`, one per line, 100 of them, join the draw
+(`extra = true` in the script; delete the file or a line to leave them out).
+
+Tested with `MAD2_MODS_DIR=test_mods_monkey MAD2_OVERRIDE_DIR=$PWD/override-retail`:
+log `monkey_name_randomizer: applied (auto) set=0x817d2418 data=0x817d2458, 98 changed; Adrian->Terrence, Albert->Gordon, ...`;
+an external `/proc/<pid>/mem` check showed 100 unique displayed names. Names are
+shuffled for the session (the original pointers are not restored on disable;
+re-enable/reshuffle or restart for a new order). The mod uses
+`string.format` when logging (the Lua `modloader.log` does not printf-format
+extra arguments).
+
+
+## Bob-omb Battlefield warps (not a Lua mod, 2026-12-19)
+
+The SM64 Bob-omb Battlefield replacement level's four warp pads are native
+in-level warps, not a Lua mod: the converter repurposes BNW trigger actors
+(`Teleporter(0)Entrance`, `Teleporter(0)Exit`, `SteamVent(LowerExit)`,
+`BBeam_03`) running the donor's own `BNW_Teleporter.ai` teleporter script, with
+an extended startup branch table for the `0B<->0C` and `0D<->0E` pairs. The
+earlier `mods/bob_warps.lua` + `mods/data/bob_warps.cfg` mod was removed. See
+`SM64-LEVEL-CONVERTER-NOTES.md` for the in-level warp details.

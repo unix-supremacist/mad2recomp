@@ -1,0 +1,50 @@
+# Frame rate and physics
+
+The game was made for 60 fps on PC (30 US / 25 PAL on PlayStation 2). What went wrong at other rates, and what the recomp does.
+
+## 1. The time step (`source/runtime/native_timestep.h`, `MAD2_TIMESTEP=0` = as shipped)
+`AlchemyCommonLib` `getTimeStepAndScale` limits a frame to 1/120..1/20 s: above 120 fps everything runs too fast, below 20 fps in slow motion. Three callers: viewer,
+physics link (`havokLinkCommonLib`, cuts long steps into 1/120 s itself), scripts (`PlacementRTLib` -> `System.Frame Rate Scale` = time * 60). All get 1..100 ms now.
+The limits are folded into the translated code, so the function is hooked by address in `xrc_dispatch`; patching the constants in memory does nothing. Works in retail and demo.
+
+Alex, Waterhole, speed original/fixed: 10 fps 4.57/9.17, 15 fps 6.92/9.16, 60 fps 9.15/9.15, unlimited (125) 9.89/9.16. Left over: his jump is lower at 10 fps (2.0 instead of 2.6).
+
+## 2. Script lines that only fit 60 fps (`tools/content/build_framerate.py`, part of the new-cheats packs)
+- **Golf ball stop** (12 levels): speed / (1.05 * scale) per frame while held. At 90 fps that is / 0.70, so the ball shot off the course. Now / (1 + Golf_Stop * scale), Golf_Stop = 0.05.
+  Cheat **Ball Stopper (72 fps)**: at 72 fps the original divides by 1.05 * 60/72 = 0.875, the ball gets 14 % faster every frame. `native_timestep.h` writes `Golf_Stop` in every step so that
+  the product over a second is the same at any frame rate: k = (0.875^(1.2 s) - 1) / s with s = frame time * 60.
+- **Mort rolling** (`Mort_Player.ai`): the stick's push is scaled, the brake above the top speed (0.1 / 0.2 per frame) was not. The cause of PAL PS2 being faster than US.
+- **Pushes that happen once but were scaled**: Mort's launchers, bumpers and boosters, the kicked moles (`MoleCarryingCrate.ai`), Gloria's pepper charge, the roller of FixThePlane.
+  The operator of the product is set to NO_OP, so the plain (60 fps) number is used. **Moles: twice that** (`CONSOLE`, 2026-12-25): their script is the same on PS2, which runs at 30 fps.
+- **Pace of the running moles** (2026-12-25, `WALK` in build_framerate.py). Engine, ActorInfoLib +0x3890: each frame braking * time comes off the speed, push * time is added up to the top speed, then the physics step costs a part of it.
+  ActorParameters (ActorInfo +0x148): +0xc top speed, +0x10 push, +0x14 braking, in feet. The mole had 12 / 60 / 50: with so little left over it hardly gets to 12, and the more frames the slower. Now 10 / 200 / 50.
+  Median pace, original: 3.0 m/s at 30 fps (starts at 2, builds up to 3.3), 1.5 at 60; now 2.8 / 2.9 / 3.0 at 30 / 60 / 120. High kicks reach about 60 at 30 and 120 fps. (`MAD2_POSACTOR` used to search the memory every 90 frames and held the game up for 0.3 s each time, which cut runs and flights short in the traces; now every 10 s.) The first 0.7 s of a high kick is close to the original's 30 fps at all three rates.
+  Others with a small margin (Gloria 23 / 55 / 36, some birds) were left alone; `MoleRidingBarrel` (0 / 5.5 / 16) moves by its script and did not come up in the measured runs.
+
+Mort over the boosters (z after 2 s, start 93), original/fixed: 25 fps 126/107, 30 fps 121/107, 60 fps 107/107, 90 fps 107/109, unlimited 106/109. His walk was never affected (2.9/s).
+Golf stop at 10 fps: the ball stands 0.3 s after the button in both versions; on the way there the original is in slow motion (5.5/s instead of 22/s).
+(Before the change of 2026-12-25:) Moles, spin with Melman held in their path: original 6..11 high at 30 fps and about 1 at 60; fixed about 1..2 at 60, 90 and unlimited (30 fps not clear: few hits). The headbash flight (64 high) is a scripted path,
+the same at every rate. 60 fps behaves as before in every measurement. FixThePlane's roller and the pepper charge use the same method but were only checked for starting without a crash.
+
+## 3. Cheat "Fast Mort (PAL PS2)" (`Cheat_PalMort`, code Hippo Monkey x4 = 2 5 2 5 2 5 2 5, Duty Free and pause > Extras, 2026-12-23)
+Mort's Adventure as on a European PlayStation 2, at any frame rate. The scripts of the US disc (`LEVEL_08/MORTS_1.BLD`, unpacks with `mad2repack`) were compared line by line with the PC's; Mort's
+physical data are identical, only these lines differ or depend on the frame time (`System.Frame Rate Scale` = 60 / fps: 2 at 30 fps, **2.4 at 25 fps**):
+
+| | PC (60 fps) | PAL PS2 (25 fps) |
+|---|---|---|
+| brake above the top speed | 0.1 / 0.2 per frame = 6 / 12 per s | 0.1 / 0.2 per frame = 2.5 / 5 per s |
+| see-saws (Pinball_Launcher) | 55, 45, 70, 60 | 27, 24, 33, 30 x 2.4 = 65, 58, 79, 72 |
+| bumpers | own number | 22 x 2.4 = 53 |
+| boosters | own number | own number x 2.4 |
+| Mort's own hops | 35 / 30 | 35 / 30 x 2.4 = 84 / 72 |
+
+The level reads four globals (`Mort_Push`, `Mort_Brake`, `Mort_Brake2`, `Mort_Platform`; `build_framerate.py`), `native_cheatvars.h` block 3b1 sets them. Measured over the boosters (top speed): normal 16/s, cheat 23/s at 60 fps
+and 24/s at 25 fps, original PC script at 25 fps 24..25/s. Without the hop change the cheat at 25 fps follows the original's path at 25 fps to 0.1. No PAL disc was looked at: 25 fps is put into the US disc's script.
+
+## Known, not changed (fixed amounts per frame, found by a search of all levels)
+ConvoyChase car (speed * 0.996 / 0.95, heading +-4 / 5), FixThePlane (0.975, 0.95), MartyRace (0.9, 0.95), BraveNewWild (0.95), RitesOfPassage (- 0.125), Waterhole (- 0.7),
+the spin of flying objects in Prepare2Launch (5 degrees per frame).
+
+## Measuring
+`T=dir PADS=.. EX="VAR=.." tools/test/physics.sh LEVEL SECS "KEYS" FPS...` then `physics.py FPS...`. `MAD2_POSTRACE=file` (time and position of the player; `MAD2_POSBALL=1`: the golf ball; `MAD2_POSACTOR=name`: an actor. Stick bits in
+`MAD2_PAD_SCRIPT`: 0x10000 left, 0x20000 right, 0x40000 up, 0x80000 down), `MAD2_POSSET="ms:x,y,z"` puts the player somewhere (`MAD2_POSHOLD=1` keeps them there). Use the pad only: a second key press of `MAD2_KEY_SCRIPT` was ignored in Mort's level.

@@ -1,0 +1,95 @@
+# Madagascar 2 cheat codes
+
+Codes are entered in the title's Options > Cheats > Enter Cheat: eight icons, in order. A correct code unlocks the cheat and switches it on; it then appears in Toggle Cheats.
+Icon numbers are the engine's symbol ids (0-10).
+
+## Symbol ledger
+| Id | Icon | Id | Icon |
+|---|---|---|---|
+| 0 | Flower (Red Flower) | 6 | Pawprint |
+| 1 | Giraffe (Melman) | 7 | Penguin (Skipper) |
+| 2 | Hippo (Gloria) | 8 | Zebra (Marty) |
+| 3 | Leaf | 9 | Pink (Pink Flower) |
+| 4 | Lion (Alex) | 10 | Lady (Hula Girl) |
+| 5 | Monkey | | |
+
+## Original game cheats
+| Cheat | Code | Symbol ids | Source |
+|---|---|---|---|
+| Infinite Sprint | Zebra, Zebra, Leaf, Leaf, Flower, Leaf, Flower, Leaf | `8 8 3 3 0 3 0 3` | decoded from script. Recomp: needs no carrot for the first sprint any more, and also works in Waterhole (build_sprint.py) |
+| Alex Invulnerability | Lion, Lion, Leaf, Giraffe, Pawprint, Pawprint, Lady, Flower | `4 4 3 1 6 6 10 0` | decoded from script |
+| Gloria Invulnerability | Hippo, Hippo, Flower, Leaf, Pink, Lady, Monkey, Hippo | `2 2 0 3 9 10 5 2` | decoded from script |
+| Marty Invulnerability | Zebra, Zebra, Pawprint, Leaf, Flower, Flower, Pawprint, Pink | `8 8 6 3 0 0 6 9` | decoded from script |
+| Pepper at Will | Flower, Penguin, Flower, Leaf, Lady, Lady, Pink, Monkey | `0 7 0 3 10 10 9 5` | decoded from script |
+| Giant Frogs | Leaf, Leaf, Flower, Pink, Monkey, Pawprint, Giraffe, Zebra | `3 3 0 9 5 6 1 8` | decoded from script |
+| Swim Backwards | Zebra, Pawprint, Zebra, Lady, Hippo, Penguin, Giraffe, Zebra | `8 6 8 10 2 7 1 8` | decoded from script |
+| Invisible New York | Pink, Penguin, Pawprint, Monkey, Zebra, Giraffe, Hippo, Leaf | `9 7 6 5 8 1 2 3` | decoded from script |
+| Fast Mangoes | Lady, Hippo, Hippo, Flower, Penguin, Pawprint, Pink, Lady | `10 2 2 0 7 6 9 10` | decoded from script |
+| Ball Slow (Golf Ball Stop) | Giraffe, Leaf, Giraffe, Giraffe, Pawprint, Monkey, Lady, Lady | `1 3 1 1 6 5 10 10` | decoded from script |
+| Golf Hole 12 | Penguin, Pawprint, Monkey, Monkey, Flower, Leaf, Flower, Zebra | `7 6 5 5 0 3 0 8` | also buyable in Duty Free (Bonus Hole 3). Since 2026-12-23 the code sets `Cheat_Golf_Hole12`, so the toggle really takes the hole away again |
+| Golf Hole 10 | Pink, Pink, Pawprint, Pawprint, Monkey, Monkey, Lion, Lion | `9 9 6 6 5 5 4 4` | also buyable in Duty Free |
+| Golf Hole 11 | Leaf, Leaf, Hippo, Hippo, Giraffe, Giraffe, Flower, Flower | `3 3 2 2 1 1 0 0` | also buyable in Duty Free |
+| A Head of the Game | Pawprint, Monkey, Lion, Leaf, Hippo, Giraffe, Flower, Pink | `6 5 4 3 2 1 0 9` | verified in game |
+| Super Mangoes | Flower, Flower, Flower, Flower, Flower, Flower, Flower, Flower | `0 0 0 0 0 0 0 0` | verified in game |
+| Penguin Projectile | Giraffe, Giraffe, Giraffe, Giraffe, Giraffe, Giraffe, Giraffe, Giraffe | `1 1 1 1 1 1 1 1` | verified in game |
+| Super Butt Bounce | Hippo, Hippo, Hippo, Hippo, Hippo, Hippo, Hippo, Hippo | `2 2 2 2 2 2 2 2` | verified in game |
+| Unlock Levels | Lion, Lion, Lion, Lion, Lion, Lion, Lion, Lion | `4 4 4 4 4 4 4 4` | verified in game |
+| Debug | none | | no code on PC (platform-gated); the DEBUG Menu level select stays available |
+| Buddy Pointer | none | | no code on PC (platform-gated) |
+
+Note: the codes marked "decoded from script" were read from the title script, and their mapping to cheat names comes from the wiki ordering; confirm each in game before relying on it.
+
+## Cheats added by the new-cheats mod
+Variables live in `global.bld` and start **locked** (a profile keeps whatever it saved, so old test profiles may still have them on). State is saved per profile in `saves/save_gameN.cheats`; the game's own saves are not touched.
+
+| Cheat | Code | Symbol ids | Effect |
+|---|---|---|---|
+| Melman's Trash | Flower, Flower, Giraffe, Giraffe, Hippo, Hippo, Leaf, Leaf | `0 0 1 1 2 2 3 3` | debug inputs in the Fix The Plane level (effect not yet verified) |
+| Song Skip | Lion, Lion, Monkey, Monkey, Pawprint, Pawprint, Pink, Pink | `4 4 5 5 6 6 9 9` | debug inputs in Volcano Rave (effect not yet verified) |
+| Checkpoint Select | Giraffe, Leaf, Monkey, Pink, Flower, Hippo, Lion, Pawprint | `1 3 5 9 0 2 4 6` | LB/RB checkpoint select on the title |
+| Upwarp | Pawprint, Pawprint, Lion, Lion, Hippo, Hippo, Flower, Flower | `6 6 4 4 2 2 0 0` | native recomp only: walking off an edge snaps you back up (MAD2_OOBWARP=1 forces it always on) |
+| Forced Story Mode | Pink, Monkey, Giraffe, Pawprint, Hippo, Lion, Flower, Leaf | `9 5 1 6 2 4 0 3` | native recomp only: clears the stuck Minigame Launch Mode flag outside real minigames |
+| Debug Mode | Pink, Pink, Pink, Pink, Flower, Flower, Flower, Flower | `9 9 9 9 0 0 0 0` | shows the title screen's DEBUG Menu; no Toggle Cheats row; built, not yet verified in game |
+| Character Switch | Lion, Zebra, Hippo, Giraffe, Lion, Zebra, Hippo, Giraffe | `4 8 2 1 4 8 2 1` | adds pause > Character Switch where a switcher totem is awake (nowhere else); after it, O opens Select Character, but only near a switcher totem (its script sleeps when you are far away). Only in levels that have the switcher script. Also in Duty Free |
+
+| Mirror Mode | Penguin, Penguin, Lady, Lady, Monkey, Monkey, Penguin, Penguin | `7 7 10 10 5 5 7 7` | mirrors the 3D world; left/right of controller, keys and mouse follow. Starts locked since 2026-12-22. Also in Duty Free |
+| Coin Magnet | Pink, Monkey, Pink, Monkey, Flower, Lion, Flower, Lion | `9 5 9 5 0 4 0 4` | coins nearby fly to the player. Also in Duty Free |
+| First Game Alex | Lion, Pink ×4 | `4 9 4 9 4 9 4 9` | Alex: run, turn, fall and jump like in the first game. Also in Duty Free and the pause page |
+| First Game Marty | Zebra, Pink ×4 | `8 9 8 9 8 9 8 9` | Marty: the same, and jump again in the air = long jump, Y while running = slide, crawling, ledges. Also in Duty Free and the pause page |
+| First Game Gloria | Hippo, Pink ×4 | `2 9 2 9 2 9 2 9` | Gloria: the same, and ledges. Also in Duty Free and the pause page |
+| First Game Melman | Giraffe, Pink ×4 | `1 9 1 9 1 9 1 9` | Melman: the same, and ledges. Also in Duty Free and the pause page |
+| Skipper's Hat | Penguin, Penguin, Pink, Pink, twice | `7 7 9 9 7 7 9 9` | straw hat; worn in Convoy Chase, Fix The Plane and Waterhole from the next level start. Also in Duty Free and the pause page |
+| Private's Hat | Penguin, Penguin, Leaf, Leaf, twice | `7 7 3 3 7 7 3 3` | leaf hat. Also in Duty Free and the pause page |
+| Kowalski's Hat | Penguin, Penguin, Pawprint, Pawprint, twice | `7 7 6 6 7 7 6 6` | branch hat. Also in Duty Free and the pause page |
+| Rico's Hat | Penguin, Penguin, Lady, Lady, twice | `7 7 10 10 7 7 10 10` | rock hat. Also in Duty Free and the pause page |
+| Photo Album | Leaf, Monkey ×4 | `3 5 3 5 3 5 3 5` | the album the game never switched on: pause > Extras gets Take a Photo and View Photos, good safari and photo-shoot pictures go in by themselves. Every kept picture is also a PNG in `photos/` next to the saves. Also in Duty Free (25 coins) and the pause page |
+| Fast Mort | Hippo, Monkey, Hippo, Monkey, Hippo, Monkey, Hippo, Monkey | `2 5 2 5 2 5 2 5` | Mort's Adventure with the faster rolling, stronger boosters, bumpers and see-saws of the European PlayStation 2 version (25 fps), at any frame rate. Also in Duty Free |
+| Ball Speed (72 fps) | Penguin, Hippo ×4 | `7 2 7 2 7 2 7 2` | the golf Ball Stopper does what the original does at 72 frames per second, at any frame rate: holding it makes the ball faster instead of stopping it. Needs the Ball Stopper itself switched on. Nothing else of the golf changes. Also in Duty Free and the pause page |
+| Ball Stop | Penguin, Hippo, Hippo, Penguin, Penguin, Hippo, Hippo, Penguin | `7 2 2 7 7 2 2 7` | the golf ball stops at once (button Y). The three ball cheats have a button each and work alone or together: Ball Slow B, Ball Speed X, Ball Stop Y |
+| First Game Mini-Golf | Flower, Pink ×4 | `0 9 0 9 0 9 0 9` | the first game's nine holes appear in Minigames: "Mini-Golf (2005)" alone, "Mini-Golf (2+1)" after Mad2's own course. Needs First minigames in the launcher. Also in Duty Free, 25 coins |
+| Monkey Match bonus card | Monkey, Monkey, Leaf, Leaf, Monkey, Monkey, Leaf, Leaf | `5 5 3 3 5 5 3 3` | also in Duty Free and the pause page (25 coins); not in Toggle Cheats, it is simply owned |
+
+Until 2026-12-22 the codes of the five new cheats and golf holes 10/11 switched on the wrong variable (one place off, see NEW-CHEATS.md): Upwarp and Forced
+Story Mode did nothing useful. Fixed; verified in game: Song Skip -> VolcanoRave, Upwarp -> Upwarp.
+
+Every cheat can also be bought and switched on or off while playing: pause -> Extras -> Cheats. Checkpoint Select also changes pause -> Restart: it asks which checkpoint.
+
+Until 2026-12-23 there was one cheat for the moves of all four (`Cheat_Mad1Moves`, code 8 1 2 4 8 1 2 4) and one costume for the hats (`DF_Penguin_Gear`). `native_cheatvars.h` hands their state on to the
+new ones the first time a profile is used (block 3a and `mad2_cv_read_file`); the old code does nothing any more.
+
+Pause > Extras > Cheats lists every row of Toggle Cheats. Only behind their codes: Golf Hole 10/11/12 (sold under Minigames), Unlock Levels, Debug Mode. The hats are under Costumes.
+
+## Master code
+| Cheat | Code | Symbol ids | Effect |
+|---|---|---|---|
+| All Cheats Unlocked | Flower, Giraffe, Hippo, Leaf, Lion, Monkey, Pawprint, Pink | `0 1 2 3 4 5 6 9` | unlocks and enables every cheat that has a code except Unlock Levels, A Head of the Game and Debug Mode: the original ones and all of the mod's, Mirror Mode, First Game Moves, Fast Mort and the Monkey Match bonus card included (checked in game 2026-12-23 on a profile with all of the mod's cheats locked: 12 of 12 on in `save_game1.cheats`, bonus card owned) |
+
+## Adding a code
+1. Pick eight symbol ids that match no code above (any of ids 0-10).
+2. Add a line to the rows file used by `tools/igzedit/cheat-pipeline/build_codes.sh` (`record key stringinfo-addr name | s0,s1,...,s7`), rebuild, and add the code to this file.
+
+## Duty Free shop unlocks (Minigames list, after Ball Stop's slot)
+Each of these cheats can also be bought in Duty Free > Minigames (the item labels reuse unused Monkey Gallery fun-fact lines, Fact(00)-Fact(14)).
+A purchase sets the cheat's variable to 1 (unlocked, off); it then appears in Extras > Cheats > Toggle Cheats where it is switched on (2). Codes still work too.
+Infinite Sprint, Invulnerability - Alex/Gloria/Marty, Peppers at Will, Giant Frogs, Swim Backwards, Invisible New York Pals, Fast Mangoes, Super Mangoes,
+Penguin Projectiles, Gloria Super-Buttbounce (Super Butt Bounce), Melman's Trash, Song Skip, Upwarp. Since 2026-12-22 also Character Switch, Coin Magnet and Mirror Mode.

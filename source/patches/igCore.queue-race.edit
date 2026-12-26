@@ -1,0 +1,12 @@
+# Rare crash while loading (seen in Mort's Adventure, 1 of ~90 starts): two threads work off the same file queue. Removing an entry
+# (0x2005d3f0) lowers the count and then clears the slot, without a lock; this loop (0x2006a8c0) can read the count before and the slot
+# after that, and then used the empty entry. An empty entry now means: read the count again. (Later found: the runtime ignored the
+# game's own lock on such lists, see mad2_cs_core in linux_runtime.c. This stays as a second guard.)
+file page_2006.c
+<<<<
+    /* 2006a912 mov mov.b al, [edi + 0x23] */
+====
+    /* MAD2 fix (source/patches): entry just removed by another thread */
+    if (!r_edi) { __builtin_ia32_pause(); goto L_2006a900; }
+    /* 2006a912 mov mov.b al, [edi + 0x23] */
+>>>>

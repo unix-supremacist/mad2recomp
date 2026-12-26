@@ -1,0 +1,48 @@
+/* The first game's script machine without the game: cc -m32 or 64, no graphics, no sound; writes what the scripts do.
+ *   cc -g -O1 -o /dev/shm/x/mad1vm tools/test/mad1vm.c -lm && /dev/shm/x/mad1vm LEVEL SECONDS [SECOND:BUTTON ...] [auto=MS (Lemur Rave: hit every note so long after it appears)] [Variable=N ...] (MAD1_LEVELS=folder of the .stream files) */
+#include <stdarg.h>
+#include <strings.h>
+#define M1_STEPS
+#include "../../source/runtime/native_mad1vm.h"
+static struct { float t0, len; } snd[8192]; static struct { float at; int p; } keys[256]; static int nkeys, quiet; static float now(void) { return g_mv.now * .001f; }
+static void mvh_log(const char *s) { printf("%8.3f %s\n", now(), s); }
+static void key(const char *a); static int autoplay;
+static void mvh_spawned(M1Obj *o) { static const char *const b[] = {"SP_Note_X", "x", "SP_Note_Circle", "circle", "SP_Note_Triangle", "triangle", "SP_Note_Square", "square"}; int i; char t[64]; if (autoplay && o->proto) for (i = 0; i < 8; i += 2) if (!strcmp(b[i], o->name)) { snprintf(t, sizeof t, "%.3f:%s", now() + autoplay * .001f, b[i + 1]); key(t); } if (o->proto && !quiet) mv_log("+ %s %s#%d at %.0f %.0f %.0f%s%s", mv_kinds[o->kind], o->name, o->id, o->pos[0], o->pos[1], o->pos[2], g_mv.me ? " by " : "", g_mv.me ? g_mv.me->name : ""); }
+static void mvh_removed(M1Obj *o) { if (o->proto && !quiet) mv_log("- %s %s#%d", mv_kinds[o->kind], o->name, o->id); }
+static float sndlen(M1Obj *o) { const uint8_t *q; char *e = getenv("MAD1_SONG"); (void)q; if (strstr(o->name, "Rave_Music")) return e ? atof(e) : 120; return 1.5f; }
+static void mvh_play_sound(M1Obj *o) { snd[o->id & 8191].t0 = now(); snd[o->id & 8191].len = sndlen(o); mv_log("sound %s (%s)", o->name, g_mv.me->name); }
+static void mvh_stop_sound(M1Obj *o) { if (o) snd[o->id & 8191].len = 0; }
+static float mvh_sound_time(M1Obj *o, int left) { float t = now() - snd[o->id & 8191].t0, l = snd[o->id & 8191].len; if (t > l) return 0; return left ? l - t : t; }
+static uint32_t mvh_anim_ms(M1Obj *a, int k) { (void)a; (void)k; return 1000; }
+static float mvh_button(int pad, int p) { int i; if (p == 27) return pad == 1; if (pad != 1) return 0; for (i = 0; i < nkeys; i++) if (keys[i].p == p && now() >= keys[i].at && now() < keys[i].at + .12f) return p > 14 ? 100 : 1; return 0; }
+/* "T:>Name": from second T on the player walks straight to that actor (22 feet a second, no walls), "T:~Name" stops 6 feet before it, "T:=Name" puts them there */
+static struct { float at; char n[48]; int jump; } way[64]; static int nway;
+static void walk(int ms) { static int cur = -1; M1Obj *p = g_mv.players->nit ? g_mv.players->it[0] : 0, *t; int i, k; float d[3], l; for (i = 0; i < nway; i++) if (now() >= way[i].at) { if (i > cur) { cur = i; mv_log("walk to %s", way[i].n); } } if (cur < 0 || !p || p->beh || !(t = mv_get(M1_ACTOR, way[cur].n))) return;          /* not during a kick */
+    for (k = 0; k < 3; k++) d[k] = t->pos[k] - p->pos[k]; l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); if (l < (way[cur].jump == 2 ? 72 : 1)) return; p->face = atan2f(d[0], d[2]) * 57.29578f; l = way[cur].jump == 1 ? 1 : 22 * 12 * ms * .001f / l; if (l > 1) l = 1; for (k = 0; k < 3; k++) p->pos[k] += d[k] * l; }
+/* solid figures stop the player: back to where he was before this tick (the messages of the touch are out by then) */
+static void solid(M1Obj *p, const float *was) { float l[3], h[3], L[3], H[3], now3[3]; int i, k; if (!p || mv_dist(p->pos, was) > 60) return; for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *b = g_mv.actors->it[i]; if (b == p || b->kind != M1_ACTOR || b->state >= 2 || !mv_num(b->p[44]) || (mv_num(b->p[54]) && b->beh > 0) || !mv_box(b, L, H) || !mv_box(p, l, h)) continue;
+        for (k = 0; k < 3 && l[k] <= H[k] && L[k] <= h[k];) k++; if (k < 3) continue; memcpy(now3, p->pos, 12); memcpy(p->pos, was, 12); mv_box(p, l, h); for (k = 0; k < 3 && l[k] <= H[k] && L[k] <= h[k];) k++; if (k == 3) memcpy(p->pos, now3, 12); /* inside already: let out */ } }
+static void key(const char *a) { char n[64]; int k; if (sscanf(a, "%f:%63[^\n]", &way[nway].at, n) == 2 && (*n == '>' || *n == '=' || *n == '~')) { way[nway].jump = *n == '=' ? 1 : *n == '~' ? 2 : 0; snprintf(way[nway++].n, 48, "%s", n + 1); return; } if (nkeys == 256) { memmove(keys, keys + 128, 128 * sizeof *keys); nkeys = 128; } if ( sscanf(a, "%f:%31s", &keys[nkeys].at, n) != 2) return; for (k = 1; mv_pad[k]; k++) if (!strcmp(mv_pad[k], n)) { keys[nkeys++].p = k; return; } printf("no button %s\n", n); }
+static void mvh_size(M1Obj *o, float *wh) { (void)o; wh[0] = 100; wh[1] = 30; }
+static void mvh_camera(M1Obj *c, int in, float t, int out, float u) { static M1Obj *was; (void)in; (void)out; (void)u; if (c != was) mv_log("camera %s in %.2f s (%s)", c ? c->name : "-", t, g_mv.me->name); was = c; }
+static float mvh_camera_value(M1Obj *c, int p) { (void)c; return p == 13 ? 100 : 0; }
+static void mvh_player(M1Obj *a) { (void)a; }
+static void mvh_changed(M1Obj *o, int p) { (void)o; (void)p; }
+static int mvh_seen(M1Obj *a, M1Obj *b) { (void)a; (void)b; return 1; }
+static uint8_t *rd(const char *l, int *n) { char p[512]; FILE *f; uint8_t *b; const char *d = getenv("MAD1_LEVELS"); snprintf(p, sizeof p, "%s/%s.stream", d ? d : "Madagascar/Game/Levels" /* the folder of the first game: MAD1_LEVELS */, l); f = fopen(p, "rb"); if (!f) { perror(p); exit(1); } fseek(f, 0, 2); *n = (int)ftell(f); rewind(f); b = malloc(*n); if (fread(b, 1, *n, f) != (size_t)*n) exit(1); fclose(f); return b; }
+int main(int c, char **v)
+{
+    int n, i; float end = c > 2 ? atof(v[2]) : 10; uint8_t *b; if (c < 2) return 1; srand(1); g_mv.trace = getenv("MAD1_TRACE") ? atoi(getenv("MAD1_TRACE")) : 0; quiet = getenv("MAD1_QUIET") != 0; mv_watch = getenv("MAD1_WATCH");
+    for (i = 3; i < c; i++) if (!strncmp(v[i], "auto=", 5)) autoplay = atoi(v[i] + 5); else if (!strchr(v[i], '=') || strstr(v[i], ":=")) key(v[i]);
+    b = rd("global", &n); mv_load(b, n, 0); b = rd(v[1], &n); if (!mv_load(b, n, 1)) return puts("cannot read the level");
+    for (i = 3; i < c; i++) { char *e = strchr(v[i], '='); if (e && !strstr(v[i], ":=")) { *e = 0; mv_setvar(v[i], mv_int(atoi(e + 1))); } }
+    mvh_log("start"); while (now() < end) { int ms = i++ % 3 == 0 ? 16 : 17; { float before[3]; M1Obj *w = g_mv.players && g_mv.players->nit ? g_mv.players->it[0] : 0; if (w) memcpy(before, w->pos, 12); walk(ms); { static float was[3]; M1Obj *q; mv_wpos = g_mv.players->nit ? g_mv.players->it[0] : 0; if (mv_wpos) memcpy(mv_wp, mv_wpos->pos, 12); mv_tick(ms); if (w) solid(w, before); q = g_mv.players->nit ? g_mv.players->it[0] : 0; if (q) { if (mv_dist(was, q->pos) > 60) mv_log("player jumped from %.0f %.0f %.0f to %.0f %.0f %.0f", was[0], was[1], was[2], q->pos[0], q->pos[1], q->pos[2]); memcpy(was, q->pos, 12); } } } }
+    { int a = 0, k; for (k = 0; k < g_mv.actors->nit; k++) a += g_mv.actors->it[k]->kind == M1_ACTOR && g_mv.actors->it[k]->state < 2; printf("%d scripts, %d actors running, %d of %d things, %d unknown ops, %d slides\n", g_mv.nscripts, a, g_mv.actors->nit, g_mv.nobj, g_mv.unknown, g_mv.nsl); }
+    for (i = 0; i < g_mv.players->nit; i++) { M1Obj *o = g_mv.players->it[i]; printf("player %s at %.0f %.0f %.0f, behaviour %d, box %g %g %g\n", o->name, o->pos[0], o->pos[1], o->pos[2], o->beh, mv_num(o->p[36]), mv_num(o->p[37]), mv_num(o->p[38])); }
+    if (getenv("MAD1_NEAR")) { float x, y, z, r; if (sscanf(getenv("MAD1_NEAR"), "%f,%f,%f,%f", &x, &y, &z, &r) == 4) for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; float d; if (!o || o->kind != M1_ACTOR || o->proto) continue; d = sqrtf((o->pos[0] - x) * (o->pos[0] - x) + (o->pos[1] - y) * (o->pos[1] - y) + (o->pos[2] - z) * (o->pos[2] - z)); if (d < r) printf("near %s: %.0f units, at %.0f %.0f %.0f, state %d, script %s, box %g %g %g\n", o->name, d, o->pos[0], o->pos[1], o->pos[2], o->state, o->script ? o->script->name : "-", mv_num(o->p[36]), mv_num(o->p[37]), mv_num(o->p[38])); } }
+    if (getenv("MAD1_RANGES")) for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->kind == M1_ACTOR && !o->proto) printf("range %g + %g %s script %s\n", mv_num(o->p[11]), mv_num(o->p[12]), o->name, o->script ? o->script->name : "-"); }
+    if (getenv("MAD1_SOUNDS")) for (i = 0; i < 4096; i++) for (M1Obj *o = g_mv.hash[i]; o; o = o->next) if (o->kind == M1_SOUND && o->data) { int k, l; const uint8_t *q; printf("snd %s", o->name); for (k = 0; k < 24; k++) { q = mv_set(o->data, o->ndata, "CTFBSound", k, 0, &l); if (q && l == 4) printf(" %d=%d", k, (int)mv_u32(q)); } printf("\n"); }
+    if (getenv("MAD1_SHOWN")) { M1Obj *w = mv_get(M1_SET, "active"); for (i = 0; w && i < w->nit; i++) { M1Obj *o = w->it[i]; if (o->kind == M1_SPRITE && mv_num(o->p[7])) printf("shown %s: at %g %g scale %g %g tint %d %d %d %d priority %g\n", o->name, o->p[2].xy[0], o->p[2].xy[1], o->p[3].xy[0], o->p[3].xy[1], o->p[5].c[0], o->p[5].c[1], o->p[5].c[2], o->p[5].c[3], mv_num(o->p[9])); } }
+    if (getenv("MAD1_VARS")) { char *t = strtok(getenv("MAD1_VARS"), ";"); for (; t; t = strtok(0, ";")) { M1Obj *o = mv_get(M1_VAR, t); if (o) printf("%s = %g\n", t, mv_num(o->val)); if ((o = mv_get(M1_ACTOR, t))) printf("actor %s: state %d, behaviour %d, at %.0f %.0f %.0f, activation %g %g, stale %d, frozen %d\n", t, o->state, o->beh, o->pos[0], o->pos[1], o->pos[2], mv_num(o->p[11]), mv_num(o->p[12]), o->stale, o->frozen); if ((o = mv_get(M1_SPRITE, t))) printf("picture %s: visible %g, tint %d %d %d %d, at %g %g, scale %g %g, priority %g\n", t, mv_num(o->p[7]), o->p[5].c[0], o->p[5].c[1], o->p[5].c[2], o->p[5].c[3], o->p[2].xy[0], o->p[2].xy[1], o->p[3].xy[0], o->p[3].xy[1], mv_num(o->p[9])); } }
+    return 0;
+}

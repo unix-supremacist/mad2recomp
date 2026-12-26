@@ -1,0 +1,33 @@
+# How it is built
+
+From this tree: install Go and what the README lists, run `./launcher/build.sh`, put `mad2recomp-patches.zip` from the release page into this folder, start `./launcher/mad2launcher`.
+
+`launcher/mad2launcher --build --game DIR` makes `bin/mad2-retail` (the first step of the Install button; code: `launcher/build.go`):
+
+1. **DLLs.** The 40 engine DLLs are found in the game folder and compared with `source/metadata/dlls.json` (checksums of code and data; build
+   dates and signatures may differ). All of them want the same address, so each is moved to its own. The results, which the game also loads
+   at start-up, go to `input/recomp-retail/`.
+2. **Translation.** `source/XRC/xrc` writes C for every function (`build/gen/`, 3 seconds). The function lists in `source/maps/` came from Ghidra;
+   `source/overrides/*/xrc.cfg` says how floating-point values cross calls. `source/patches/` has the two changes to FMOD and one to igCore (a rare crash of the original while loading).
+   Then the launcher (`launcher/bind.go`) makes the 27 900 calls from one DLL to another direct ones, except where the runtime has a hook. `build/gen/*/bound.txt` lists them;
+   start the game with `MAD2_CHECK_BIND=build/gen` after adding a hook: the log says how many of them would miss one (it must be 0).
+   `Mad2.exe` itself is copy-protected, so its small start-up code is in the tree already translated (`source/demo-exe`, from the demo).
+3. **Compiling.** clang builds that and `source/runtime/` (Windows API, Direct3D through DXVK, sound, input, mods) as one 32-bit program.
+
+Options: `--jobs N`, `--windows` (cross-compile `bin/mad2-retail.exe`; also needs `i686-w64-mingw32-gcc`; on Windows the compiler in `toolchain/` is used), `CLANG=` another compiler,
+`--android` (`bin/mad2.apk`; needs the Android SDK and NDK, see `docs/ANDROID-NOTES.md`).
+Runtime options are environment variables; `run-retail.sh` shows the common ones. `MAD2_VERBOSE=1` logs a lot more.
+
+| Folder | |
+|---|---|
+| `launcher/` | the launcher: building, installing, settings (Go; `go test ./...`) |
+| `source/` | see `source/README.md` |
+| `patches/` | changes to the game's files, as differences to the originals. Not in the repository, but in the release downloads. For a launcher built from this tree: put `mad2recomp-patches.zip` into the main folder (unpacked by `launcher/bundle.go`) |
+| `tools/content/` | makes `patches/`: `build_packs.sh RETAIL DEMO WORK` (needs `developer-packs.zip` unpacked here, a real demo copy and, for the languages, those releases) |
+| `tools/test/` | scripted runs without touching saves or settings: `run_game.sh`, `title_game.sh`, `physics.sh`; Windows programs in Wine: `wine_run.sh`, `wine_game.sh` |
+| `tools/gfx/` | shaders of the picture effects, button pictures |
+| `tools/ship/` | `make_tree.py` writes this tree from a working copy and checks it; `build_parts.sh` makes the libraries, the Windows translator and the Windows compiler folder; `make_release.py` packs the downloads |
+| `android/`, `tools/android/` | finished parts of the Android app and how they are made; test scripts |
+| `lib/` | 32-bit DXVK (native), vkd3d-shader and SDL3; `lib/launcher/` 64-bit SDL3 for the launcher |
+
+`source/XRC/xrc` is built from `source/XRC/src` with [Odin](https://odin-lang.org) (`build.sh`); the C it writes is the same.

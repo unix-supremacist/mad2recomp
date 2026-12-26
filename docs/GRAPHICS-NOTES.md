@@ -1,0 +1,61 @@
+# Graphics options (recomp only)
+
+Launcher rows *Anti-aliasing*, *Render scale*, *Shaders*. Code: `source/runtime/native_gfx.h`; shaders: `tools/gfx/post.hlsl`,
+compiled into `source/runtime/native_gfx_shaders.h` by `tools/gfx/build.sh` (needs only the bundled vkd3d).
+
+| Launcher | Variable | What it does |
+|---|---|---|
+| Anti-aliasing | `MAD2_AA=fxaa / taa / msaa2 / msaa4 / msaa8` | MSAA also smooths leaves and grass (alpha to coverage) |
+| Render scale | `MAD2_RENDER_SCALE=0.5 .. ` | below 1: FSR 1 (EASU + RCAS); above 1: supersampling |
+| Shaders (only with Quality High) | `MAD2_LOOK=1` | bloom, outlines, vibrance, contrast, vignette |
+| Shadows | `MAD2_SHADOW_RES=2048 / 4096` | finer shadows of characters (scenery shadows are baked into the levels) |
+| Shadow distance | `MAD2_SHADOW_DIST=1..4` | how far from the player shadows are drawn |
+| Draw distance | `MAD2_DRAW_DIST=1..4` | how far away the scenery itself is still drawn |
+| - | `MAD2_SHARPEN=0..1` | sharpening; default 0.8 when upscaling, 0.35 with TAA, else 0 |
+| - | `MAD2_LOOK_ARGS=bloom,outline,vibrance,vignette,contrast,gamma,saturation` | default `0.35,1.5,0.24,0.4,0.38,1.14,1.05` |
+| - | `MAD2_GFX_TRACE=<frame>` / `MAD2_GFX_OFF=1` | list one frame's passes / everything off |
+
+Day or night (`ps_day`, `GFX_DAY`; 2026-12-25): the look is weaker in caves and at night. How bright a scene is comes from the whole picture, quickly in a new place and then changed over 20 seconds; taken from each frame alone it made the
+screen brighten and darken as the camera moved (Prepare to Launch, bottom edge, Melman: steps up to 0.51, now 0.00).
+
+## How it hooks in
+The game draws everything straight into the back buffer: shadow map, sky, clear depth, world, clear depth, HUD. There is no
+post pass of its own. The sky and world are redirected into our own target; the depth clear before the HUD is held back,
+the effects run there and write the back buffer, and the HUD follows at native resolution. So text and menus stay sharp.
+World and HUD are told apart by the projection matrix (perspective or not).
+
+## The look
+Own code, made to resemble the ReShade preset (BloomingHDR, Cartoon, Vibrance, Vignette). No ReShade source was used: its
+effects have mixed licences. EASU and RCAS follow AMD's FSR 1 (MIT, `tools/gfx/LICENSE-FSR1.txt`). Dark scenes (caves,
+volcano) get less contrast and vignette, otherwise they turn black.
+
+**Outlines** only darken the side of an edge that is dark already, by at most 55% (2026-12-22). Before, they went over everything between a bright and a dark
+place, which turned the irises of the characters black.
+
+## Shadows
+All moving shadows go into one 1024x1024 R32F texture (cleared, then drawn with a 1022x1022 viewport at 1,1). The pixel shaders with the sampler `DepthTex` filter 4x4
+texels by hand, so 1024, 1/1024 and 2/1024 are constants in their bytecode. `MAD2_SHADOW_RES` enlarges the texture and its depth buffer when they are created,
+scales the viewport during the pass and rewrites those constants in `CreatePixelShader` (`native_d3d9.h`, `mad2_shadow_*`). Shadows get sharper by the same factor.
+Reading shaders: `MAD2_DUMP_SHADERS=dir`, then `tools/gfx/shaderdis.py dir/*.bin`.
+
+## Distances (2026-12-25)
+- **Draw distance**: every level has its own far plane (`ViewportInfo.farClip`: golf 500 feet, Island Fever 850, Waterhole 900). `mad2_ws_far` (native_widescreen.h) multiplies it in the traversal context, so clipping and the drawing tree
+  follow. Small things that the levels fade out themselves stay as they are.
+- **Shadow distance**: the shadow picture covers a box of 30 x 30 m around the player (`mad2_shadow_box`). The factor makes the box larger; the picture keeps its size, so shadows get coarser by the same factor: raise the shadow resolution with it.
+
+## Mouse pointer (2026-12-25)
+Drawn on top of the finished picture right before Present (native_cursor_draw.h), system pointer hidden; hidden in the very frame the game hides its own, or it would be in the photos. `MAD2_CURSOR=system` = the way before, `0` = desktop arrow.
+
+## Mirror Mode and culling (2026-12-25)
+Which way a triangle faces depends on where a shader keeps its camera matrix. That was remembered by the shader's address, and addresses are used again after a level change: whole grounds were culled the wrong way round. Now it is read
+from the shader's own constant table. `MAD2_MIRROR_KEEP=2` brings the old fault back for comparison.
+
+## Cost
+2560x1080, High, Waterhole, headless: 27 fps without, 26 with MSAA 4x, 27 with TAA + shaders. The processor is the limit
+there, so FSR brings no speed on a normal graphics card; it is for weak ones.
+
+## Limits
+- TAA knows only the camera's movement. Thin things that move by themselves (the swinging net) break up a little.
+- FSR 2/3, XeSS and DLSS are not in. All need motion vectors per object, which the game does not make (skinned characters
+  would need last frame's bones). DLSS is also a 64-bit-only library and this is a 32-bit program, FSR 2 has no Direct3D 9
+  version. It would take motion vectors plus a 64-bit helper process or a pass inside the Vulkan layer.

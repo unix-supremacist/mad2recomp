@@ -1,0 +1,12 @@
+# A jump label directly before a closing brace: compilers before clang 18 (Ubuntu 22.04, Debian 12) refuse that.
+file page_5a00.c
+<<<<
+    /* 5a005868 int3 int3 */
+    /* int3 */
+}
+====
+    /* 5a005868 int3 int3 */
+    /* int3 */
+    ;
+}
+>>>>

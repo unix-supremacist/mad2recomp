@@ -1,0 +1,20 @@
+# Crash in Channel::stop (0x1001ea00, fault address 0x5c): the game stops sounds on a thread of its own (SoundRTLib 0x624016e0) while
+# FMOD's update can stop the same channel on another one. FMOD marks a channel as "being stopped" (0x80) and returns 0 for a second
+# stop, but sets the mark only after a call that can take a while, so both threads could get past the check; the slower one then used
+# the emptied slot. The channel is now claimed before the check, with the same answer (0) for whoever comes second.
+file page_1001.c
+<<<<
+void XRC_CC xf_1001ea00(XCtx *c) {
+====
+extern int mad2_fmod_stop_enter(u32 ch) __attribute__((weak));
+extern void mad2_fmod_stop_leave(u32 ch) __attribute__((weak));
+static void XRC_CC mad2_stop_body(XCtx *c);
+void XRC_CC xf_1001ea00(XCtx *c) {
+    u32 ch_ = c->ecx;
+    if (!mad2_fmod_stop_enter) { mad2_stop_body(c); return; }
+    if (!mad2_fmod_stop_enter(ch_)) { XRC_LOCALS XEA_T r_esp; XRC_PROLOGUE c->eax = 0; c->eip = MX32(r_esp); c->esp = r_esp + 4; return; }
+    mad2_stop_body(c);
+    mad2_fmod_stop_leave(ch_);
+}
+static void XRC_CC mad2_stop_body(XCtx *c) {
+>>>>

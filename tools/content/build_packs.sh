@@ -1,0 +1,37 @@
+#!/bin/bash
+# Rebuild patches/new-cheats (and then patches/demo-levels, which builds on its global.bld) from the saved base pack plus the build_*.py edits.
+# usage: build_packs.sh RETAIL_DIR DEMO_DIR WORK_DIR      WORK_DIR: scratch, about 1.5 GB. Extracted files already there are reused.
+#   LEVELS="global title DutyFree"   levels to put back into the pack (default: all of them)
+#   CZECH=DIR POLISH=DIR RUSSIAN=DIR  Content/Streams/win of those releases: needed for patches/languages (their texts build on these packs, so give all three every time)
+set -e
+R=$(cd "$1" && pwd); D=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); S=Content/Streams/win
+ALL="global title DutyFree"; [ -f "$HERE/build_rave.py" ] && ALL="$ALL VolcanoRave"; ALL="$ALL ConvoyChase FixThePlane Waterhole RoP_MusicalChairs RitesOfPassage IslandFever MartyRace BraveNewWild DrMelman"
+FR="Morts_Adventure Prepare2Launch Prepare2Launch_Plane Golf_minigame golf_3holes golf_baggagecheck golf_cake golf_cratercrossing golf_crossedpaths golf_foosaBall golf_junkyard golf_lovelylumps golf_maze golf_ravenousRhinos golf_targetTree"      # (build_framerate.py)
+ALL="$ALL $FR"; SRC="penguins"; LEVELS=${LEVELS:-$ALL}
+export XDG_CONFIG_HOME=$W/cfg MAD2_GAME_DIR=$R; ML=$ROOT/launcher/mad2launcher; mkdir -p "$W/cfg" "$W/base" "$W/retail" "$W/out" "$W/root"
+ln -sfn "$HERE/base-packs" "$W/root/patches"; : > "$W/root/run.sh"      # (the launcher knows a recomp folder by its run script)
+for l in $ALL; do
+    [ -f "$W/base/$l.level.bld" ] || "$ML" --root "$W/root" --extract "$W/base" $S/$l.bld > /dev/null &
+    [ -f "$W/retail/$l.level.bld" ] || "$ML" --root "$W/root" --raw --extract "$W/retail" $S/$l.bld > /dev/null &
+done; for l in $SRC; do [ -f "$W/retail/$l.level.bld" ] || "$ML" --root "$W/root" --raw --extract "$W/retail" $S/$l.bld > /dev/null & done; wait      # (models and scripts are copied from these)
+RELS=(); for x in CZECH POLISH RUSSIAN; do [ -n "${!x}" ] && RELS+=("$x=${!x}"); done
+[ ${#RELS[@]} = 0 ] || { mkdir -p "$W/lang"; python3 "$HERE/../lang/fit_releases.py" prep "$W" "${RELS[@]}"; }
+python3 "$HERE/build_global.py" "$W/base" "$W/out"            # first: the others need its list positions
+python3 "$HERE/build_title.py" "$W/base" "$W/out" & P1=$!; python3 "$HERE/build_shop.py" "$W/base" "$W/retail" "$W/out" & P2=$!
+if [ -f "$HERE/build_rave.py" ]; then python3 "$HERE/build_rave.py" "$W/base" "$W/out" & P3=$!; wait $P3; fi
+python3 "$HERE/build_hats.py" "$W/base" "$W/retail" "$W/out" & P4=$!; python3 "$HERE/build_chairs.py" "$W/base" "$W/out"; wait $P4; wait $P1; wait $P2
+python3 "$HERE/build_card.py" "$W/base" "$W/out"      # behind build_hats.py (FixThePlane)
+python3 "$HERE/build_convoy.py" "$W/base" "$W/out"      # behind build_hats.py (ConvoyChase)
+for l in $FR FixThePlane; do echo $l; done | xargs -P 6 -I{} python3 "$HERE/build_framerate.py" "$W/base" "$W/out" {}      # behind build_hats.py (FixThePlane)
+python3 "$HERE/build_voices.py" "$W/base" "$W/out"      # behind build_framerate.py (golf)
+python3 "$HERE/build_sprint.py" "$W/base" "$W/retail" "$W/out"      # behind build_hats.py (Waterhole)
+python3 "$HERE/build_checkpoints.py" "$W/base" "$W/retail" "$W/out"      # behind build_sprint.py (IslandFever) and build_framerate.py (launch levels)
+python3 "$HERE/build_switcher.py" "$W/base" "$W/out"      # behind build_checkpoints.py (launch levels)
+python3 "$HERE/build_voices.py" "$W/base" "$W/out" beams      # last: Alex's script in levels others have rebuilt
+python3 "$HERE/build_launch.py" "$W/base" "$W/retail" "$W/out"      # behind everything: joins the finished launch levels (the plane goes into Prepare2Launch)
+for l in $LEVELS; do for f in "$W/out/$l".level.bld "$W/out/$l".*.pak; do
+    [ -f "$f" ] || continue; e=${f##*/$l.}; case $e in CZECH.pak|POLISH.pak|RUSSIAN.pak) continue;; esac; cmp -s "$f" "$W/retail/$l.$e" || "$ML" --root "$ROOT" --make-patch new-cheats --patch-game retail $S/$l.bld "$e" "$f" $([ -f "$f.also.json" ] && echo "$f.also.json") | tail -1
+done; done
+case " $LEVELS " in *" global "*) mkdir -p "$W/demo"; bash "$ROOT/tools/demo-levels/build_demo_pack.sh" "$R" "$D" "$W/demo" | tail -3;; esac
+if [ ${#RELS[@]} = 0 ]; then echo "NOTE: patches/languages was not rebuilt (no CZECH= POLISH= RUSSIAN= folders); it only fits the title, DutyFree and global of the packs it was made with"
+elif [ -d "$W/demo/out" ]; then RETAIL_WIN=$R/$S python3 "$HERE/../lang/fit_releases.py" finish "$W" "$D/$S"; "$ML" --root "$ROOT" --make-lang-pack "$W/lang/out" "${RELS[@]}"; fi

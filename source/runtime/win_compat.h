@@ -1,0 +1,223 @@
+/* Windows (mingw-w64, PE32/i386) host layer for the native32 runtime. linux_runtime.c stays the single runtime source;
+ * this header supplies the POSIX pieces it uses. Included only when _WIN32 is defined.
+ * Diagnostics that depend on POSIX signals / glibc backtraces (hang alarm, crash backtrace, worker sampler) are compiled
+ * to no-ops; the crash report is replaced by a vectored exception handler (mad2_win_install_crash_handler). */
+#ifndef MAD2_WIN_COMPAT_H
+#define MAD2_WIN_COMPAT_H
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <io.h>
+#include <direct.h>
+#include <fcntl.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <signal.h>
+#include <time.h>
+#include <pthread.h>
+#include <sched.h>
+#include <setjmp.h>
+#include <unistd.h>
+#include <malloc.h>
+#include <dirent.h>
+
+/* ---- signals (no-op: the Linux build uses them for diagnostics only) ---- */
+typedef struct { int si_signo; void *si_addr; } siginfo_t;
+typedef int mad2_sigset_t;
+#define sigset_t mad2_sigset_t
+struct sigaction { void (*sa_sigaction)(int, siginfo_t *, void *); int sa_flags; sigset_t sa_mask; };
+#define SA_SIGINFO 4
+#define SA_RESTART 0
+#ifndef SIGALRM
+#define SIGALRM 14
+#endif
+#ifndef SIGBUS
+#define SIGBUS 7
+#endif
+#ifndef SIGUSR1
+#define SIGUSR1 10
+#endif
+#ifndef SIGRTMIN
+#define SIGRTMIN 34
+#endif
+/* glibc has it, mingw does not */
+static inline void *memmem(const void *h, size_t n, const void *k, size_t m) {
+    const unsigned char *p = h;
+    if (!m) return (void *)h;
+    for (; n >= m; p++, n--) if (*p == *(const unsigned char *)k && !memcmp(p, k, m)) return (void *)p;
+    return NULL;
+}
+static inline int sigemptyset(sigset_t *s) { *s = 0; return 0; }
+static inline int sigaction(int sig, const struct sigaction *a, struct sigaction *o) { (void)sig; (void)a; (void)o; return 0; }
+#define alarm(n) ((unsigned)0)
+#define backtrace(buf, n) 0
+#define backtrace_symbols_fd(buf, n, fd) ((void)0)
+typedef struct { struct { unsigned long gregs[32]; } uc_mcontext; } ucontext_t;
+#define REG_RIP 0
+#define REG_EIP 0
+
+/* ---- misc POSIX ---- */
+#define SYS_gettid 0
+#define syscall(...) ((long)GetCurrentThreadId())
+#define mkdir(p, m) _mkdir(p)
+#define _exit(c) (fprintf(stderr, "mad2-runtime: _exit(%d)\n", (int)(c)), fflush(stderr), ExitProcess((UINT)(c)))
+
+/* ---- mmap family: only the fixed-address anonymous mapping is used (native32_map); VirtualAlloc reserves+commits it ---- */
+#define PROT_READ 1
+#define PROT_WRITE 2
+#define MAP_PRIVATE 1
+#define MAP_ANONYMOUS 2
+#define MAP_NORESERVE 4
+#define MAP_FIXED_NOREPLACE 8
+#define MAP_FAILED ((void *)-1)
+static inline void *mmap(void *addr, size_t len, int prot, int flags, int fd, long off) {
+    (void)prot; (void)flags; (void)fd; (void)off;
+    void *p = VirtualAlloc(addr, len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (p) return p;
+    /* The guest Mad2.exe range (0x400000..0x13d3000) is the host image's own .gx section (see below): already committed. */
+    MEMORY_BASIC_INFORMATION m;
+    if (addr && VirtualQuery(addr, &m, sizeof m) && m.State == MEM_COMMIT && m.Type == MEM_IMAGE &&
+        (char *)addr + len <= (char *)m.AllocationBase + 0x1000 + 0x00fd2000 + 0x1000)
+        return addr;
+    return MAP_FAILED;
+}
+#define mprotect(a, n, p) 0
+
+/* ---- dlfcn -> LoadLibrary/GetProcAddress ---- */
+#define RTLD_NOW 0
+#define RTLD_GLOBAL 0
+#define RTLD_LOCAL 0
+#define RTLD_LAZY 0
+static inline void *dlopen(const char *name, int flags) { (void)flags; return (void *)LoadLibraryA(name); }
+static inline void *dlsym(void *h, const char *sym) { return (void *)GetProcAddress((HMODULE)h, sym); }
+static inline int dlclose(void *h) { return FreeLibrary((HMODULE)h) ? 0 : -1; }
+static inline const char *dlerror(void) {
+    static char buf[128];
+    snprintf(buf, sizeof buf, "Win32 error %lu", GetLastError());
+    return buf;
+}
+
+#define fsync(fd) _commit(fd)
+static inline char *strcasestr(const char *h, const char *n) {
+    size_t nl = strlen(n);
+    if (!nl) return (char *)h;
+    for (; *h; h++) if (!strncasecmp(h, n, nl)) return (char *)h;
+    return NULL;
+}
+
+/* The guest executable image lives at its real addresses 0x401000..0x13d3000. Windows would put heaps there, so the host PE
+ * owns the range: this bss section is linked at 0x401000 (see build-native32.py: --section-start=.gx=0x401000 with the image
+ * base at 0x400000 and the host's own sections above 0x1400000). */
+__asm__(".section .gx,\"bw\"\n.p2align 12\n.globl _mad2_gx\n_mad2_gx:\n.space 0x00fd2000\n.text\n");
+
+/* GUI-launched Windows processes (and Wine's explorer) have no usable stderr: MAD2_STDERR_FILE redirects it. */
+__attribute__((constructor)) static void mad2_win_stderr_init(void) {
+    const char *f = getenv("MAD2_STDERR_FILE");
+    if (f && *f) { freopen(f, "w", stderr); setvbuf(stderr, NULL, _IONBF, 0); }
+}
+
+/* Crash report: the Linux build prints a glibc backtrace from a SIGSEGV handler; here a vectored handler logs the fault. */
+static LONG CALLBACK mad2_win_veh(PEXCEPTION_POINTERS ep) {
+    DWORD code = ep->ExceptionRecord->ExceptionCode;
+    if (code == 0x406D1388 /* SetThreadName */ || code == DBG_PRINTEXCEPTION_C || code == 0x4001000A || (code & 0xF0000000) == 0x40000000) return EXCEPTION_CONTINUE_SEARCH;
+    if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_STACK_OVERFLOW &&
+        code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_PRIV_INSTRUCTION) return EXCEPTION_CONTINUE_SEARCH;
+    CONTEXT *c = ep->ContextRecord;
+    HMODULE mod = NULL; char name[260] = "?";
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)c->Eip, &mod);
+    if (mod) GetModuleFileNameA(mod, name, sizeof name);
+    fprintf(stderr, "\nmad2-runtime: CRASH code=%08lx at eip=%08lx (%s) fault_addr=%08lx(%s) thread=%lu\n"
+            "  eax=%08lx ebx=%08lx ecx=%08lx edx=%08lx esi=%08lx edi=%08lx ebp=%08lx esp=%08lx\n",
+            code, c->Eip, name, (unsigned long)(ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0),
+            ep->ExceptionRecord->NumberParameters > 0 ? (ep->ExceptionRecord->ExceptionInformation[0] ? "write" : "read") : "-",
+            GetCurrentThreadId(), c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Ebp, c->Esp);
+    fflush(stderr);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+__attribute__((constructor)) static void mad2_win_crash_init(void) { AddVectoredExceptionHandler(1, mad2_win_veh); }
+
+/* MAD2_HANG_ALARM=<secs>: the Windows stand-in for the Linux SIGALRM backtrace. After N seconds every thread is suspended
+ * and its eip plus the code-looking words on its stack are printed (resolve with i686-w64-mingw32-addr2line / nm). */
+#include <tlhelp32.h>
+static DWORD WINAPI mad2_win_hang_thread(LPVOID arg) {
+    Sleep((DWORD)(uintptr_t)arg * 1000);
+    for (int round = 0; round < 3; round++) {
+        DWORD me = GetCurrentThreadId(), pid = GetCurrentProcessId();
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        THREADENTRY32 te = { sizeof te };
+        fprintf(stderr, "\nmad2-runtime: MAD2_HANG_ALARM round %d\n", round);
+        if (snap != INVALID_HANDLE_VALUE && Thread32First(snap, &te)) do {
+            if (te.th32OwnerProcessID != pid || te.th32ThreadID == me) continue;
+            HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+            if (!th) continue;
+            if (SuspendThread(th) != (DWORD)-1) {
+                CONTEXT cx; cx.ContextFlags = CONTEXT_FULL;
+                if (GetThreadContext(th, &cx)) {
+                    fprintf(stderr, "  thread %lu eip=%08lx esp=%08lx ebp=%08lx stack:", te.th32ThreadID, cx.Eip, cx.Esp, cx.Ebp);
+                    int shown = 0;
+                    for (int k = 0; k < 400 && shown < 14; k++) {
+                        DWORD v = 0; SIZE_T got = 0;
+                        if (!ReadProcessMemory(GetCurrentProcess(), (void *)(cx.Esp + 4 * k), &v, 4, &got) || got != 4) break;
+                        if ((v >= 0x01400000 && v < 0x04a40000) || (v >= 0x76000000 && v < 0x7c000000)) { fprintf(stderr, " %08lx", v); shown++; }
+                    }
+                    fprintf(stderr, "\n");
+                }
+                ResumeThread(th);
+            }
+            CloseHandle(th);
+        } while (Thread32Next(snap, &te));
+        if (snap != INVALID_HANDLE_VALUE) CloseHandle(snap);
+        fflush(stderr);
+        Sleep(2000);
+    }
+    return 0;
+}
+#ifndef setenv
+static int setenv(const char *k, const char *v, int overwrite) { if (!overwrite && getenv(k)) return 0; return _putenv_s(k, v); }
+#endif
+/* Windows has no run.sh: apply the same defaults it exports (never overriding what the caller already set) and make the
+ * recomp root (the folder above bin\\) the working directory so input/ and override/ resolve. Layout:
+ *   <root>\\bin\\mad2.exe | mad2-retail.exe, SDL3.dll, libvkd3d-shader-1.dll   <root>\\input\\  <root>\\override[-retail]\\
+ *   <root>\\Mad2Demo.exe   game files: MAD2_GAME_DIR, else <root>\\game */
+__attribute__((constructor)) static void mad2_win_env_defaults(void) {
+    char exe[MAX_PATH], root[MAX_PATH], b[MAX_PATH + 32];
+    if (!GetModuleFileNameA(NULL, exe, sizeof exe)) return;
+    for (char *q = exe; *q; q++) if (*q == '\\') *q = '/';
+    char *sl = strrchr(exe, '/');
+    if (!sl) return;
+    int retail = strstr(sl, "retail") != NULL;
+    *sl = 0;
+    snprintf(root, sizeof root, "%s", exe);
+    char *up = strrchr(root, '/');
+    if (up && !strcasecmp(up, "/bin")) *up = 0; else snprintf(root, sizeof root, "%s", exe);
+    if (!getenv("MAD2_ROOT_KEEPCWD")) SetCurrentDirectoryA(root);
+    /* The launcher passes folders as Windows writes them (C:\\Games\\..). The path code compares them with '/': a '\\' kept the game
+     * from finding its own folder, so nothing of the override (alchemy.xml first) was used: level "TEST", black picture. */
+    for (int i = 0; _environ && _environ[i]; i++) {
+        const char *e = _environ[i], *v = strchr(e, '=');
+        char k[64], n[2048]; size_t l;
+        if (strncmp(e, "MAD2_", 5) || !v || (size_t)(v - e) >= sizeof k || !v[1] || v[2] != ':' || (l = strlen(v + 1)) >= sizeof n || !strchr(v, '\\')) continue;
+        memcpy(k, e, v - e); k[v - e] = 0; memcpy(n, v + 1, l + 1);
+        for (char *q = n; *q; q++) if (*q == '\\') *q = '/';
+        while (l > 3 && n[l - 1] == '/') n[--l] = 0;
+        _putenv_s(k, n); i = -1;                               /* (the list may have moved; what is changed has no '\\' left) */
+    }
+#define D(k, v) setenv(k, v, 0)
+    snprintf(b, sizeof b, "%s/game", root);                 D("MAD2_GAME_DIR", b);
+    snprintf(b, sizeof b, "%s/Mad2Demo.exe", root);         D("MAD2_EXE_IMAGE", b);
+    snprintf(b, sizeof b, "%s/override%s", root, retail ? "-retail" : ""); D("MAD2_OVERRIDE_DIR", b);
+    D("MAD2_WINDOW_SIZE", "1024x768"); D("MAD2_DEMO", "1"); D("MAD2_HAVOK_REAL", "1"); D("MAD2_AWL_INIT_FORCEC", "1");
+    D("MAD2_NATIVE_D3DX_CTAB", "1"); D("MAD2_NATIVE_D3DX_SEMANTICS", "1");
+    D("MAD2_NATIVE_D3DX_COMPILER", "libvkd3d-shader-1.dll");
+    D("MAD2_NATIVE_XINPUT", "1"); D("MAD2_VIRTUAL_GAMEPAD", "1"); D("MAD2_KEYBOARD_PAD", "0");
+    D("MAD2_BOOT_EVENT2", "0xB0"); D("MAD2_BOOT_EVENT3", "0xB0"); D("MAD2_ARK_FORCE", "0");
+    D("MAD2_BOOT_EVENT3_AT", "150"); D("MAD2_BOOT_EVENT3_EVERY", "120");
+    if (retail) { D("MAD2_RETAIL", "1"); D("MAD2_ANY_LEVEL", "1"); }
+#undef D
+}
+static void mad2_win_atexit(void) { fprintf(stderr, "mad2-runtime: process exiting (atexit) tid=%lu\n", GetCurrentThreadId()); fflush(stderr); }
+__attribute__((constructor)) static void mad2_win_hang_init(void) {
+    atexit(mad2_win_atexit);
+    const char *h = getenv("MAD2_HANG_ALARM");
+    if (h && atoi(h) > 0) CreateThread(NULL, 0, mad2_win_hang_thread, (LPVOID)(uintptr_t)atoi(h), 0, NULL);
+}
+#endif

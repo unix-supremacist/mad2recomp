@@ -1,0 +1,14 @@
+/bin/
+/build/
+/input/
+/.cache/
+/mods/data/
+/patches/
+/mad2recomp-*.zip
+/launcher/mad2launcher
+/launcher/mad2launcher.exe
+/mad2.log
+*_d3d9.log
+*_dxgi.log
+__pycache__/
+/.mad2-tree
