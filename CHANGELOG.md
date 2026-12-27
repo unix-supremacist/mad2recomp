@@ -2,6 +2,7 @@
 
 ## 1.0 beta 2 rc8
 
+- Launcher: 16:10 resolutions (1280x800 for the Steam Deck, 1440x900, 1680x1050, 1920x1200, 2560x1600)
 - The game checks a few times after the start whether the finished 3D picture reaches the screen; if it does not, it goes on without the picture effects. The log now names the graphics card and driver
 - New cheats **Coin, Monkey, Durian, Cub and Fruit Repulser**, the reverse of the magnets: the things run away from you, slower than you run and not for ever. Codes: the magnet's code backwards. Also in Duty Free and in pause > Extras;
   of a magnet and its repulser the one switched on last works

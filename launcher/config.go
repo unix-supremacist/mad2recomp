@@ -8,13 +8,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 )
 
 var (
 	variantNames = []string{"Demo", "Retail"}
 	variantBase  = []string{"override", "override-retail"} // shipped override dirs, left untouched
-	resolutions  = [][2]int{{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 1024}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1080}, {3440, 1440}, {3840, 1080}, {2560, 1440}}
+	// the settings file holds the place in this list: new ones only at the end (the row goes through them by size, see stepResolution)
+	resolutions = [][2]int{{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 1024}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1080}, {3440, 1440}, {3840, 1080}, {2560, 1440},
+		{1280, 800}, {1440, 900}, {1680, 1050}, {1920, 1200}, {2560, 1600}}
 	qualityNames = []string{"Low", "Medium", "High"}
 	logicRates   = []int{0, 30, 45, 60, 75, 90, 120, 144, 165, 180, 240}
 	capNames     = []string{"Auto", "60", "75", "120", "144", "165", "240"}
@@ -59,6 +62,24 @@ type Config struct {
 
 func defaultConfig() Config {
 	return Config{Variant: 1, Res: 7, Quality: 2, FPSCap: 1, Audio: true, GPU: true, Patch: true, HudWide: true, AA: "msaa8", Scale: 200, Shaders: true, Shadows: 4096, WiiCaves: true, Icons: "modern"}
+}
+
+// stepResolution is the next (dir 1) or previous (dir -1) resolution by width, then height.
+func stepResolution(res, dir int) int {
+	order := make([]int, len(resolutions))
+	for i := range order {
+		order[i] = i
+	}
+	sort.Slice(order, func(a, b int) bool {
+		p, q := resolutions[order[a]], resolutions[order[b]]
+		return p[0] < q[0] || p[0] == q[0] && p[1] < q[1]
+	})
+	for i, r := range order {
+		if r == res {
+			return order[((i+dir)%len(order)+len(order))%len(order)]
+		}
+	}
+	return 0
 }
 
 // fitResolution is the first choice for a display: its own resolution, or the biggest one in the list that fits.

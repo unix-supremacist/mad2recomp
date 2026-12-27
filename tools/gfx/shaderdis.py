@@ -3,7 +3,7 @@
 import struct, sys
 OPS = {1: 'mov', 2: 'add', 3: 'sub', 4: 'mad', 5: 'mul', 6: 'rcp', 7: 'rsq', 8: 'dp3', 9: 'dp4', 10: 'min', 11: 'max', 12: 'slt', 13: 'sge', 14: 'exp', 15: 'log', 18: 'lrp', 19: 'frc', 20: 'm4x4', 21: 'm4x3', 23: 'm3x3',
        31: 'dcl', 32: 'pow', 33: 'crs', 35: 'abs', 36: 'nrm', 37: 'sincos', 38: 'rep', 39: 'endrep', 40: 'if', 41: 'ifc', 42: 'else', 43: 'endif', 44: 'break', 45: 'breakc', 46: 'mova', 27: 'loop', 29: 'endloop', 65: 'texkill', 66: 'texld', 81: 'def',
-       82: 'defi', 88: 'cmp', 90: 'dp2add', 91: 'dsx', 92: 'dsy', 93: 'texldd', 95: 'texldl', 94: 'setp'}
+       47: 'defb', 48: 'defi', 88: 'cmp', 90: 'dp2add', 91: 'dsx', 92: 'dsy', 93: 'texldd', 95: 'texldl', 94: 'setp'}
 RT = {0: 'r', 1: 'v', 2: 'c', 3: 'a', 4: 'oR', 5: 'oD', 6: 'o', 7: 'i', 8: 'oC', 9: 'oDepth', 10: 's', 14: 'b', 15: 'aL', 17: 'vMisc', 19: 'p'}
 def reg(t, dst):
     ty = (t >> 28) & 7 | (t >> 8) & 0x18; n = f"{RT.get(ty, '?%d_' % ty)}{t & 0x7ff}"
@@ -24,7 +24,8 @@ def dis(b):
                     nm, st, idx, num = struct.unpack_from('<IHHH', c, off + 20 * k); s = c[nm:c.index(b'\0', nm)].decode(); out.append(f"// {'bics'[st]}{idx}{'..+%d' % num if num > 1 else ''} {s}")
             i += 1 + n; continue
         n = t >> 24 & 15; a = w[i + 1:i + 1 + n]; name = OPS.get(op, f'op{op}')
-        if op == 81: out.append(f"def {reg(a[0], 1)} " + ' '.join('%.7g' % struct.unpack('<f', struct.pack('<I', x))[0] for x in a[1:]))
+        if op == 48: out.append(f"defi {reg(a[0], 1)} " + ' '.join(str(x) for x in a[1:]))
+        elif op == 81: out.append(f"def {reg(a[0], 1)} " + ' '.join('%.7g' % struct.unpack('<f', struct.pack('<I', x))[0] for x in a[1:]))
         elif op == 31: out.append(f"dcl usage{a[0] & 31}.{a[0] >> 16 & 15} tex{a[0] >> 27 & 15} {reg(a[1], 1)}")
         else: out.append(name + ('_cmp%d' % (t >> 16 & 7) if op in (41, 45, 94) else '') + ' ' + ', '.join(reg(x, k == 0 and op not in (38, 40, 41, 45)) for k, x in enumerate(a)))
         i += 1 + n

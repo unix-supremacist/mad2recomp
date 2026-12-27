@@ -459,7 +459,7 @@ func (u *ui) adjust(row, dir int) {
 	wrap := func(v, n int) int { return ((v+dir)%n + n) % n }
 	switch row {
 	case rRes:
-		c.Res = wrap(c.Res, len(resolutions))
+		c.Res = stepResolution(c.Res, dir)
 	case rWindow:
 		c.Window = windowModes[wrap(c.windowIndex(), len(windowModes))][0]
 	case rMonitor:

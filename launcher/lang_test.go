@@ -208,10 +208,28 @@ func TestMods(t *testing.T) {
 }
 
 func TestFitResolution(t *testing.T) {
-	for in, want := range map[[2]int]string{{2560, 1080}: "2560x1080", {1920, 1200}: "1920x1080", {800, 500}: "640x480"} {
+	for in, want := range map[[2]int]string{{2560, 1080}: "2560x1080", {1920, 1200}: "1920x1200", {1280, 800}: "1280x800", {2256, 1504}: "1920x1200", {800, 500}: "640x480"} {
 		if got := (Config{Res: fitResolution(in[0], in[1])}).resString(); got != want {
 			t.Errorf("%v: %s", in, got)
 		}
+	}
+}
+
+// TestStepResolution: the row goes through every resolution once, by size, and the places of older settings files stay what they were.
+func TestStepResolution(t *testing.T) {
+	last, seen := 0, map[int]bool{}
+	for i := 0; i < len(resolutions); i++ {
+		next := stepResolution(last, 1)
+		if seen[last] || stepResolution(next, -1) != last {
+			t.Fatalf("%v comes twice or back does not undo forward", resolutions[last])
+		}
+		if a, b := resolutions[last], resolutions[next]; i < len(resolutions)-1 && (b[0] < a[0] || b[0] == a[0] && b[1] <= a[1]) {
+			t.Errorf("%v after %v", b, a)
+		}
+		seen[last], last = true, next
+	}
+	if resolutions[7] != [2]int{1920, 1080} || resolutions[11] != [2]int{2560, 1440} {
+		t.Error("the place of an old resolution changed")
 	}
 }
 
