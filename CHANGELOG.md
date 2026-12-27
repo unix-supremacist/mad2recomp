@@ -3,6 +3,8 @@
 ## 1.0 beta 2 rc9
 
 - **Debug camera: Drop Player and Reset were missing in every level except the first one after starting the game** (after Restart, from the title menu, from the map). The camera did not know that there was a player
+- **Cutscenes at the full frame rate.** Figures and camera of scenes moved 30 times a second, whatever the frame rate, and unevenly at that. Their stored poses are now blended, and they follow a clock that runs on evenly instead of
+  jumping with each block of sound. `MAD2_SCENE_BLEND=0` and `MAD2_SOUND_CLOCK=0` give back the original's way
 - First game's story: every touch between two figures counts, not only the player's (tank shells, claws, traps)
 - First game's story: cameras fade and close like an iris, scripts wait for it, and the warps in Jungle Banquet no longer send the player straight back.
 

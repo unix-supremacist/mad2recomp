@@ -52,6 +52,16 @@ physical data are identical, only these lines differ or depend on the frame time
 The level reads four globals (`Mort_Push`, `Mort_Brake`, `Mort_Brake2`, `Mort_Platform`; `build_framerate.py`), `native_cheatvars.h` block 3b1 sets them. Measured over the boosters (top speed): normal 16/s, cheat 23/s at 60 fps
 and 24/s at 25 fps, original PC script at 25 fps 24..25/s. Without the hop change the cheat at 25 fps follows the original's path at 25 fps to 0.1. No PAL disc was looked at: 25 fps is put into the US disc's script.
 
+## 3c. Cutscenes: 30 steps a second at any frame rate (2026-12-27)
+Two causes, both gone in the ordinary way of running (nothing to do with a fixed logic rate):
+
+- **No blending.** Scene figures and scene cameras use a streamed format of their own: whole poses (`hkQsTransform`, 48 bytes a bone), 30 a second, loaded in chunks. `TfbHavokLibrary` 0x5a22af50 rounds the time down to a pose and copies it.
+  All other formats of Havok are blended. `source/runtime/native_sceneblend.h` (hook: `source/patches/TfbHavokLibrary.scene.edit`) blends towards the next pose. Not over a jump (a bone goes much further than in the step before and after: a
+  cut). At the last pose of a chunk the next one is not loaded yet, there the movement goes on as it was. Object: +0x0c length in s, +0x10 bones, +0x30 bytes in all, +0x3c loaded chunk, +0x40 where it begins, +0x44 its size, +0x4c users.
+- **An uneven clock.** A scene follows the position of its sound (`igAudio` 0x32003270), which FMOD moves on once per mixed block (21 or 43 ms). `source/runtime/native_soundclock.h` lets it run on evenly, up to 45 ms behind, never ahead.
+
+Opening scene of Waterhole at 120 fps, time between two poses: 33 ms on average, 95 % within 50 ms; now 8.3 and 9.1 ms, the camera likewise. Switches: `MAD2_SCENE_BLEND=0`, `MAD2_SOUND_CLOCK=0`.
+
 ## 4. For comparison: a fixed number of logic steps a second (`source/runtime/native_tick60.h`, off by default, 2026-12-26)
 setlore's fix for the mod loader (mad2fps), rebuilt: the game's events and scripts run only when a 60th of a second is over, however many pictures are drawn; the pictures between two steps are moved on by the last movement.
 `MAD2_TICK60=N` (N steps a second, 10 to 1000; 1 = 60; launcher: Game logic, Graphics page: "Fixed rate, whatever the frame rate"; with fewer pictures than about N + 8 % there is one step for every picture, as without it), `MAD2_TICK60_SMOOTH=0` without the movement in between. It cures every fixed amount per frame at once, also those not known yet,

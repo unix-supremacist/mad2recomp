@@ -747,6 +747,8 @@ static int mad2_env_on(const char *name);
 #include "native_icons.h"
 #include "native_oobwarp.h"
 #include "native_tick60.h"
+#include "native_soundclock.h"
+#include "native_sceneblend.h"
 #include "native_charswitch.h"
 #include "native_objects.h"
 #include "native_camdrop.h"

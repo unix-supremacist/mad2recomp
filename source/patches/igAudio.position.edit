@@ -1,0 +1,13 @@
+# Smooth scenes: the position of a sound moves on evenly between two mixed blocks (source/runtime/native_soundclock.h).
+file page_3200.c
+<<<<
+void XRC_CC xf_32003270(XCtx *c) {
+====
+extern u32 mad2_sound_position(u32, u32) __attribute__((weak));
+static void XRC_CC mad2_position_body(XCtx *c);
+void XRC_CC xf_32003270(XCtx *c) {
+    u32 who_ = c->ecx; mad2_position_body(c);
+    if (mad2_sound_position) c->eax = mad2_sound_position(who_, c->eax);
+}
+static void XRC_CC mad2_position_body(XCtx *c) {
+>>>>
