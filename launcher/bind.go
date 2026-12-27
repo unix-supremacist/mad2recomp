@@ -14,12 +14,13 @@ import (
 
 // The engine is 30 DLLs. A call from one to another reads its target from the caller's import table, which never changes once the
 // modules are bound (bind_imports in linux_runtime.c). The translation knows both sides, so bindImports makes them direct calls, and
-// copies very small functions (empty constructors, getters) into the caller. What the runtime may look at stays as it was:
+// copies very small functions (empty constructors, getters) into the caller. Many functions only jump to one in another module (every module has
+// its own copy of the templates' members): their callers call that one. What the runtime may look at stays as it was:
 // any target or return address that is written as a number anywhere in source/runtime, any function whose export name is written
 // there, the calls of the widescreen window, and all of bindNot. MAD2_CHECK_BIND=<build/gen> makes the game check every bound call
 // against the runtime's hooks (mad2_check_bind in linux_runtime.c): run it after adding a hook that is found in another way.
 
-const bindVersion = "bind 3"
+const bindVersion = "bind 5"
 
 // modules that are never bound to: the C library and FMOD are partly answered by the runtime, AWL is the start-up code
 var bindNot = map[string]bool{"msvcr80": true, "fmod": true, "AWL": true}
@@ -31,8 +32,48 @@ const bindTiny = 14 // a function of at most so many instructions, without calls
 
 type bindFunc struct {
 	xd   bool   // has the entry with arguments in registers
+	xs   bool   // has the one of short.go
 	ret  uint32 // bytes of arguments it takes from the stack
 	tiny string // the text of its body, when it is copied into callers
+	jump uint32 // all it does is jump to what this place of the import table names
+}
+
+func (f *bindFunc) declare(b *strings.Builder, t uint32) {
+	fmt.Fprintf(b, "void XRC_CC xf_%08x(XCtx *c);\n", t)
+	head := ""
+	switch {
+	case f.xd:
+		head = "u32 XRC_CC x%c_%08x(XCtx *c, XEA_T e, u32 x_c, u32 x_d)"
+		fmt.Fprintf(b, head+";\n", 'd', t)
+	case f.xs:
+		head = "u32 XRC_CC x%c_%08x(XCtx *c, XEA_T e, u32 x_c)"
+		fmt.Fprintf(b, head+";\n", 's', t)
+	default:
+		head = "void XRC_CC x%c_%08x(XCtx *c)"
+	}
+	if f.tiny != "" {
+		fmt.Fprintf(b, "static inline __attribute__((always_inline)) "+strings.Replace(head, " XRC_CC", "", 1)+" {\n%s\n}\n", 'i', t, f.tiny)
+	}
+}
+
+// declare puts text for the functions ts behind the first include of a translated file.
+func declare(ls []string, what string, ts []uint32, one func(t uint32) string) {
+	if len(ts) == 0 {
+		return
+	}
+	sort.Slice(ts, func(i, j int) bool { return ts[i] < ts[j] })
+	var d strings.Builder
+	d.WriteString("#include \"xrc.h\"\n/* " + what + " */")
+	for _, t := range ts {
+		d.WriteString("\n" + strings.TrimSuffix(one(t), "\n"))
+	}
+	for i := range ls {
+		if ls[i] == "#include \"xrc.h\"" || strings.HasPrefix(ls[i], "#include \"xrc.h\"\n") {
+			ls[i] = d.String() + ls[i][len("#include \"xrc.h\""):]
+			return
+		}
+	}
+	panic("no include in a translated file")
 }
 
 type importSlot struct {
@@ -150,6 +191,9 @@ func runtimeNumbers(root string) (map[uint32]bool, []string, error) {
 var (
 	reWrap  = regexp.MustCompile(`^void XRC_CC xf_([0-9a-f]{8})\(XCtx \*c\) XRC_DWRAP\([0-9a-f]{8}, 0x([0-9a-f]+)u\)`)
 	rePlain = regexp.MustCompile(`^void XRC_CC xf_([0-9a-f]{8})\(XCtx \*c\) \{`)
+	reWrapS = regexp.MustCompile(`^void XRC_CC xf_([0-9a-f]{8})\(XCtx \*c\) XRC_SWRAP\([0-9a-f]{8}, 0x([0-9a-f]+)u\)`)
+	reShort = regexp.MustCompile(`^u32 XRC_CC xs_([0-9a-f]{8})\(XCtx \*c, XEA_T e, u32 x_c\) \{`)
+	reJump  = regexp.MustCompile(`(?m)^    /\* [0-9a-f]{8} jmp jmp\.d \[0x([0-9a-f]+)\] \*/\n    \{ u32 _ea = \(0x([0-9a-f]{8})u\);$`)
 	reDirec = regexp.MustCompile(`^u32 XRC_CC xd_([0-9a-f]{8})\(XCtx \*c, XEA_T e, u32 x_c, u32 x_d\) \{`)
 	reNot   = regexp.MustCompile(`\{0x([0-9a-f]{8})u, "`)
 	reSite  = regexp.MustCompile(`^    \{ u32 _ea = \(0x([0-9a-f]{8})u\);$`)
@@ -171,7 +215,7 @@ func scanFuncs(text string, fs map[uint32]*bindFunc) {
 	}
 	for i := 0; i < len(ls); i++ {
 		l := ls[i]
-		if !strings.HasPrefix(l, "void XRC_CC xf_") && !strings.HasPrefix(l, "u32 XRC_CC xd_") {
+		if !strings.HasPrefix(l, "void XRC_CC xf_") && !strings.HasPrefix(l, "u32 XRC_CC xd_") && !strings.HasPrefix(l, "u32 XRC_CC xs_") {
 			continue
 		}
 		var f *bindFunc
@@ -179,6 +223,12 @@ func scanFuncs(text string, fs map[uint32]*bindFunc) {
 			f = get(m[1])
 			f.xd, f.ret = true, hex32(m[2])
 			continue
+		} else if m := reWrapS.FindStringSubmatch(l); m != nil {
+			f = get(m[1])
+			f.xs, f.ret = true, hex32(m[2])
+			continue
+		} else if m := reShort.FindStringSubmatch(l); m != nil {
+			f = get(m[1])
 		} else if m := rePlain.FindStringSubmatch(l); m != nil {
 			f = get(m[1])
 		} else if m := reDirec.FindStringSubmatch(l); m != nil {
@@ -190,6 +240,11 @@ func scanFuncs(text string, fs map[uint32]*bindFunc) {
 		for ; end < len(ls) && ls[end] != "}"; end++ {
 			if strings.HasPrefix(ls[end], "    /* ") {
 				n++
+			}
+		}
+		if n == 1 {
+			if m := reJump.FindStringSubmatch(strings.Join(ls[i+1:end], "\n")); m != nil {
+				f.jump = hex32(m[2])
 			}
 		}
 		if n > 0 && n <= bindTiny {
@@ -206,77 +261,157 @@ func scanFuncs(text string, fs map[uint32]*bindFunc) {
 	}
 }
 
+// binder: what is known of all modules
+type binder struct {
+	fs    map[uint32]*bindFunc
+	slots map[uint32]uint32 // the places of all import tables -> the functions
+	not   map[uint32]bool
+	usual map[uint32][]uint32 // return address of a call through a register or a table of functions -> where it goes nearly always
+}
+
+// call: how to call the function t names, in place of XCALL, X and M as in the macro's name, kinds "0, 1," for X; nil: not at all. hops: the
+// jumps that were followed (place of the import table, function).
+func (b *binder) call(t uint32, x, m, kinds string) (text string, to uint32, hops [][2]uint32) {
+	for i := 0; ; i++ {
+		f := b.fs[t]
+		if f == nil || b.not[t] || i > 8 {
+			return "", 0, nil
+		}
+		n, ok := b.slots[f.jump]
+		if g := b.fs[n]; f.jump == 0 || !ok || b.not[f.jump] || b.not[n] || g == nil {
+			break
+		}
+		hops = append(hops, [2]uint32{f.jump, n})
+		t = n
+	}
+	f := b.fs[t]
+	pre, all := map[bool]string{true: "xi", false: "xf"}[f.tiny != ""], m
+	if f.tiny != "" {
+		m = "" // it does not touch the SSE registers
+	}
+	switch {
+	case f.xd && x == "":
+		if f.tiny == "" {
+			pre = "xd"
+		}
+		// c->eax: the caller was translated for a call through the table, after which XCtx is up to date (its next SM mask says so)
+		return fmt.Sprintf("XCALL%sRDK(0x%08xu, %s_%08x, 15); c->eax = r_eax; r_esp += 0x%xu;", m, t, pre, t, 4+f.ret), t, hops
+	case f.xs:
+		if f.tiny == "" {
+			pre = "xs"
+		}
+		return fmt.Sprintf("XCALL%s%sSDK(0x%08xu, %s%s_%08x, 0x%x, 15);", x, m, t, kinds, pre, t, f.ret), t, hops
+	}
+	if f.xd { // (its small text has the other form)
+		pre, m = "xf", all
+	}
+	return fmt.Sprintf("XCALL%s%sDK(0x%08xu, %s%s_%08x, 15);", x, m, t, kinds, pre, t), t, hops
+}
+
+var reGuess = regexp.MustCompile(`^(    \{ enum \{ x_sm_ = 0x[0-9a-f]+, x_fm_ = 0x[0-9a-f]+ \}; )XCALL(X?)(M?)\((r_e..|MX?32\(_ea\)|_t)(, \d, \d)?\); \}$`)
+
+// guess: the call in line i+1 goes to the function it usually goes to, if that is the one it means now
+func (b *binder) guess(ls []string, i int, ra uint32, used map[uint32]bool, note func(slot, target, ra uint32)) {
+	ts := b.usual[ra]
+	if len(ts) == 0 {
+		return
+	}
+	c := reGuess.FindStringSubmatch(ls[i+1])
+	if c == nil {
+		return
+	}
+	kinds := c[5]
+	if kinds != "" {
+		kinds = kinds[2:] + ", "
+	}
+	s := ""
+	for _, t := range ts {
+		if call, to, hops := b.call(t, c[2], c[3], kinds); call != "" {
+			s += fmt.Sprintf("if (g_ == 0x%08xu) { %s } else ", t, call)
+			used[to] = true
+			note(0, t, ra)
+			for _, h := range hops {
+				note(h[0], h[1], ra)
+			}
+		}
+	}
+	if s != "" {
+		ls[i+1] = fmt.Sprintf("%s{ u32 g_ = %s; %sXCALL%s%s(g_%s); } }", c[1], c[4], s, c[2], c[3], c[5])
+	}
+}
+
 // bindFile rewrites the calls of one file. Every bound one is noted: slot, target, return address.
-func bindFile(text string, slots map[uint32]uint32, fs map[uint32]*bindFunc, not map[uint32]bool, note func(slot, target, ra uint32)) string {
+func (b *binder) file(text string, note func(slot, target, ra uint32)) string {
 	ls := strings.Split(text, "\n")
 	used := map[uint32]bool{}
-	for i := 0; i+3 < len(ls); i++ {
-		m := reSite.FindStringSubmatch(ls[i])
-		if m == nil || ls[i+1] != "    { XEA_T x_s_ = r_esp;" {
+	hidden := func(ra uint32) bool { return b.not[ra] || ra-bindWideLo < bindWideHi-bindWideLo }
+	for i := 0; i+1 < len(ls); i++ {
+		r := reRA.FindStringSubmatch(ls[i])
+		if r == nil || hidden(hex32(r[1])) {
 			continue
 		}
-		slot := hex32(m[1])
-		t, ok := slots[slot]
-		r, c := reRA.FindStringSubmatch(ls[i+2]), reCall.FindStringSubmatch(ls[i+3])
-		if !ok || r == nil || c == nil || not[t] || not[hex32(r[1])] || not[slot] || hex32(r[1])-bindWideLo < bindWideHi-bindWideLo {
-			continue
-		}
-		f := fs[t]
-		if f == nil {
-			continue
-		}
-		sse, pre := c[3], "xd"
-		if f.tiny != "" {
-			sse, pre = "", "xi" // it does not touch the SSE registers
-		}
-		var call string
-		if f.xd && c[2] == "" {
-			// c->eax: the caller was translated for a call through the table, after which XCtx is up to date (its next SM mask says so)
-			call = fmt.Sprintf("XCALL%sRDK(0x%08xu, %s_%08x, 15); c->eax = r_eax; r_esp = x_s_ + 0x%xu; }", sse, t, pre, t, f.ret)
-		} else {
-			if f.tiny == "" || f.xd {
-				pre = "xf"
+		ra := hex32(r[1])
+		if c := reCall.FindStringSubmatch(ls[i+1]); c != nil && i >= 2 && ls[i-1] == "    { XEA_T x_s_ = r_esp;" { // through the import table
+			m := reSite.FindStringSubmatch(ls[i-2])
+			if m == nil {
+				b.guess(ls, i, ra, used, note)
+				continue
+			}
+			slot := hex32(m[1])
+			t, ok := b.slots[slot]
+			if !ok {
+				b.guess(ls, i, ra, used, note)
+				continue
+			} else if b.not[slot] {
+				continue
 			}
 			kinds := c[4]
 			if kinds != "" {
-				kinds = kinds[1:] + ","
+				kinds = kinds[2:] + ", "
 			}
-			if f.xd {
-				sse = c[3]
+			if call, to, hops := b.call(t, c[2], c[3], kinds); call != "" {
+				ls[i+1] = c[1] + call + " }"
+				used[to] = true
+				note(slot, t, ra)
+				for _, h := range hops {
+					note(h[0], h[1], ra)
+				}
 			}
-			call = fmt.Sprintf("XCALL%s%sDK(0x%08xu,%s %s_%08x, 15); }", c[2], sse, t, kinds, pre, t)
+		} else if strings.Contains(ls[i+1], "DK(0x") { // a function of this module that only jumps on
+			ls[i+1] = reLong.ReplaceAllStringFunc(ls[i+1], func(s string) string {
+				c := reLong.FindStringSubmatch(s)
+				t := hex32(c[3])
+				if f := b.fs[t]; f == nil || f.jump == 0 || c[3] != c[5] {
+					return s
+				}
+				call, to, hops := b.call(t, c[1], c[2], c[4])
+				if call == "" || len(hops) == 0 {
+					return s
+				}
+				used[to] = true
+				for _, h := range hops {
+					note(h[0], h[1], ra)
+				}
+				return strings.TrimSuffix(call, ";")
+			})
+		} else {
+			b.guess(ls, i, ra, used, note)
 		}
-		ls[i+3] = c[1] + call
-		used[t] = true
-		note(slot, t, hex32(r[1]))
-	}
-	if len(used) == 0 {
-		return text
 	}
 	var ts []uint32
 	for t := range used {
 		ts = append(ts, t)
 	}
-	sort.Slice(ts, func(i, j int) bool { return ts[i] < ts[j] })
-	var d strings.Builder
-	d.WriteString("/* functions of other modules (launcher/bind.go) */\n")
-	for _, t := range ts {
-		f := fs[t]
-		fmt.Fprintf(&d, "void XRC_CC xf_%08x(XCtx *c);\n", t)
-		if f.xd {
-			fmt.Fprintf(&d, "u32 XRC_CC xd_%08x(XCtx *c, XEA_T e, u32 x_c, u32 x_d);\n", t)
-		}
-		if f.tiny != "" && f.xd {
-			fmt.Fprintf(&d, "static inline __attribute__((always_inline)) u32 xi_%08x(XCtx *c, XEA_T e, u32 x_c, u32 x_d) {\n%s\n}\n", t, f.tiny)
-		} else if f.tiny != "" {
-			fmt.Fprintf(&d, "static inline __attribute__((always_inline)) void xi_%08x(XCtx *c) {\n%s\n}\n", t, f.tiny)
-		}
-	}
-	return strings.Replace(strings.Join(ls, "\n"), "#include \"xrc.h\"\n", "#include \"xrc.h\"\n"+d.String(), 1)
+	declare(ls, "functions of other modules (launcher/bind.go)", ts, func(t uint32) string {
+		var d strings.Builder
+		b.fs[t].declare(&d, t)
+		return d.String()
+	})
+	return strings.Join(ls, "\n")
 }
 
 // bindImports does it for the translated modules (name -> image file); done says which are bound already.
-func bindImports(root string, images map[string]string, done func(name string) bool, jobs int) error {
+func bindImports(root string, images map[string]string, prof profile, done func(name string) bool, jobs int) error {
 	not, hooked, err := runtimeNumbers(root)
 	if err != nil {
 		return err
@@ -351,28 +486,39 @@ func bindImports(root string, images map[string]string, done func(name string) b
 	for _, n := range names {
 		files[n], _ = filepath.Glob(filepath.Join(root, "build", "gen", n, "src", "*.c"))
 	}
-	return parallel(min(jobs, 6), len(names), func(i int) error {
+	b := &binder{fs, map[uint32]uint32{}, not, prof.usual}
+	for _, n := range names {
+		pes[n].imports(func(slot uint32, dll, name string) {
+			if t, ok := exps[dll][name]; ok {
+				b.slots[slot] = t
+			}
+		})
+	}
+	if err := parallel(min(jobs, 6), len(names), func(i int) error {
 		n := names[i]
 		if done(n) {
 			return nil
 		}
-		slots := map[uint32]uint32{}
-		pes[n].imports(func(slot uint32, dll, name string) {
-			if t, ok := exps[dll][name]; ok {
-				slots[slot] = t
-			}
-		})
 		var log strings.Builder
+		var cut []string
 		for _, f := range files[n] {
-			b, err := os.ReadFile(f)
+			text, err := os.ReadFile(f)
 			if err != nil {
 				return err
 			}
-			s := bindFile(string(b), slots, fs, not, func(slot, t, ra uint32) { fmt.Fprintf(&log, "%08x %08x %08x\n", slot, t, ra) })
+			s := b.file(string(text), func(slot, t, ra uint32) { fmt.Fprintf(&log, "%08x %08x %08x\n", slot, t, ra) })
+			s, c := cutHot(s, map[bool]map[uint32]bool{false: prof.hot}[hotNever[n]], prof.native)
+			cut = append(cut, c...)
 			if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
 				return err
 			}
 		}
+		if err := b.writeHot(filepath.Join(root, "build", "gen", n, "hot.inc"), n, cut); err != nil {
+			return err
+		}
 		return os.WriteFile(filepath.Join(root, "build", "gen", n, "bound.txt"), []byte(log.String()), 0o644) // checked by MAD2_CHECK_BIND
-	})
+	}); err != nil {
+		return err
+	}
+	return writeHotUnit(root, names)
 }

@@ -8490,35 +8490,6 @@ static void xrc_dispatch_slow(XCtx *c, u32 target) {
         return;
     }
 #endif
-    /* getEvents iterates a controller list that our fake DirectInput devices
-     * never populated; the list slots contain sentinel 1. Hand it a dummy
-     * controller so the loop can finish while the real input path is wired. */
-    if (target == 0x200172c0u && c->ecx > 0x10000u && rd32(c->ecx) == 0x2a01c65cu) {
-        static unsigned glog;
-        if (glog++ < 12) {
-            u32 arr = rd32(c->ecx + 0x14);
-            fprintf(stderr, "mad2-dbg: input-get this=%08x idx=%08x arr=%08x a=%08x\n",
-                    c->ecx, stack_arg(c,0), arr,
-                    (arr > 0x10000u && arr < 0xf0000000u) ? rd32(arr + 4u * stack_arg(c,0)) : 0);
-        }
-    }
-    if (target == 0x200172c0u && c->ecx > 0x10000u && rd32(c->ecx) == 0x2a01c65cu) {
-        u32 idx = stack_arg(c, 0);
-        u32 arr = rd32(c->ecx + 0x14);
-        if (arr > 0x10000u && arr < 0xf0000000u && rd32(arr + 4u * idx) == 1u) {
-            static u32 dvt, dobj;
-            if (!dvt) {
-                dvt = guest_alloc(0x100);
-                for (unsigned k = 0; k < 64; k++) wr32(dvt + 4 * k, 0x2a03ff00u);
-                dobj = guest_alloc(0x40);
-                wr32(dobj, dvt);
-            }
-            c->eax = dobj;
-            c->eip = rd32(c->esp);
-            c->esp += 4;
-            return;
-        }
-    }
     if (target == 0x2a03ff00u) {   /* dummy controller method: return 0 */
         { static unsigned cbk; if (cbk++ < 20)
             fprintf(stderr, "mad2-dbg: dummy key cb a0=%08x a1=%08x this=%08x\n",
@@ -8825,10 +8796,10 @@ void mad2_check_bind(void) {
     for (struct dirent *e; (e = readdir(d));) {
         snprintf(p, sizeof p, "%s/%s/bound.txt", dir, e->d_name); FILE *f = fopen(p, "r"); if (!f) continue;
         for (u32 slot, t, ra; fscanf(f, "%x %x %x", &slot, &t, &ra) == 3; n++) {
-            const char *why = rd32(slot) != t ? "import slot" : t == MAD2_STEP_FN ? "step" : mad2_oob_hooked(t) ? "oob" : mad2_eng_hooked(t) ? "tick" : mad2_ws_ra(ra) ? "widescreen" : ra == 0x4a01e88du || ra == 0x00401b82u ? "return address" : mad2_fast_never(t) ? "host hook" : mad2_ftol2_is(t) ? "ftol2" : __atomic_load_n(&g_lf_math[mad2_lf_h(t)].key, __ATOMIC_ACQUIRE) == t ? "maths" : 0;
+            const char *why = slot && rd32(slot) != t ? "import slot" /* (0: a call through a register whose usual target is known) */ : t == MAD2_STEP_FN ? "step" : mad2_oob_hooked(t) ? "oob" : mad2_eng_hooked(t) ? "tick" : mad2_ws_ra(ra) ? "widescreen" : ra == 0x4a01e88du || ra == 0x00401b82u ? "return address" : mad2_fast_never(t) ? "host hook" : mad2_ftol2_is(t) ? "ftol2" : __atomic_load_n(&g_lf_math[mad2_lf_h(t)].key, __ATOMIC_ACQUIRE) == t ? "maths" : 0;
             if (!why) continue;
-            if (rd32(slot) != t) slotbad++;
-            if (bad++ < 30) fprintf(stderr, "mad2-bind: BAD %s slot=%08x holds %08x target=%08x ra=%08x\n", why, slot, rd32(slot), t, ra);
+            if (slot && rd32(slot) != t) slotbad++;
+            if (bad++ < 30) fprintf(stderr, "mad2-bind: BAD %s slot=%08x holds %08x target=%08x ra=%08x\n", why, slot, slot ? rd32(slot) : 0, t, ra);
         }
         fclose(f);
     }

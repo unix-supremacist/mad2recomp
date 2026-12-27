@@ -7,6 +7,7 @@
  * docs/PERFORMANCE-NOTES.md; tools/perf/bench.py runs it and compares. Included by linux_runtime.c after native_tick60.h. */
 #ifndef NATIVE_BENCH_H
 #define NATIVE_BENCH_H
+#include "native_count.h"
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <linux/perf_event.h>
 #include <sys/ioctl.h>
@@ -47,7 +48,8 @@ static int bn_ready(void) {
     if (n) { bn_s = malloc(BN_MAX * sizeof *bn_s); mad2_eng.on = 1; mad2_eng.smooth = 0; }      /* t60_draw: without it the particles' meshes are gone in the second picture of a step, and the game crashes */
     return mad2_bn.on;
 }
-extern int __llvm_profile_write_file(void) __attribute__((weak));      /* a program made with -fprofile-generate (tools/perf/pgo.sh): its counters */
+extern int __llvm_profile_write_file(void) __attribute__((weak));      /* a program made with -fprofile-generate (tools/perf/profile.py): its counters */
+extern void __llvm_profile_reset_counters(void) __attribute__((weak));
 /* which part we are in: 0 skip, 1 settle (2/3 s, not measured), 2 hold, 3 run */
 static int bn_part;
 static void bn_next(double t) {
@@ -55,8 +57,10 @@ static void bn_next(double t) {
         if (bn_part == 2) { bn_report("hold"); }
         if (bn_part == 3) { bn_report("run"); }
         if (++bn_part > 3) { bn_part = 0; mad2_bn.st++; }
-        if (mad2_bn.st >= mad2_bn.n) { fprintf(stderr, "mad2-bench: end\n"); fflush(0); if (__llvm_profile_write_file) __llvm_profile_write_file(); _exit(0); }
+        if (mad2_bn.st >= mad2_bn.n) { if (mad2_hot_native == 2) fprintf(stderr, "mad2-hot: %u calls of hand-written functions compared, %u differ\n", mad2_hot_checked, mad2_hot_wrong);
+            fprintf(stderr, "mad2-bench: end\n"); fflush(0); if (__llvm_profile_write_file) __llvm_profile_write_file(); mad2_count_write(); _exit(0); }
         mad2_bn.t0 = t; mad2_bn.k = 0;
+        if (bn_part == 2) { static int once; if (!once++) { mad2_count_reset(); if (__llvm_profile_reset_counters) __llvm_profile_reset_counters(); } }      /* (not the loading) */
         if (bn_part == 0 && mad2_bn.skip[mad2_bn.st] <= 0) continue;
         if (bn_part == 1 && mad2_bn.hold[mad2_bn.st] <= 0) continue;
         if (bn_part == 2 && mad2_bn.hold[mad2_bn.st] <= 0) continue;
@@ -95,7 +99,7 @@ static int bn_draw(XCtx *c) {      /* 1: this picture is left out */
     if (bn_part == 1 && d > 0.67) bn_next(t);
     else if (bn_part == 2 && d > mad2_bn.hold[mad2_bn.st]) bn_next(t);
     else if (bn_part == 3 && d > mad2_bn.run[mad2_bn.st]) bn_next(t);
-    if (bn_part >= 2) bn_sample();
+    if (bn_part >= 2) { bn_sample(); mad2_count_pictures++; }
     return 0;
 }
 #else

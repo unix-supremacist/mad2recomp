@@ -311,6 +311,7 @@ static int mad2_oob_dispatch(XCtx *c, u32 target) {
     if (target == mad2_oob.t_gcb) { mad2_oob_ground_cb(c); return 0; }
     if (target == mad2_oob.t_setgf) {
         u32 fn = stack_arg(c, 0);
+        /* (0x62c01700u in this game: the launcher keeps calls of every address named in these files going through the runtime, launcher/bind.go) */
         if (fn > 0x10000u && fn != mad2_oob.t_gcb) { mad2_oob.t_gcb = fn; mad2_fast_forget(fn); mad2_oob_log("ground-contact callback registered: %08x\n", fn); }
     }
     return 0;

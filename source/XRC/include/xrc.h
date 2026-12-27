@@ -1355,14 +1355,19 @@ static __declspec(naked) void xrc_enterf(void) { XRC_ENTER_BODY(__asm { fld qwor
 
 void xrc_dispatch(XCtx *c, u32 target); /* runs the function at guest address target with c (pushes nothing) */
 #define XRC_THUNK(addr)
-/* every translated function's entry: nothing, or with -DXRC_COUNT_CALLS a count of its calls (an analysis build; the
- * runtime lists the most called ones: XRC_COUNT_FILE) */
+/* every translated function's entry: nothing, or with -DXRC_COUNT_CALLS a count of its calls, and at every call through a
+ * register or a table the targets it goes to (an analysis build, MAD2_PROFILE=count in launcher/hot.go; source/runtime/native_count.h
+ * writes them out) */
 #ifdef XRC_COUNT_CALLS
 typedef struct XrcCount { u32 addr, reg; unsigned long long n, base; struct XrcCount *next; } XrcCount;
+typedef struct XrcSite { u32 ra, n, t[4], k[4]; const char *fn; struct XrcSite *next; } XrcSite;
 void xrc_count_reg(XrcCount *k);
+void xrc_count_site(XrcSite *k, u32 ra, u32 target, const char *fn);
 #define XRC_FN_ENTER(a_) { static XrcCount k_ = {(a_), 0, 0, 0, 0}; if (!k_.reg) xrc_count_reg(&k_); k_.n++; }
+#define XRC_SITE_(t_) { static XrcSite k_; xrc_count_site(&k_, x_ra_, t_, __func__); }
 #else
 #define XRC_FN_ENTER(a_)
+#define XRC_SITE_(t_)
 #endif
 #define XRC_THUNKF(addr)
 #define XRC_PROLOGUE u8 *const xm_ = xrc_mem; r_esp = c->esp;
@@ -1448,7 +1453,7 @@ void xrc_imp_enter(u32 slot);
 extern volatile int xrc_gil_waiters;
 void xrc_preempt(void);
 void xrc_bad_return(XCtx *c, u32 target);
-#define XCALL(tgt) { static XIc ic_ = {0xffffffffull}; u32 t_ = (tgt); r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL XRC_KEEP_IN_ \
+#define XCALL(tgt) { static XIc ic_ = {0xffffffffull}; u32 t_ = (tgt); XRC_SITE_(t_) r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL XRC_KEEP_IN_ \
 	{ unsigned long long w_ = __atomic_load_n(&ic_.w, __ATOMIC_RELAXED); \
 	if (__builtin_expect((u32)w_ == t_, 1)) { XRC_PREEMPT() XRC_FN_OF(w_ >> 32)(c); } \
 	else xrc_dispatch_ic(c, t_, &ic_); } XRC_KEEP_OUT_(t_) XRC_FILL }
@@ -1562,6 +1567,18 @@ void xrc_spin_yield(void);
 #define XRC_RETURN_D(nbytes) do { r_esp += 4u + (u32)(nbytes); XRC_SPILL_REGS_NE return r_eax; } while (0)
 #define XRC_RETURNXD(n) do { XRC_XOUT_ XRC_RETURN_D(n); } while (0)
 #define XRC_DWRAP(a, n) { u8 *const xm_ = xrc_mem; XEA_T e_ = c->esp; u32 ra_ = MX32(e_); c->eax = xd_##a(c, e_, c->ecx, c->edx); \
+	c->esp = (u32)(e_ + 4u + (n)); c->eip = ra_; }
+/* The short entry of a function translated for the long one (launcher/short.go): xs_F(c, esp, ecx) -> eax. n_ is what it takes off the stack. Its code
+ * counts on XCtx for every register it has not changed itself, so the caller stores what its masks say, ecx and edx too, and XCtx has eax after the
+ * call. XCtx's esp and eip are not touched. r_esp is as after XCALLDK. */
+#define XCALLSDK(tgt, fn, n_, m_) { r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL_REGS XRC_KEEP_IN_ if (!((m_) & 0x200)) XRC_PREEMPT_D() XRC_DS_PUSH(tgt) \
+	r_eax = fn(c, r_esp, (XRC_SM_ & 2) ? r_ecx : c->ecx); c->eax = r_eax; XRC_DS_POP() XRC_KEEP_OUT_(tgt) XRC_ABI_NOTE_K(tgt, m_) r_esp += 4u + (n_); XRC_FILL_KD(m_) }
+#define XCALLXSDK(tgt, kin_, kout_, fn, n_, m_) { if ((kin_) >= 1) c->fa[0] = x_fa[0]; if ((kin_) >= 2) c->fa[1] = x_fa[1]; XCALLSDK(tgt, fn, n_, m_) if ((kout_) >= 1) x_fret = c->st0; }
+#define XCALLMSDK(tgt, fn, n_, m_) { XRC_XOUT_ XCALLSDK(tgt, fn, n_, m_) XRC_XIN_ }
+#define XCALLXMSDK(tgt, kin_, kout_, fn, n_, m_) { XRC_XOUT_ XCALLXSDK(tgt, kin_, kout_, fn, n_, m_) XRC_XIN_ }
+#define XRC_RETURN_S(nbytes) do { XRC_SPILL_REGS_NE return (XRC_SM_ & 1) ? r_eax : c->eax; } while (0)
+#define XRC_RETURNXS(n) do { XRC_XOUT_ XRC_RETURN_S(n); } while (0)
+#define XRC_SWRAP(a, n) { u8 *const xm_ = xrc_mem; XEA_T e_ = c->esp; u32 ra_ = MX32(e_); c->eax = xs_##a(c, e_, c->ecx); \
 	c->esp = (u32)(e_ + 4u + (n)); c->eip = ra_; }
 #define XCALLMDK(tgt, fn, m_) { XRC_XOUT_ XCALLDK(tgt, fn, m_) XRC_XIN_ }
 #define XCALLXMDK(tgt, kin_, kout_, fn, m_) { XRC_XOUT_ XCALLXDK(tgt, kin_, kout_, fn, m_) XRC_XIN_ }

@@ -155,6 +155,7 @@ type keepFunc struct {
 	bad       string   // why it is left alone
 	ras       []uint32 // the return addresses of its calls
 	dead      bool     // never returns
+	takes     int32    // what its callers find taken off the stack, also when it ends with a jump to another function (-1: not known)
 	in, out   []keepPos
 	tied      map[int32]keepPos // the bases that turned out to be another one
 	reach     []bool
@@ -303,7 +304,7 @@ func keepArgs(t string) []string { // the arguments of "NAME(a, b, c); ..", with
 
 // parseKeep reads the function whose first line is ls[head]. Only the forms the translator writes are known; anything else sets bad.
 func parseKeep(ls []string, head int) *keepFunc {
-	f := &keepFunc{head: head, entry: -1, frameAt: keepPos{base: -1}, pops: -1}
+	f := &keepFunc{head: head, entry: -1, frameAt: keepPos{base: -1}, pops: -1, takes: -1}
 	labels := map[string]int32{}
 	type fix struct {
 		item int
@@ -1078,6 +1079,7 @@ type keepStats struct {
 	kept        [4]int
 	saves, gone int
 	calls, open int // calls after which the stack pointer is known, and not
+	short       int // functions that got a short entry (short.go)
 }
 
 // solveKeep decides for all functions of a module together. pops: what a call through a place of the import table takes off the stack (-1: not
@@ -1180,6 +1182,21 @@ func solveKeep(fs []*keepFunc, pops func(slot uint32) int32) {
 	for _, f := range fs {
 		if f.bad == "" {
 			f.keep = keepAll &^ f.changes &^ f.must
+			f.takes = own(f.addr, 0)
+			for k := range f.items { // (two ways out that differ: something is not as it looks)
+				if it := &f.items[k]; f.reach[k] && it.exit && !it.ret {
+					v := int32(-1)
+					if it.to != 0 {
+						v = own(it.to, 0)
+					} else if it.slot != 0 {
+						v = pops(it.slot)
+					}
+					if v >= 0 && v != f.takes {
+						f.takes = -1
+						break
+					}
+				}
+			}
 		}
 	}
 }
@@ -1259,6 +1276,8 @@ func keepHead(l string) (uint32, bool) {
 	switch {
 	case strings.HasPrefix(l, "u32 XRC_CC xd_") && strings.HasSuffix(l, "(XCtx *c, XEA_T e, u32 x_c, u32 x_d) {"):
 		return hex32(l[14:22]), true
+	case strings.HasPrefix(l, "u32 XRC_CC xs_") && strings.HasSuffix(l, "(XCtx *c, XEA_T e, u32 x_c) {"):
+		return hex32(l[14:22]), true
 	case strings.HasPrefix(l, "void XRC_CC xf_") && strings.HasSuffix(l, "(XCtx *c) {"):
 		return hex32(l[15:23]), true
 	}
@@ -1302,7 +1321,7 @@ func readKeep(dir string, not map[uint32]bool) (*keepModule, error) {
 }
 
 // change does the work for one module. pops: what a call through a place of the import table takes off the stack (-1: not known)
-func (m *keepModule) change(pops func(slot uint32) int32) (*keepStats, error) {
+func (m *keepModule) change(pops func(slot uint32) int32, want map[uint32]bool) (*keepStats, error) {
 	fs, texts := m.fs, m.texts
 	solveKeep(fs, pops)
 	st := &keepStats{why: map[string]int{}}
@@ -1328,6 +1347,9 @@ func (m *keepModule) change(pops func(slot uint32) int32) (*keepStats, error) {
 			}
 			return nil
 		}, st)
+	}
+	if os.Getenv("MAD2_SHORT") != "0" {
+		st.short = m.shorten(want)
 	}
 	for n, p := range m.files {
 		if err := os.WriteFile(p, []byte(strings.Join(texts[n], "\n")), 0o644); err != nil {
@@ -1366,12 +1388,19 @@ func keepRegisters(gen string, images map[string]string, not map[uint32]bool, do
 	}); err != nil {
 		return nil, err
 	}
-	pops, exps := map[uint32]int32{}, map[string]map[string]uint32{}
+	pops, exps, want := map[uint32]int32{}, map[string]map[string]uint32{}, map[uint32]bool{}
 	for i, n := range names {
 		for _, f := range ms[i].fs {
 			pops[f.addr] = f.pops
 		}
 		exps[strings.ToLower(filepath.Base(images[n]))] = pes[i].exports()
+	}
+	for i := range names { // the functions other modules call
+		pes[i].imports(func(slot uint32, dll, name string) {
+			if t, ok := exps[dll][name]; ok {
+				want[t] = true
+			}
+		})
 	}
 	out := make([]keepResult, len(names))
 	if err := parallel(min(jobs, 8), len(names), func(i int) error {
@@ -1391,7 +1420,7 @@ func keepRegisters(gen string, images map[string]string, not map[uint32]bool, do
 				return n
 			}
 			return -1
-		})
+		}, want)
 		out[i] = keepResult{st, ms[i].fs}
 		return err
 	}); err != nil {

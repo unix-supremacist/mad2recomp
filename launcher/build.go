@@ -402,7 +402,12 @@ func translate(ctx context.Context, root string, names []string, images map[stri
 	sort.Ints(ns)
 	h := sha256.New()
 	fmt.Fprintln(h, bindVersion, bindTiny, ns, hooked)
-	fmt.Fprintln(h, keepVersion, keepMode())
+	fmt.Fprintln(h, keepVersion, keepMode(), shortVersion, os.Getenv("MAD2_SHORT"))
+	prof, err := readProfile(root)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(h, hotVersion, prof.text)
 	for _, n := range names {
 		k, err := translateModule(ctx, root, n, images[n], "")
 		if err != nil {
@@ -434,7 +439,7 @@ func translate(ctx context.Context, root string, names []string, images map[stri
 	if _, err := keepRegisters(filepath.Join(root, "build", "gen"), images, not, func(n string) bool { return old[n] }, jobs); err != nil {
 		return err
 	}
-	if err := bindImports(root, images, func(n string) bool { return old[n] }, jobs); err != nil {
+	if err := bindImports(root, images, prof, func(n string) bool { return old[n] }, jobs); err != nil {
 		return err
 	}
 	for i, n := range names {
@@ -601,6 +606,9 @@ func compileUnits(root string, t buildTarget, modules []string) ([]unit, error) 
 	if keepMode() == "check" {
 		game = append(game, "-DMAD2_KEEP_CHECK")
 	}
+	if profileMode() == "count" {
+		game = append(game, "-DXRC_COUNT_CALLS")
+	}
 	for _, d := range []string{"XRC/include", "XRC/examples/linux-i386/runtime", "runtime", "third_party/include", "third_party/include/vkd3d"} {
 		game = append(game, "-I", filepath.Join(src, filepath.FromSlash(d)))
 	}
@@ -626,7 +634,11 @@ func compileUnits(root string, t buildTarget, modules []string) ([]unit, error) 
 		}
 		add(filepath.Join(dir, "xrc_table.c"), filepath.Join(t.obj, name, "xrc_table.o"), game, append(defs, "-O1")...)
 	}
-	add(filepath.Join(src, "runtime", map[bool]string{true: "linux_runtime32.c", false: "linux_runtime64.c"}[t.android == ""]), filepath.Join(t.obj, "runtime.o"), game, "-O2", "-Wno-return-mismatch")
+	prof := profileFlags(root, cc)
+	if exists(hotUnit(root)) {
+		add(hotUnit(root), filepath.Join(t.obj, "hot", "hot.o"), game, append([]string{"-O2"}, prof...)...)
+	}
+	add(filepath.Join(src, "runtime", map[bool]string{true: "linux_runtime32.c", false: "linux_runtime64.c"}[t.android == ""]), filepath.Join(t.obj, "runtime.o"), game, append([]string{"-O2", "-Wno-return-mismatch"}, prof...)...)
 	lua := filepath.Join(src, "runtime", "third_party", "lua")
 	ls, _ := filepath.Glob(filepath.Join(lua, "*.c"))
 	for _, c := range ls {
@@ -701,6 +713,9 @@ func buildRecomp(root, game string, windows bool, android string, jobs int, prog
 			return err
 		}
 		u.size = st.Size() + 1
+		if u.src == hotUnit(root) { // it only includes the others
+			u.size += hotSize(root, names)
+		}
 		total += u.size
 		todo = append(todo, u)
 	}
@@ -801,7 +816,8 @@ func linkRecomp(ctx context.Context, root string, t buildTarget, us []unit, prog
 			"-Wl,--image-base=0x400000", "-Wl,--section-start=.gx=0x401000", "-Wl,--section-start=.text=0x1400000", "-Wl,--stack,8388608",
 			"-lws2_32", "-lwinmm", "-luser32", "-lpthread", "-lkernel32", "-ladvapi32")
 	} else {
-		args = append(args, "-Wl,-Ttext-segment=0x08048000", "-Wl,--gc-sections", "-Wl,-z,noexecstack", "-lm", "-lpthread", "-ldl")
+		args = append(args, "-Wl,-Ttext-segment=0x08048000", "-Wl,--gc-sections", "-Wl,-z,noexecstack")
+		args = append(append(args, profileLink()...), "-lm", "-lpthread", "-ldl")
 		if len(t.flags) == 0 {
 			args = append(args, "-lgcc_s")
 		}
