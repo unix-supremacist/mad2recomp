@@ -1,5 +1,5 @@
 /* Rules and physics of the first game's shuffleboard, without any of the game around it (test: tools/test/shuffle_rules_test.c).
- * From the first game's scripts: the toss formula, turn order, 9 or 15 points, how far one can aim, and what a puck is worth (StoppedPuck_RED/BLUE.AI, PuckTurnMasterNEW.AI: sbg_points, sbg_counts, the count). Measured in the running original (tools/mad1/run_original.sh shuffle, tools/test/wine_track.py, pool board,
+ * From the first game's scripts: the toss formula, turn order, 9 or 15 points, how far one can aim, and what a puck is worth (StoppedPuck_RED/BLUE.AI, PuckTurnMasterNEW.AI: sbg_points, sbg_counts with `front`, the count). Measured in the running original (tools/mad1/run_original.sh shuffle, tools/test/wine_track.py, pool board,
  * 2026-12-24): 0.46 of the formula's speed really comes out, braking, the meter's course, the time before the toss, how much speed pucks keep when they hit each other. Mine: the same for the rails and the tiki head, and the
  * pull of the ice board's sides. Meters from the middle of the starting line; z leads down the lane, y up. Time runs in steps of SB_DT, so a toss ends the same at every frame rate. */
 #ifndef MAD2_NATIVE_MAD1SHUFFLE_RULES_H
@@ -36,7 +36,7 @@ struct sb_puck { int st, side; float x, z, y, vx, vz, vy, yaw, t, ox, oz, oy; };
 struct sb_game {
     int board, target, state, side, first, hammer, thrown, now, score[2], won, round, gain, gainer, events, tally[8], ntally, at, added; double t, acc;      /* tally: the pucks that count, nearest first; at = the one whose turn it is */
     float x, aim, meter, power;
-    struct sb_puck p[8]; struct sb_field f[12]; int nf;
+    struct sb_puck p[8]; struct sb_field f[12]; int nf, front, got[2];       /* front: 1 = only the side whose puck lies deepest counts (the first game's rule), 0 = both sides do. got: this round's points */
     float h[SB_NZ][9];                       /* ice: height of the lane, every SB_DZ from SB_Z0 on, x = -4 to 4 (from the level) */
 };
 /* how high the lane is here: the ice board rises to both sides, so a puck swings back */
@@ -58,16 +58,16 @@ static int sbg_points(const struct sb_game *g, float x, float z) {
     }
     return 0;
 }
-/* what puck k counts right now: nothing while a puck of the other side lies deeper (or slides past it) */
+/* what puck k counts right now: the field it lies on. By the first game's rule nothing while a puck of the other side lies deeper (or slides past it), as at table shuffleboard: a round then gives points to one side only */
 static int sbg_counts(const struct sb_game *g, int k) {
     const struct sb_puck *p = g->p + k; if (p->st != SBP_LIVE) return 0;
-    for (int i = 0; i < 8; i++) if (g->p[i].st == SBP_LIVE && g->p[i].side != p->side && g->p[i].z >= p->z + SB_AHEAD) return 0;
+    if (g->front) for (int i = 0; i < 8; i++) if (g->p[i].st == SBP_LIVE && g->p[i].side != p->side && g->p[i].z >= p->z + SB_AHEAD) return 0;
     return sbg_points(g, p->x, p->z);
 }
 static int sbg_worth(const struct sb_game *g, int side) { int n = 0; for (int i = 0; i < 8; i++) if (g->p[i].side == side) n += sbg_counts(g, i); return n; }
 /* end of a round: the pucks that count, one after the other, the nearest first */
 static void sbg_tally(struct sb_game *g) {
-    g->ntally = g->at = g->added = 0; g->gainer = -1; g->gain = 0;
+    g->ntally = g->at = g->added = g->got[0] = g->got[1] = 0; g->gainer = -1; g->gain = 0;
     for (int i = 0; i < 8; i++) if (sbg_counts(g, i)) { int k = g->ntally++; for (; k > 0 && g->p[g->tally[k - 1]].z > g->p[i].z; k--) g->tally[k] = g->tally[k - 1]; g->tally[k] = i; }
 }
 static void sbg_turn(struct sb_game *g) {
@@ -145,15 +145,17 @@ static void sbg_run(struct sb_game *g, float dt, float move, float turn, int pre
         case SBG_COUNT:
             if (g->at < g->ntally) {
                 struct sb_puck *p = g->p + g->tally[g->at];
-                if (!g->added && g->t >= .5) { g->added = 1; g->gainer = p->side; g->gain = sbg_points(g, p->x, p->z); g->score[p->side] += g->gain; g->events |= SBE_ADD; }
+                if (!g->added && g->t >= .5) { g->added = 1; g->gainer = p->side; g->gain = sbg_points(g, p->x, p->z); g->score[p->side] += g->gain; g->got[p->side] += g->gain; g->events |= SBE_ADD; }
                 if (g->t < SB_TALLY) break;
                 p->st = SBP_GONE; g->at++; g->added = 0; g->t = 0;
-                if (g->score[p->side] >= g->target) { g->won = p->side; g->state = SBG_WIN; g->events |= SBE_WIN; return; }
+                /* one side alone scores: over at once, as in the first game. Both do: everything is counted first, or the order would decide; the one with more wins, level = another round */
+                if (g->front ? g->score[p->side] >= g->target : g->at == g->ntally && g->score[0] != g->score[1] && (g->score[0] >= g->target || g->score[1] >= g->target)) {
+                    g->won = g->front ? p->side : g->score[1] > g->score[0]; g->state = SBG_WIN; g->events |= SBE_WIN; return; }
                 break;
             }
             if (g->t < (g->ntally ? .4 : 2.6)) break;
-            /* who scored last begins, the other one has the hammer; nobody: the one with the hammer begins */
-            if (g->gainer >= 0) { g->first = g->gainer; g->hammer = !g->gainer; } else g->first = g->hammer;
+            /* who scored (more) in this round begins, the other one has the hammer; nobody, or both the same: the one with the hammer begins */
+            if (g->got[0] != g->got[1]) { g->first = g->got[1] > g->got[0]; g->hammer = !g->first; } else g->first = g->hammer;
             sbg_round(g); break;
         }
     }

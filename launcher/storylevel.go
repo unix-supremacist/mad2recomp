@@ -30,6 +30,9 @@ const (
 	storyLeast   = 150 // triangles; smaller areas are leftovers of cutscenes
 )
 
+// levels whose result changed since the others' did: only these are made again (the numbers stay when storyVersion is raised)
+var storyNewer = map[string]int{"shuffle": 1}
+
 type storyLevel struct {
 	key, name, stream string
 	start, who        string // the object of the first game where the level begins, the character
@@ -1443,7 +1446,7 @@ func makeStoryIn(dir, root string, c Config, lv *storyLevel, say func(string)) e
 	if !exists(donor) {
 		donor = filepath.Join(findGameDir(root, c), filepath.FromSlash(storyBase))
 	}
-	version, from := fmt.Sprintln("version", storyVersion, lv.key), []string{stream, donor}
+	version, from := fmt.Sprintln("version", storyVersion+storyNewer[lv.key], lv.key), []string{stream, donor}
 	if lv.key == "rave" { // with this game's songs (rave.go), where they are there
 		if bld, arc := raveFiles(findGameDir(root, c)); existsArchive(bld) && existsArchive(arc) {
 			version, from = version+"songs 1\n", append(from, bld, arc)

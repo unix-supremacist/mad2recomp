@@ -432,16 +432,27 @@ func shuffleIcePuck(m *m1Part, red bool, low map[string]*rgba) {
 	}
 }
 
-// shuffleDecals lifts the marks of the ice board out of the ice they lie in.
+// shuffleDecals lifts the marks of the lanes. They lie at exactly the height of what is under them: the first game draws one after the other, this engine
+// sorts by distance, and then the tiles covered pictures and numbers, depending on how far down the lane one was. On ice the marks lie in the ice.
 func shuffleDecals(parts map[string]*m1Part) {
+	marks := [3][]string{
+		{"SHIP_TILE_DOLPHIN_1", "SHIP_TILE_TRIM_1", "SHIP_TILE_NUMBER1", "SHIP_TILE_NUMBER2", "SHIP_TILE_NUMBER3", "SHIP_TILE_FOULZONE", "SHIP_TILE_SQUID_4"},
+		{"MASK_TEX_F1A", "SHUF_BOARD_NEW1A", "SHUF_SANDBLEND_1A", "SHUFF_TEXT_NUMBERS", "SHUF_NEW_MASK1A", "SHUFF_TEXT1", "SHUFF_NEW_TEXT1", "SHUF_FISHY_NEW1A", "flame1", "SHAD_TREE5"},
+		{"ICE_ZONE", "ICE_FOUL", "POINTICE", "STRIPE", "123", "ICE_BLEND_TIP1"},
+	}
+	up := [3]float64{.6, .6, 1.6}
 	for _, w := range parts {
 		for i, q := range w.tri {
-			if q[3] >= len(w.mat) || !slices.Contains([]string{"ICE_ZONE", "ICE_FOUL", "POINTICE", "STRIPE", "123", "ICE_BLEND_TIP1"}, w.mat[q[3]]) || w.p[q[0]][0] < 119000 {
+			b := int(math.Round(w.p[q[0]][0] / 60000))
+			if q[3] >= len(w.mat) || b < 0 || b > 2 || !slices.Contains(marks[b], strings.SplitN(w.mat[q[3]], "~", 2)[0]) {
+				continue
+			}
+			if y := w.p[q[0]][1]; b < 2 && (y < -2 || y > 2 || math.Abs(w.p[q[1]][1]-y) > 1 || math.Abs(w.p[q[2]][1]-y) > 1) { // (what stands upright, and the dolphins on the pool's wall)
 				continue
 			}
 			for j, k := range q[:3] {
 				w.tri[i][j] = len(w.p)
-				w.p = append(w.p, w.p[k].add(vec3{0, 1.6, 0}))
+				w.p = append(w.p, w.p[k].add(vec3{0, up[b], 0}))
 				if len(w.n) > k {
 					w.n = append(w.n, w.n[k])
 				}

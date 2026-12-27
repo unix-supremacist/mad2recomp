@@ -40,20 +40,32 @@ int main(void) {
     fields(SBB_ICE); sbg_start(&g, SBB_ICE, 9); p = toss(0, 4, .75f, 60); printf("ice: %.2f %.2f (straight line: %.2f)\n", p->x, p->z, tanf(4 * .01745f) * p->z); OK(p->st == SBP_LIVE, "ice lost %d", p->st);
     /* one puck knocks another one on */
     fields(SBB_POOL); seen = 0; sbg_start(&g, SBB_POOL, 9); toss(0, 0, .7f, 60); float z0 = g.p[0].z; next(60); OK(g.side == 1, "blue next"); toss(.1f, 0, .8f, 60); OK((seen & SBE_HIT) && g.p[0].z > z0, "no hit"); printf("hit: %.2f -> %.2f, the other %.2f\n", z0, g.p[0].z, g.p[1].z);
-    /* scoring: only what has no puck of the other side in front of it (half a meter is not in front) */
+    /* scoring: every puck counts for its side; by the first game's rule only what has no puck of the other side in front of it (half a meter is not in front) */
     memset(g.p, 0, sizeof g.p); for (int i = 0; i < 5; i++) { static const float Z[] = { 92, 87, 60, 50, 94.7f }; g.p[i].st = SBP_LIVE; g.p[i].side = i == 2 || i == 3; g.p[i].z = Z[i]; }
     #define COUNT(a, b) (sbg_worth(&g, 0) == (a) && sbg_worth(&g, 1) == (b))
-    OK(COUNT(9, 0), "count"); g.p[2].z = 88; OK(COUNT(7, 0), "count 2"); g.p[2].z = 94.9f; OK(COUNT(4, 4), "both within half a meter"); g.p[4].z = 94.4f; OK(COUNT(0, 4), "count 3"); sbg_tally(&g); OK(g.ntally == 1 && g.tally[0] == 2, "tally");
+    g.front = 0; OK(COUNT(9, 2), "both sides count: %d %d", sbg_worth(&g, 0), sbg_worth(&g, 1)); sbg_tally(&g); OK(g.ntally == 5 && g.tally[0] == 3 && g.tally[1] == 2 && g.tally[2] == 1 && g.tally[3] == 0 && g.tally[4] == 4, "all five, nearest first");
+    g.front = 1; OK(COUNT(9, 0), "count"); g.p[2].z = 88; OK(COUNT(7, 0), "count 2"); g.p[2].z = 94.9f; OK(COUNT(4, 4), "both within half a meter"); g.p[4].z = 94.4f; OK(COUNT(0, 4), "count 3"); sbg_tally(&g); OK(g.ntally == 1 && g.tally[0] == 2, "tally");
     g.p[2].z = 60; g.p[4].z = 94.7f; sbg_tally(&g); OK(g.ntally == 3 && g.tally[0] == 1 && g.tally[1] == 0 && g.tally[2] == 4, "nearest first"); memset(g.p, 0, sizeof g.p); OK(COUNT(0, 0), "nobody");
-    /* a round that is counted: puck by puck, the score is what was shown before, the one who scored begins */
-    sbg_start(&g, SBB_POOL, 9); { static const float P[] = { .8f, .7f, .81f, .75f, .6f, .82f, .5f, .84f }; int w[2] = { 0 }, adds = 0, both = 0; for (int i = 0; i < 8; i++) { toss((i % 5 - 2) * 1.6f, 0, P[i], 60); if (i < 7) next(60); }
-        while (g.state == SBG_SHOW) { w[0] = sbg_worth(&g, 0); w[1] = sbg_worth(&g, 1); sbg_run(&g, 1 / 60.f, 0, 0, 0, 0); } while (g.state == SBG_COUNT) { sbg_run(&g, 1 / 60.f, 0, 0, 0, 0); adds += (g.events & SBE_ADD) != 0; } both = w[0] && w[1];
-        printf("round: red %d, blue %d in %d pucks\n", g.score[0], g.score[1], adds); OK(g.score[0] == w[0] && g.score[1] == w[1] && adds && !both && g.first == (w[1] > 0) && g.hammer == !g.first && g.round == 2, "round %d:%d for %d:%d, %d begins", g.score[0], g.score[1], w[0], w[1], g.first); }
+    /* a round that is counted: puck by puck, the score is what was shown before, the one with more points begins */
+    for (int front = 0; front < 2; front++) {
+        static const float P[] = { .8f, .7f, .81f, .75f, .6f, .82f, .5f, .84f }; int w[2] = { 0 }, adds = 0; g.front = front; sbg_start(&g, SBB_POOL, 15); OK(g.front == front, "the choice is gone");
+        for (int i = 0; i < 8; i++) { toss((i % 5 - 2) * 1.6f, 0, P[i], 60); if (i < 7) next(60); }
+        while (g.state == SBG_SHOW) { w[0] = sbg_worth(&g, 0); w[1] = sbg_worth(&g, 1); sbg_run(&g, 1 / 60.f, 0, 0, 0, 0); } while (g.state == SBG_COUNT) { sbg_run(&g, 1 / 60.f, 0, 0, 0, 0); adds += (g.events & SBE_ADD) != 0; }
+        printf("round, %s: red %d, blue %d in %d pucks\n", front ? "leader scores" : "both score", g.score[0], g.score[1], adds);
+        OK(g.score[0] == w[0] && g.score[1] == w[1] && adds && !(w[0] && w[1]) == front && w[0] != w[1] && g.first == (w[1] > w[0]) && g.hammer == !g.first && g.round == 2, "round %d:%d for %d:%d, %d begins", g.score[0], g.score[1], w[0], w[1], g.first);
+    }
+    /* both reach the goal in the same round: the one with more wins, not the one who is counted first; level: another round */
+    for (int k = 0; k < 3; k++) {
+        static const float Z[3][2] = { { 60, 92 }, { 92, 60 }, { 88, 89 } }; g.front = 0; sbg_start(&g, SBB_POOL, 9); g.score[0] = g.score[1] = 8; g.thrown = 8; g.now = 7; g.state = SBG_SHOW; g.t = 0;
+        for (int i = 0; i < 2; i++) g.p[i].st = SBP_LIVE, g.p[i].side = i, g.p[i].z = Z[k][i];
+        for (int i = 0; i < 1200 && g.state != SBG_WIN && g.state != SBG_AIM; i++) sbg_run(&g, 1 / 60.f, 0, 0, 0, 0);
+        OK(k == 2 ? g.state == SBG_AIM && g.score[0] == 10 && g.score[1] == 10 : g.state == SBG_WIN && g.won == (k == 0) && g.score[k == 0] == 11 && g.score[k] == 9, "both over the goal %d: state %d, won %d, %d:%d", k, g.state, g.won, g.score[0], g.score[1]);
+    }
     /* a round without points: who begins next */
     sbg_start(&g, SBB_POOL, 9); for (int i = 0; i < 8; i++) { toss(0, 0, 0, 60); next(60); } OK(g.round == 2 && g.score[0] + g.score[1] == 0 && g.first == 1 && g.side == 1, "empty round %d %d", g.round, g.first);
     /* whole games with random tosses */
     int won[2] = { 0 }, rounds = 0, big = 0; srand(1);
-    for (int n = 0; n < 60; n++) for (int b = 0; b < 3; b++) { fields(b); sbg_start(&g, b, n & 1 ? 15 : 9); int k = 0; while (g.state != SBG_WIN && k++ < 4000) { toss((rand() % 200 - 100) / 40.f, (rand() % 200 - 100) / 70.f, .6f + rand() % 30 / 100.f, 60); next(60); } OK(g.state == SBG_WIN && g.score[g.won] >= g.target, "no end"); won[g.won]++; rounds += g.round; if (g.gain > big) big = g.gain; }
+    for (int n = 0; n < 60; n++) for (int b = 0; b < 3; b++) { fields(b); g.front = n / 2 & 1; sbg_start(&g, b, n & 1 ? 15 : 9); int k = 0; while (g.state != SBG_WIN && k++ < 4000) { toss((rand() % 200 - 100) / 40.f, (rand() % 200 - 100) / 70.f, .6f + rand() % 30 / 100.f, 60); next(60); } OK(g.state == SBG_WIN && g.score[g.won] >= g.target, "no end"); won[g.won]++; rounds += g.round; if (g.gain > big) big = g.gain; }
     printf("180 games: red %d, blue %d, %.1f rounds each, best round %d\n", won[0], won[1], rounds / 180., big); OK(won[0] > 50 && won[1] > 50, "one side always wins");
     printf(bad ? "%d FAILED\n" : "all fine\n", bad); return bad != 0;
 }

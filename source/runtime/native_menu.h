@@ -1349,10 +1349,11 @@ static void mad2_menu_on_endscene(u32 dev) {
     g_menu.last_frame_ns = now;
     u32 w = g_menu.dev_w ? g_menu.dev_w : 1024, h = g_menu.dev_h ? g_menu.dev_h : 768;
 
-    /* Lua mods run every frame even when the Nuklear menu is closed/disabled. */
-    mad2_lua_on_frame(dev, w, h, dt);
+    /* what the first game's minigames and story levels write on the screen; the mods' display comes on top of it */
     mad2_sb_hud(dev, w, h);
     mad2_mp_hud(dev, w, h);
+    /* Lua mods run every frame even when the Nuklear menu is closed/disabled. */
+    mad2_lua_on_frame(dev, w, h, dt);
 
     if (g_menu.enabled != 1) return;
     if (g_menu.toggle_pending) {

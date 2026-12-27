@@ -2,6 +2,14 @@
 
 ## 1.0 beta 2 rc8
 
+- **Windows: the 3D world was black or stood still while menus and sound went on**, with Shaders switched on. Microsoft's Direct3D is stricter than the one Linux uses and refused our shader programs. They now keep to its
+  rules, and one that is refused all the same costs only its own effect. Tried with a stand-in for Microsoft's Direct3D, not yet confirmed on a real Windows PC
+- Windows: on laptops with two graphics chips the game asks for the strong one. If it runs slowly, last-run.log now says on what the time goes, and names processor, graphics card and driver
+- **Debug camera, Drop Player**: the player lands on firm ground. The game puts him 15 feet in front of the camera, and where nothing is below that he fell out of the world for good; now it is the nearest ground, or the place he came
+  from if there is none. The Character Switcher's "back at the camera" does the same
+- **Fruit Magnet**: a pepper that has grown back comes to Gloria again, two seconds later. Before she had to be more than 60 feet away once
+- **Shuffleboard** (Madagascar 2005): every puck counts for its side, so a round can give points to both. In the original only the side whose puck lies deepest gets any; that is now a choice in its menu ("Leader scores"). The
+  dolphins, numbers and letters on the lanes no longer vanish depending on where one is, and the mods' display lies over the game's, not under it. The level is converted once more on the first start
 - Launcher: 16:10 resolutions (1280x800 for the Steam Deck, 1440x900, 1680x1050, 1920x1200, 2560x1600)
 - The game checks a few times after the start whether the finished 3D picture reaches the screen; if it does not, it goes on without the picture effects. The log now names the graphics card and driver
 - New cheats **Coin, Monkey, Durian, Cub and Fruit Repulser**, the reverse of the magnets: the things run away from you, slower than you run and not for ever. Codes: the magnet's code backwards. Also in Duty Free and in pause > Extras;

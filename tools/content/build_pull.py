@@ -3,7 +3,8 @@
 Cubs (Rites of Passage, "get the cubs", RoP_Cub.ai): a cub is caught by touching it and runs away from Alex at up to 45 feet a second. Only the one whose turn it is, once its close-up is over ($cutscene state 3).
   It changes to the behaviour of the close-up, which does nothing at 5, and slides to him through whatever is in between; once it is on its way it always arrives.
 Peppers (Pepper.ai, seven levels, for Gloria): the lines in front of the insertion are "she is the player", "it is there" and "nothing else is going on". Its own hovering, which sets the height again every frame,
-  has to stop meanwhile. A pepper that grows again goes back to its place when it is eaten, and is left alone there until she was away once: otherwise she would run off every five seconds.
+  has to stop meanwhile. A pepper goes back to its place when it is eaten, grows again there after five seconds and comes to her again two seconds later. By then her charge (up to five seconds) is over, so she can be
+  steered for a moment before the next one. (Until rc8 it stayed there until she had been more than 60 feet away: that looked as if the cheat worked only once.)
 Carrots and grass (Marty_GrassPickup.ai, two levels): they fly to him by themselves from 8 feet; with the cheat from 50. One that was on its way when his meter became full goes back to its place.
 Not touched: durians (build_durian.py), mangoes, the green peppers in the caves (they follow her anyway).
 The distance is made shorter, by 1 foot * the frame time in 1/60 s: 60 feet a second as seen from the player, however fast he is."""
@@ -53,7 +54,7 @@ def peppers(e):
     L.insert(51, f'''
         IF [G:Fruit_Magnet] >= 2 else out
         IF [$reset time] > 0 else pull
-        IF {AWAY} > 60 else out
+        IF [System.Script Timer] >= [$reset time] else out
         [$reset time] = 0
         pull:
         IF {AWAY} <= 50 else out
@@ -73,7 +74,7 @@ def peppers(e):
         IF {AWAY} <= 50 else on
         END
         on:''')
-    L.insert(217, '[$reset time] = 1')      # (it has grown again: inside the condition)
+    L.insert(217, '[$reset time] = ([System.Script Timer] + 2)')      # (it has grown again: inside the condition)
 
 
 def carrots(e):
