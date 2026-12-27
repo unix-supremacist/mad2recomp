@@ -5,7 +5,7 @@ local settings = require("settings")
 local CORNERS = { "top left", "top right", "bottom left", "bottom right" }
 local UNITS = { { "m/s", 1 }, { "km/h", 3.6 }, { "ft/s", 1 / 0.3048 }, { "mph", 2.236936 } } -- (a position is in meters)
 local cfg = settings.load("speedometer.cfg",
-    { corner = 1, size = 0, unit = 1, decimals = 1, speed = true, top = true, height = false }) -- size 0: by the height of the picture
+    { corner = 4, size = 0, unit = 1, decimals = 1, speed = true, top = true, height = false }) -- size 0: by the height of the picture
 
 local CHAIN = { 0x1C, 0x20, 0x148, 0x8, 0x160, 0x54 } -- from ActorInfoLib to the body of the one you play
 local WINDOW = 200 -- ms: the speed is the way of this last stretch

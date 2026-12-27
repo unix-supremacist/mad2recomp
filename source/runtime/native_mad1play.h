@@ -460,7 +460,7 @@ static void mp_hint(u32 dev, const char *say)
 }
 static void mad2_mp_hud(u32 dev, u32 w, u32 h)
 {
-    static M1Obj *l[2000]; int n = 0, i, z; mad2_no2d = mp_scene && mp.on && mp.run && mad2_ml.on && !mad2_paused();
+    static M1Obj *l[2000]; int n = 0, i, z; mad2_no2d = mp.on && mp.run > 0 && mad2_ml.on && !mad2_paused();          /* this game's torches and counters mean nothing here */
     if (mp.on && mp.nar > 1 && mad2_ml.on && mp.run >= 0 && (!mp.run || g_mv.now < 100) && h >= 64 && mp_begin(dev)) {      /* nothing to see until the scripts have begun (the level's own start would show for a second); not for longer than 8 s */
         static double t0; static u32 lv; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); double n0 = t.tv_sec + t.tv_nsec / 1e9; if (lv != mp.serial) { lv = mp.serial; t0 = n0; }
         if (n0 < t0 + 8) { struct mp_v2 q[4]; memset(q, 0, sizeof q); for (int k = 0; k < 4; k++) { q[k].p[0] = (k & 1 ? w : 0) - .5f; q[k].p[1] = (k & 2 ? h : 0) - .5f; q[k].p[3] = 1; q[k].c = 0xff000000u; }

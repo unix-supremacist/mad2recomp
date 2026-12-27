@@ -1,6 +1,6 @@
 # Changes
 
-## 1.0 beta 2 rc6 (not out yet)
+## 1.0 beta 2 rc6
 
 - Much faster: about 60 % more pictures a second than rc5 in The Watering Hole, and there now ahead of the PC version, also with 60 logic steps a second on both sides. Measured on Linux
 - New cheat Cub Magnet: in Rites of Passage the cubs that have to be caught come to Alex. Code: Lion, Pawprint, Lion, Pawprint, Flower, Lion, Flower, Lion; also in Duty Free and the pause menu
@@ -10,7 +10,8 @@
   side lies deeper. Every puck that counts shows its number, and at the end of a round they are counted one after the other. Aiming goes to 35 degrees to either side, as there
 - New mod Speedometer: your speed and top speed, in any corner, in m/s, km/h, ft/s or mph. After a mod by setlore
 - **The first game's story, to try out**: every level of Madagascar (2005) now also exists with its own scripts, scenes, people and tasks (launcher, First game level: the names with "(story)"). In them the
-  characters move and fight as in the first game. This is new and unfinished: expect tasks that hang and things that look wrong, and please report them. A level is played on its own, nothing is saved
+  characters move and fight as in the first game. This is new and unfinished: expect tasks that hang and things that look wrong, and please report them. Each level is played on its own; at its end the game
+  goes to the title
 - IGT Timer, Input Display and Player Coords HUD keep their settings after a restart
 - **Game logic** (launcher, Graphics page) can run at any fixed rate, to compare and to test: 30 to 240 steps a second in the launcher, any number from 10 to 1000 on the Graphics page. Off by default: one step for
   every picture. The logos at the start came late with it, after a black screen; fixed
