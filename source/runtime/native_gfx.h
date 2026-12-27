@@ -196,7 +196,7 @@ static void gfx_resolve(int effects) {
     u32 d = mad2_gfx.dev; int rw = mad2_gfx.rw, rh = mad2_gfx.rh;
     if (mad2_gfx.msrt) gfx_call(d, 34, 6, mad2_gfx.msrt, 0, mad2_gfx.color.surf, 0, 1, 0, 0, 0);
     if (!effects) { gfx_call(d, 34, 6, mad2_gfx.color.surf, 0, mad2_gfx.bb, 0, 2, 0, 0, 0); return; }
-    gfx_leaf_edges(0);                                /* or a driver may drop the passes below: they have no coverage of their own (seen on Windows: the world never came to the screen) */
+    gfx_leaf_edges(0);                                /* the passes below have no coverage of their own (DXVK looks after that itself, other Direct3D may not) */
     GFX1(mad2_gfx.block, 4);                          /* Capture */
     GFX2(d, 39, 0);
     gfx_state();
