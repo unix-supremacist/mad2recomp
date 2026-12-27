@@ -2,6 +2,7 @@
 
 ## 1.0 beta 2 rc8
 
+- Windows, some graphics cards: the 3D world stayed black or stood still under the menus with anti-aliasing on (probably fixed, not yet confirmed on such a card)
 - New cheats **Coin, Monkey, Durian, Cub and Fruit Repulser**, the reverse of the magnets: the things run away from you, slower than you run and not for ever. Codes: the magnet's code backwards. Also in Duty Free and in pause > Extras;
   of a magnet and its repulser the one switched on last works
 - Chaos Mode shuffles textures, texts and sounds for a while without the shuffle mods being switched on

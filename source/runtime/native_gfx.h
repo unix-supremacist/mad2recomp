@@ -149,7 +149,7 @@ static int gfx_create(u32 dev) {
 static void gfx_ps_const(unsigned reg, const float *v, unsigned n) { GFX4(mad2_gfx.dev, 109, reg, GP(v), n); }
 static void gfx_state(void) {
     u32 d = mad2_gfx.dev;
-    static const u32 rs[][2] = { {7, 0}, {14, 0}, {15, 0}, {22, 1}, {27, 0}, {28, 0}, {52, 0}, {168, 15}, {174, 0}, {194, 0}, {161, 1}, {206, 0} };
+    static const u32 rs[][2] = { {7, 0}, {14, 0}, {15, 0}, {22, 1}, {27, 0}, {28, 0}, {52, 0}, {168, 15}, {174, 0}, {194, 0}, {161, 1}, {206, 0}, {8, 3 /* solid */}, {152, 0 /* clip planes */}, {162, 0xffffffffu /* samples */} };
     for (unsigned i = 0; i < sizeof rs / sizeof *rs; i++) GFX3(d, 57, rs[i][0], rs[i][1]);
     for (u32 s = 0; s < 3; s++) {
         u32 filter = s == 2 ? 1 : 2;
@@ -191,10 +191,12 @@ static void gfx_next_jitter(void) {
 }
 
 /* our target -> back buffer. effects = 0 only copies (the game reads the back buffer in the middle of the world). */
+static void gfx_leaf_edges(int on);
 static void gfx_resolve(int effects) {
     u32 d = mad2_gfx.dev; int rw = mad2_gfx.rw, rh = mad2_gfx.rh;
     if (mad2_gfx.msrt) gfx_call(d, 34, 6, mad2_gfx.msrt, 0, mad2_gfx.color.surf, 0, 1, 0, 0, 0);
     if (!effects) { gfx_call(d, 34, 6, mad2_gfx.color.surf, 0, mad2_gfx.bb, 0, 2, 0, 0, 0); return; }
+    gfx_leaf_edges(0);                                /* or a driver may drop the passes below: they have no coverage of their own (seen on Windows: the world never came to the screen) */
     GFX1(mad2_gfx.block, 4);                          /* Capture */
     GFX2(d, 39, 0);
     gfx_state();
