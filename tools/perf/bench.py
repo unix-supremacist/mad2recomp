@@ -8,7 +8,7 @@ import argparse,glob,os,re,signal,subprocess,sys,time
 R=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ap=argparse.ArgumentParser(usage=__doc__); ap.add_argument('-l',default='Waterhole'); ap.add_argument('-b',default='2700:4:3'); ap.add_argument('-n',type=int,default=1)
 ap.add_argument('-e',action='append',default=[]); ap.add_argument('-p',action='store_true'); ap.add_argument('-E',default='cycles:u'); ap.add_argument('-c',default='',metavar='EVENTS'); ap.add_argument('-o',default='/dev/shm/mad2-bench'); ap.add_argument('-s',default='1920x1080'); ap.add_argument('-t',type=float,default=100); ap.add_argument('prog',nargs='+')
-A=ap.parse_args(); GAME=os.environ.get('GAME',''); EXE=os.environ.get('EXE',''); W,H=A.s.split('x')
+A=ap.parse_args(); GAME=os.environ.get('GAME') or sys.exit('GAME= the folder of the game'); EXE=os.environ.get('EXE',''); W,H=A.s.split('x')
 def end(p):      # the whole session: the game does not end by itself when its window is gone
     try: os.killpg(p.pid,signal.SIGKILL)
     except ProcessLookupError: pass

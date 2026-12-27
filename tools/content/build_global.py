@@ -39,13 +39,17 @@ more('Convoy_Mode', 'Convoy_Mode')      # how Convoy Chase was started, so that 
 for k in range(1, 15): more('Map_Open_%d' % k, 'Map_Open_%d' % k)      # place k of the map was entered once: open, whatever the story says (build_map.py; set and saved by native_cheatvars.h)
 more('Durian_Magnet', 'Cheat_DurianMagnet'); more('Marty_Kick', 'Cheat_MartyKick')      # (build_durian.py, build_kick.py)
 more('Skip_Monkeys', 'Cheat_SkipMonkeys'); more('Mort_Mangoes', 'Cheat_MortMangoes')      # (build_magnet.py, build_mort.py)
+half = e.value('Launch_Half', 0, src=u7); new['Launch_Half'] = 'Launch_Half'      # these five: see "Launch_Half" and "The story's place" below
+STORY = {'Story_Island': 'Save Point Island Fever', 'Story_Launch': 'Save_Point_P2L', 'Story_Climb': 'Alex_Platforming_Pt'}
+story_own = {k: e.value(k, 0, src=e.one('ValueInfo', n)) for k, n in STORY.items()}; new.update({k: k for k in STORY}); story_here = e.value('Story_Here', 0, src=u7); new['Story_Here'] = 'Story_Here'
+more('Cub_Magnet', 'Cheat_CubMagnet'); more('Fruit_Magnet', 'Cheat_FruitMagnet')      # (build_pull.py)
 album = e.one('ValueInfo', 'DF_Photo_Album')
 for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
 for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
     try: sc = e.script(u.name(si))
     except (Exception, SystemExit): continue
     pc = e.pcs(sc, 'OpChangeMembership', mirror)
-    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes', 'Cub_Magnet', 'Fruit_Magnet'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
 # pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
 item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
 one = None; done = 0
@@ -136,7 +140,7 @@ slot = next(pc for pc in e.pcs(sc, 'OpSetReference', e.one('ScriptReference', 'L
 e.insert(sc, first, [e.const(e.op(sc.ops[slot], {e.one('ScriptReference', 'Level_CoinCount'): vs, e.one('ScriptSet', 'CoinCollectedVals'): e.one('ScriptSet', 'MonkeyIDs')}), 100), e.const(e.op(sc.ops[ref + 1]), 0xffffffff)])
 # Launch_Half (build_launch.py): the free roam below and at the plane is one level, and Skipper changes sides without a load. What this script sets for a level when it is picked
 # (coins, monkeys, their counters) has to follow: 1 = ground, 2 = plane, 0 = nothing to do.
-sc, top, src = pause; half = e.value('Launch_Half', 0, src=u7); new['Launch_Half'] = 'Launch_Half'; add = e.pcs(sc, 'OpSetReference', e.one('ScriptReference', 'Level_CoinCount')); clear = min(e.pcs(sc, 'OpChangeMembership', e.one('ScriptSet', 'Level_AdditionalCoinCounts')))
+sc, top, src = pause; add = e.pcs(sc, 'OpSetReference', e.one('ScriptReference', 'Level_CoinCount')); clear = min(e.pcs(sc, 'OpChangeMembership', e.one('ScriptSet', 'Level_AdditionalCoinCounts')))
 def half_if(rel, n, br): o = e.const(e.op(sc.ops[src], {mode: half}, br=br), n); e.words.append(((o.ref, 0x2c), rel)); return o
 def side(coins):      # the lines from "coins of the level" on (not the third, *_GlobalRemoves: SaveInfoManager writes its whole list there, so the plane's saved list would be replaced by the ground's), and the other half's total
     at = [pc for pc in e.pcs(sc, 'OpChangeMembership', e.one('ScriptSet', 'CurrentLevel_Coins'), e.one('ScriptSet', coins))]; assert len(at) == 1 and at[0] + 3 in add, (at, add)
@@ -148,17 +152,15 @@ e.insert(sc, top, [half_if(4, 0, ('rel', len(ground) + len(plane) + 4)), half_if
 # The story's place in the island, the launch levels and Alex's climb is saved. Free roam and the replays set these numbers too, and the next save kept them: the climb counted as done in a story that was not
 # there yet. Now those levels work with numbers of their own (build_progress.py), and only a visit of the story brings them into the saved ones: before a save and when a level is left.
 # When a level is asked for: IF Story_Here { saved = own }; own = saved; Story_Here = 0; IF start_point <= 10 { IF the level is one of the three { Story_Here = 1 } }      (above 10: free roam, replays)
-STORY = {'Story_Island': 'Save Point Island Fever', 'Story_Launch': 'Save_Point_P2L', 'Story_Climb': 'Alex_Platforming_Pt'}
-own = {k: e.value(k, 0, src=e.one('ValueInfo', n)) for k, n in STORY.items()}; new.update({k: k for k in STORY}); here = e.value('Story_Here', 0, src=u7); new['Story_Here'] = 'Story_Here'
 keeper = e.script(next(u.name(a) for a in u.find('ScriptInfo') if (u.name(a) or '').endswith('/SaveGameManager_PC.ai'))); KV = {u.tstr[u.word(v + 0x2c)]: v for v in keeper.vars.values()}; pct = e.one('ValueInfo', 'SaveGame_CompletePct')
 line = next(pc for pc in e.pcs(keeper, 'OpSetValue', pct, KV['math scratch']) if pct not in e.reach(u.ptr(keeper.ops[pc] + 0x28)) and KV['math scratch'] in e.reach(u.ptr(keeper.ops[pc] + 0x28)))      # SaveGame_CompletePct = math scratch
 let = lambda a, b: e.op(keeper.ops[line], {pct: a, KV['math scratch']: b})
 def story_if(v, rel, n, br): o = e.const(e.op(pause[0].ops[pause[2]], {mode: v}, br=br), n); e.words.append(((o.ref, 0x2c), rel)); return o
-into_save = lambda: [story_if(here, 1, 1, ('rel', 4))] + [let(e.one('ValueInfo', n), own[k]) for k, n in STORY.items()]
-note = lambda n: e.const(e.op(next(o for o in sc.ops if u.obj_class(o) == 'OpSetValue' and e.one('ValueInfo', 'Cutscene State') in e.reach(o) and any(is_const(e, u.ptr(o + q), 0) for q in (0x28, 0x30) if u.ptr(o + q) in u.objects)), {e.one('ValueInfo', 'Cutscene State'): here}), n)
+into_save = lambda: [story_if(story_here, 1, 1, ('rel', 4))] + [let(e.one('ValueInfo', n), story_own[k]) for k, n in STORY.items()]
+note = lambda n: e.const(e.op(next(o for o in sc.ops if u.obj_class(o) == 'OpSetValue' and e.one('ValueInfo', 'Cutscene State') in e.reach(o) and any(is_const(e, u.ptr(o + q), 0) for q in (0x28, 0x30) if u.ptr(o + q) in u.objects)), {e.one('ValueInfo', 'Cutscene State'): story_here}), n)
 bnw = e.one('StringInfo', 'filename_BraveNewWild'); asked = next(pc for pc in e.pcs(sc, 'OpCheckReference', bnw, e.one('ScriptReference', 'Change Level')) if pc > first)
 is_level = [x for n in ('IslandFever', 'PrepareToLaunch', 'PrepareToLaunch_Plane') for x in (e.op(sc.ops[asked], {bnw: e.one('StringInfo', 'filename_' + n)}, br=('rel', 2)), note(1))]
-e.insert(sc, first, into_save() + [let(own[k], e.one('ValueInfo', n)) for k, n in STORY.items()] + [note(0), story_if(e.one('ValueInfo', 'start_point'), 0, 10, ('rel', 1 + len(is_level)))] + is_level)
+e.insert(sc, first, into_save() + [let(story_own[k], e.one('ValueInfo', n)) for k, n in STORY.items()] + [note(0), story_if(e.one('ValueInfo', 'start_point'), 0, 10, ('rel', 1 + len(is_level)))] + is_level)
 jeep = e.one('StringInfo', 'filename_JeepChase'); flow = next(o for o in sc.ops if u.obj_class(o) == 'OpFlow')
 off = e.const(e.op(next(o for o in sc.ops if u.obj_class(o) == 'OpSetValue' and e.one('ValueInfo', 'Cutscene State') in e.reach(o) and any(is_const(e, u.ptr(o + q), 0) for q in (0x28, 0x30) if u.ptr(o + q) in u.objects)), {e.one('ValueInfo', 'Cutscene State'): refs['Convoy_Mode']}), 0)
 e.insert(sc, first, [e.op(sc.ops[asked], {bnw: jeep}, br=('rel', 2)), e.op(flow, br=('rel', 2)), off])      # another level than Convoy Chase is asked for: Convoy_Mode = 0

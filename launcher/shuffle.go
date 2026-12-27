@@ -255,6 +255,29 @@ func shuffleClips() (r []mad1Clip) {
 	return
 }
 
+// plusSign draws the + the big letters of the first game do not have: hollow and as thick as they are.
+func plusSign(h int) *rgba {
+	const w, arm, half, line = 22, 9.5, 3.6, 1.8
+	m := &rgba{w: w, h: h, p: make([]uint8, 4*w*h)}
+	in := func(x, y, d float64) bool {
+		x, y = math.Abs(x-w/2), math.Abs(y-29)
+		return max(x, y) < arm-d && min(x, y) < half-d
+	}
+	for y := range h {
+		for x := range w {
+			n := 0
+			for i := range 16 {
+				px, py := float64(x)+(float64(i%4)+.5)/4, float64(y)+(float64(i/4)+.5)/4
+				if in(px, py, 0) && !in(px, py, line) {
+					n++
+				}
+			}
+			copy(m.p[4*(y*w+x):], []uint8{255, 255, 255, uint8(8 * n)}) // 128 = solid
+		}
+	}
+	return m
+}
+
 // shuffleHUD packs the pictures and the big letters of the first game into one picture for the score display:
 // 'SBHU' u32 width, height, entries; entry: char name[24], u16 x, y, w, h; then blue green red alpha per pixel. A letter's name is the letter itself.
 func shuffleHUD(tex map[string]*rgba) (out []byte, err error) {
@@ -299,7 +322,7 @@ func shuffleHUD(tex map[string]*rgba) (out []byte, err error) {
 	}
 	// the letters stand in rows of 51.2 pixels, each as wide as it is
 	m := get("fbigtxt")
-	for r, line := range map[int]string{0: "!", 1: "./0123456789:;<", 2: "=>?@ABCDEFG", 3: "HIJKLMNOPQ", 4: "RSTUVWXYZ", 5: "", 6: "klmnopqrstuv", 7: "wxyz"} {
+	for r, line := range map[int]string{0: ",-", 1: "./0123456789:;<", 2: "=>?@ABCDEFG", 3: "HIJKLMNOPQ", 4: "RSTUVWXYZ", 5: "", 6: "klmnopqrstuv", 7: "wxyz"} {
 		y0, y1 := r*m.h/10, (r+1)*m.h/10
 		var runs [][2]int
 		open := false
@@ -317,10 +340,18 @@ func shuffleHUD(tex map[string]*rgba) (out []byte, err error) {
 			open = ink
 		}
 		if r == 5 { // ] ^ ` stand before the small letters
-			if len(runs) < 10 {
+			line = "abcdefghij"
+		}
+		if r == 0 && len(runs) > 0 { // ! at the start, a comma and - at the end, between them marks of more than one piece; no +
+			put("!", m, runs[0][0], y0, runs[0][1]-runs[0][0], y1-y0)
+			p := plusSign(y1 - y0)
+			put("+", p, 0, 0, p.w, p.h)
+		}
+		if r == 0 || r == 5 {
+			if len(runs) < len(line) {
 				golfFail("letters not as expected")
 			}
-			runs, line = runs[len(runs)-10:], "abcdefghij"
+			runs = runs[len(runs)-len(line):]
 		}
 		if len(runs) < len(line) {
 			golfFail("row %d of the letters: %d instead of %d", r, len(runs), len(line))

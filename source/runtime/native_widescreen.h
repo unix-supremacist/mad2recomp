@@ -172,6 +172,7 @@ static void mad2_ws_sprite_world(float t) {
     }
 }
 
+static float mad2_ws_tanv, mad2_ws_view[16];         /* of the picture as it is drawn: tangent of half the angle from top to bottom, and the view (numbers over things, native_mad1shuffle.h) */
 static float mad2_mp_fov, mad2_mp_view[16];          /* the first game's cameras (native_mad1play.h): degrees across at 4:3, 0 = this game's own; the view, 16 numbers from the start of `ctx` */
 /* Widen the context at `ctx` (hfov at +0x48, aspect at +0x4c). Returns 1 when it changed, with the old values in *oh/*oa. */
 static int mad2_ws_apply(u32 ctx, float t, float *oh, float *oa) {
@@ -181,7 +182,7 @@ static int mad2_ws_apply(u32 ctx, float t, float *oh, float *oa) {
     const float d2r = 0.017453292f;
     float tan_v = tanf(hfov * 0.5f * d2r) / game_aspect;            /* tan(vertical half-angle) */
     if (mad2_ws.fov_scale > 0.1f && mad2_ws.fov_scale != 1.f) tan_v = tanf(atanf(tan_v) * mad2_ws.fov_scale);
-    float nh = 2.f * atanf(tan_v * t) / d2r;
+    float nh = 2.f * atanf(tan_v * t) / d2r; mad2_ws_tanv = tan_v; memcpy(mad2_ws_view, xrc_mem + ctx, 64);
     if (!(nh > 1.f && nh < 179.f)) return 0;
     if (fabsf(nh - hfov) < 1e-4f && fabsf(t - game_aspect) < 1e-5f) return 0;   /* already applied */
     if (mad2_ws.verbose || fabsf(mad2_ws.last_aspect - t) > 0.05f) {

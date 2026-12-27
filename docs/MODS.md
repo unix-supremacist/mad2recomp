@@ -15,6 +15,7 @@ The shipped mods replace the features that used to live inside the C overlay:
 |---|---|
 | `mods/player_coords_editor.lua` | Player Coords editor menu page (live X/Y/Z editing) |
 | `mods/fps_counter.lua` | FPS counter: any corner, text size, optionally the slowest frame of the last second (settings page, `mods/data/fps_counter.cfg`) |
+| `mods/speedometer.lua` | Speedometer: speed over the ground, top speed, optionally how fast you rise or fall; any corner, four units (settings page, `mods/data/speedometer.cfg`). After setlore's mod |
 | `mods/player_coords_hud.lua` | mad2playercoords-style X/Y/Z HUD overlay + its settings page |
 | `mods/live_cheats.lua` | Live Cheats page: new recomp cheat variables (`Cheat_*`) **and** the original 18 in-memory cheats from mad2debugmenu |
 | `mods/save_editor.lua` | Save Editor page: save_game0..9 cheats, story progress, coins, CRC32 footer |
@@ -31,6 +32,7 @@ Shared libraries:
 | Library | What it does |
 |---|---|
 | `mods/lib/level.lua` | `require("level")` → tracks the current level from generic `file_open` events; `level.current()`, `level.lower()`, `level.is(name)` |
+| `mods/lib/settings.lua` | `require("settings")` → `load("name.cfg", defaults)` gives a table with the settings of the last time, `keep(cfg)` at the end of a page's `render` writes them if something changed |
 | `mods/lib/effects.lua` | `require("effects").new()` → reusable effect registry/timer (`register`, `trigger`, `clear`, `tick`, `active`, `pick_weighted`) |
 
 ## Mods menu (Nuklear)

@@ -211,8 +211,8 @@ static void mad2_mad1_shuffle(void) {
     float mx = 0, my = 0, tx = 0; for (int i = 0; i < 4; i++) { float a = mad2_sb_stick[i][0] / 32767.f, b = mad2_sb_stick[i][1] / 32767.f, c = mad2_sb_stick[i][2] / 32767.f; if (fabsf(a) > .25f) mx = a; if (fabsf(b) > .25f) my = b; if (fabsf(c) > .25f) tx = c; }
     if (bt & 4) mx = -1;
     if (bt & 8) mx = 1;
-    if (bt & 0x100) tx = -1;
-    if (bt & 0x200) tx = 1;
+    if (bt & 0x100) tx = -1.f / 3;
+    if (bt & 0x200) tx = 1.f / 3;
     static int hx, hy; int sx = mx > .5f ? 1 : mx < -.5f ? -1 : 0, sy = bt & 1 || my > .5f ? -1 : bt & 2 || my < -.5f ? 1 : 0, ex = sx != hx ? sx : 0, ey = sy != hy ? sy : 0; hx = sx; hy = sy;
     int press = (down & 0x1000) != 0, back = (down & 0x2000) != 0; mad2_sb_auto(&press);
     { u32 who, b, h, ph; const float *o = mad2_sb.org[sb_u.board]; if (mad2_sb_player(&who, &b, &h, &ph)) {                  /* the player's own body comes along unseen; below the board the game would take it for lost and stop its camera */
@@ -257,20 +257,24 @@ static void mad2_mad1_shuffle(void) {
           if (g->board == SBB_ICE) { if (SB_AT(.2)) mad2_sb_snd("icebeargrumble", .8f, 0); if (SB_AT(1.)) mad2_sb_snd("icebearsmack", 1, 0); }
           if (g->board == SBB_TIKI && SB_AT(.6)) mad2_sb_snd("puckflameout", .8f, 0);
           tf = t < 9 ? t : 0; }
-        if (g->events & SBE_ROUND && g->gainer >= 0) { char c[12] = "chaching"; if (g->gain > 1) snprintf(c, sizeof c, "chaching%d", g->gain > 5 ? 5 : g->gain); mad2_sb_snd(c, .9f, 0); }
+        if (g->events & SBE_ADD) { char c[12] = "chaching"; if (g->gain > 1) snprintf(c, sizeof c, "chaching%d", g->gain > 5 ? 5 : g->gain); mad2_sb_snd(c, .9f, 0); }
+        { static int zone; int n = g->state == SBG_SLIDE || g->state == SBG_SHOW ? sbg_counts(g, g->now) : 0; if (g->events & SBE_TOSS) zone = 0; if (n && n != zone) mad2_sb_snd("chachingscoreareas", .7f, 0), zone = n; }          /* over the next field */
         if (g->events & SBE_WIN) mad2_sb_snd("victorymusic", 1, 0);
         if (g->events & SBE_REST) {
-            int n = p->st == SBP_LIVE ? sbg_points(g, p->x, p->z) : 0;
+            int n = sbg_counts(g, g->now);          /* only what it is really worth: behind a puck of the other side that is nothing */
             if (n == 4 && g->board != SBB_TIKI) mad2_sb_say(g->side, "Hanger! 4 points");
             else if (n) mad2_sb_say(g->side, n > 1 ? "%d points" : "%d point", n);
+            else if (p->st == SBP_LIVE) mad2_sb_say(g->side, "Behind %s", sb_who[sb_u.who[!g->side]]);
             else mad2_sb_say(g->side, p->st == SBP_FOUL ? "Foul!" : "Off the board!");
         }
-        if (g->events & SBE_ROUND) { if (g->gainer >= 0) mad2_sb_say(g->gainer, "%s +%d", sb_who[sb_u.who[g->gainer]], g->gain); else mad2_sb_say(-1, "No points"); sb_u.msgt = 3.4f; }
+        if (g->events & SBE_ROUND && !g->ntally) mad2_sb_say(-1, "No points");
+        if (g->events & SBE_ADD) { mad2_sb_say(g->gainer, "%s +%d", sb_who[sb_u.who[g->gainer]], g->gain); sb_u.msgt = 1.1f; }
+        if (g->state == SBG_AIM && st != SBG_AIM && g->thrown == 7) mad2_sb_say(g->side, "Final puck!");
         for (int i = 0; i < 8; i++) {
             const struct sb_puck seen = sbg_seen(g, g->p + i), *q = &seen; if (q->st == SBP_WAIT ? i != g->now : q->st == SBP_GONE) continue;
             float x = q->st == SBP_WAIT ? g->x : q->x, z = q->z, up = q->y, yaw = q->st == SBP_WAIT ? g->aim * .01745f : q->yaw;
             if (q->st == SBP_WAIT && !(i == g->now && g->state <= SBG_RUN)) continue;
-            if (g->state == SBG_COUNT && q->st == SBP_LIVE && q->side == g->gainer && z > sbg_deep(g, !g->gainer)) up += fabsf(sinf((float)g->t * 5)) * .5f;          /* these count */
+            if (g->state == SBG_COUNT && g->added && g->at < g->ntally && i == g->tally[g->at]) up += sinf((float)(g->t - .5) / (SB_TALLY - .5f) * 3.1416f) * .6f;          /* this one is being counted */
             if (q->st == SBP_FOUL) {
                 float t = q->t; int k = 9 + (i & 3); used[k] = 1;
                 if (g->board == SBB_POOL) { float c = t < .9f ? 7 * (1 - t / .9f) : t < 1.2f ? 0 : (t - 1.2f) * 6; if (t > 1.2f) up = c; mad2_sb_at(k, SB_CLAW, x, c + .3f, z, 0); }
@@ -300,7 +304,10 @@ static void mad2_mad1_shuffle(void) {
             else if (p->st == SBP_FOUL) mad2_sb_cam(p->x * .5f, 4.5f, z - 9, p->x, .8f, z, 0, dt, 4);
             else mad2_sb_cam(0, 8.5f, 76, 0, 0, 89, 0, dt, 3);
             break; }
-        case SBG_COUNT: on = 0; mad2_sb_cam(0, 8.5f, 76, 0, 0, 89, 0, dt, 3); break;
+        case SBG_COUNT: on = 0;          /* from puck to puck */
+            if (g->at < g->ntally) { const struct sb_puck *q = g->p + g->tally[g->at]; mad2_sb_cam(q->x * .5f, 4.2f, q->z - 8, q->x, .4f, q->z, 0, dt, 9); }
+            else if (!g->ntally) mad2_sb_cam(0, 8.5f, 76, 0, 0, 89, 0, dt, 3);
+            break;
         case SBG_WIN: { me = sb_u.who[g->won]; R = 14 + me; mad2_sb_play(me, "win", 1, 0); mad2_sb_at(R, SB_PARTS, 0, 0, 0, 3.1416f); mad2_sb_cam(0, 1.9f, -5.5f, 0, 1.3f, 0, 0, dt, 5); for (int i = 0; i < 9; i++) used[i] = 0; break; }
         }
         used[R] = on;
@@ -366,6 +373,13 @@ static float mad2_sb_text(float x, float y, float size, float at, u32 col, const
 #define SB_RED 0xffff6a5au
 #define SB_BLUE 0xff7fbcffu
 #define SB_GOLD 0xffffd860u
+/* where a point of the lane is in the picture, in 480ths of the height; returns the size of a meter there, 0 = behind the camera. With the view the picture was drawn with (sb_u.eye is a picture ahead) */
+static float mad2_sb_see(float x, float up, float z, float *sx, float *sy) {
+    const float *o = mad2_sb.org[sb_u.board], *m = mad2_ws_view, p[3] = { o[0] + x, o[1] + sbg_h(&sb_g, x, z) + up, o[2] + z }; float v[3];
+    for (int i = 0; i < 3; i++) v[i] = p[0] * m[i] + p[1] * m[4 + i] + p[2] * m[8 + i] + m[12 + i];
+    if (mad2_ws_tanv < .05f || v[2] > -.5f) return 0;          /* (it looks along -z) */
+    float k = 240 / (-v[2] * mad2_ws_tanv); *sx = sb_W / 2 + (mad2_mirror_active() ? -v[0] : v[0]) * k; *sy = 240 - v[1] * k; return k;
+}
 static void mad2_sb_panel(float x, float y, float w, float h) { mad2_sb_pic("top", x, y, w, h * .4f, 0xf0ffffffu); mad2_sb_pic("mid", x, y + h * .4f, w, h * .3f, 0xf0ffffffu); mad2_sb_pic("bottom", x, y + h * .7f, w, h * .3f, 0xf0ffffffu); }
 static void mad2_sb_draw(void) {
     static const char *const bn[3] = { "Pool", "Tiki", "Ice" }; const u32 sc[2] = { SB_RED, SB_BLUE }, W = 0xffffffffu; char s[80], pk[8];
@@ -389,12 +403,19 @@ static void mad2_sb_draw(void) {
         mad2_sb_text(x + 12, 21, 32, 0, sc[i], sb_who[sb_u.who[i]]); snprintf(s, sizeof s, "%d", g->score[i]); mad2_sb_text(x + 164, 14, 46, 1, W, s);
         snprintf(pk, sizeof pk, "puck%d%c", g->board, i ? 'b' : 'r'); for (int k = 0; k < left; k++) mad2_sb_pic(pk, x + 10 + k * 30, 62, 26, 26, 0xffffffffu);
     }
+    if (g->state != SBG_COUNT && g->state != SBG_WIN) for (int i = 0; i < 2; i++) { int n = sbg_worth(g, i); if (n) snprintf(s, sizeof s, "+%d", n), mad2_sb_text(i ? Rr - 12 : L + 164, 58, 32, 1, sc[i], s); }          /* what the board is worth now */
+    for (int i = 0; i < 8; i++) {          /* over every puck that counts now: its number, as in the first game */
+        const struct sb_puck q = sbg_seen(g, g->p + i); int n = g->state == SBG_WIN ? 0 : sbg_counts(g, i), at = 0; float x, y, k; if (!n) continue;
+        if (g->state == SBG_COUNT) { for (at = 0; at < g->ntally && g->tally[at] != i; at++) {} if (at < g->at || at >= g->ntally || (at == g->at && g->added)) continue; }          /* (added: the big number says it) */
+        if (!(k = mad2_sb_see(q.x, (i == g->now && (g->state == SBG_SLIDE || g->state == SBG_SHOW) ? 2.9f : 1.1f) + q.y, q.z, &x, &y))) continue;          /* (above the head of the one who rides on it) */
+        float z = k * .95f; z = z < 20 ? 20 : z > 58 ? 58 : z; snprintf(s, sizeof s, "%d", n); mad2_sb_text(x, y - z * .8f, z, .5f, sc[q.side], s);
+    }
     snprintf(s, sizeof s, "to %d", g->target); mad2_sb_text(mid, 16, 34, .5f, W, s);
     if (g->state == SBG_POWER || g->state == SBG_RUN) {
         float w = 220, x = mid + (g->side ? -180 : 180) - w / 2, y = 352, m = g->state == SBG_RUN ? g->power : g->meter; mad2_sb_pic("bamboo", x - 8, y - 5, w + 16, 34, 0xffffffffu);
         mad2_lua_draw_rect_raw(sb_dev, x * sb_k, y * sb_k, w * sb_k, 24 * sb_k, 0xb0203040u);
         for (int i = 0; i < 48; i++) { float t = (i + .5f) / 48; if (t > m) break; int hot = (int)(t * 255); mad2_lua_draw_rect_raw(sb_dev, (x + i * w / 48) * sb_k, y * sb_k, (w / 48 - 1) * sb_k, 24 * sb_k, 0xff000000u | (u32)(80 + hot * 175 / 255) << 16 | (u32)(220 - hot * 150 / 255) << 8 | 48u); }
-        { float v = sqrtf(2 * SB_BRAKE * 32.9f); float one = sqrtf((v - SB_VMIN) / SB_VRANGE); mad2_lua_draw_rect_raw(sb_dev, (x + one * w - 1) * sb_k, (y - 3) * sb_k, 3 * sb_k, 30 * sb_k, 0xffffffffu); }          /* from here on it is no foul */
+        { float z = 33; for (int i = 0; i < g->nf; i++) if (g->f[i].points == 0) z = g->f[i].z1 + SB_BOX; float v = sqrtf(2 * SB_BRAKE * z), one = sqrtf((v - SB_VMIN) / SB_VRANGE); mad2_lua_draw_rect_raw(sb_dev, (x + one * w - 1) * sb_k, (y - 3) * sb_k, 3 * sb_k, 30 * sb_k, 0xffffffffu); }          /* from here on it is no foul */
         mad2_sb_pic("marker", x + m * w - 13, y - 25, 26, 26, 0xffffffffu);
     }
     if (g->state == SBG_AIM) { const int first = g->round == 1 && g->thrown < 2; mad2_sb_text(mid, 440, 30, .5f, W, mad2_kb_used ? first ? "A / D: move    Q / E: turn    Enter: Power" : "Enter: Power" : first ? "Stick: move    LB / RB: turn    {A} Power" : "{A} Power"); }

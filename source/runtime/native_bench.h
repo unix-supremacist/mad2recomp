@@ -87,7 +87,7 @@ static int bn_tick(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {      /* 1: 
     if (mad2_bn.started && (bn_part == 1 || bn_part == 2)) { bn_still++; c->eip = rd32(c->esp); c->esp += 4; return 1; }
     { static double last; double now = mad2_t60_now(); if (!mad2_bn.started || bn_part == 0) { double d = 1.0 / 60 - (now - last); if (last > 0 && d > 0) mad2_clock_ahead += d; } last = now; }      /* intros run by the clock */
     u32 core = c->ecx, el = call_guest_ecx(mad2_eng.timer, rd32(core + 0x30), 0, 0, 0, 0, (c->esp - 0x800) & ~15u);
-    GF(core + 0x38) = (float)(el * 3.814697265625e-6 - 1.0 / 60); t60_ticks++; t60_run(c, target, call, 1);
+    GF(core + 0x38) = (float)(el * 3.814697265625e-6 - 1.0 / 60); t60_ticks++; t60_run(c, target, call);
     return 1;
 }
 static int bn_draw(XCtx *c) {      /* 1: this picture is left out */

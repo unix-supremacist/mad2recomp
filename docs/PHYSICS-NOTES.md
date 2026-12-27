@@ -54,8 +54,12 @@ and 24/s at 25 fps, original PC script at 25 fps 24..25/s. Without the hop chang
 
 ## 4. For comparison: 60 logic steps a second (`source/runtime/native_tick60.h`, off by default, 2026-12-26)
 setlore's fix for the mod loader (mad2fps), rebuilt: the game's events and scripts run only when a 60th of a second is over, however many pictures are drawn; the pictures between two steps are moved on by the last movement.
-`MAD2_TICK60=1` (launcher: Game logic, Graphics page: "60 fps logic (to compare)"), `MAD2_TICK60_SMOOTH=0` without the movement in between, `MAD2_TICK60_SLIDE=1`. It cures every fixed amount per frame at once, also those not known yet,
+`MAD2_TICK60=1` (launcher: Game logic, Graphics page: "60 fps logic (to compare)"), `MAD2_TICK60_SMOOTH=0` without the movement in between. It cures every fixed amount per frame at once, also those not known yet,
 and costs the smoothness and quick answer of a real high frame rate. The fixes above stay the ordinary way. At 240 fps: 250 steps for 1000 pictures.
+
+**The jump boost (landing slide)**, a bug of the original at any frame rate, is taken out in both ways of running the logic since 2026-12-27: when a step ends exactly at the ground, the next one turns the whole fall into speed forward
+(9 m/s become 20) and the player slides on. Seen from outside (`t60_run`): falling faster than 6 m/s before a step, not after it, faster sideways by more than 1 m/s and about as fast in all: then the speed sideways is put back. setlore counted
+11 % of the original's landings at 60 fps and 26 % at 240. `MAD2_LANDING_SLIDE=1` (menu: Graphics) = as in the original, `MAD2_LANDING_LOG=1` lists the landings.
 
 The **debug camera** moved a fixed amount per frame in every level; `tools/content/build_freecam.py` multiplies it with the frame time.
 

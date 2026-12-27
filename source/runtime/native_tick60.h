@@ -1,6 +1,7 @@
 /* An option to compare with, off by default: the game's logic runs exactly 60 times a second whatever the frame rate, and the pictures in between show moving things and the camera
- * part of the way. MAD2_TICK60=1 (launcher: 60 fps logic; menu: Graphics). MAD2_TICK60_SMOOTH=0: no pictures in between, MAD2_TICK60_SLIDE=1: Alex slides on after a landing as in the
- * original. The recomp's own way is one step per picture and every line that counted pictures corrected (docs/PHYSICS-NOTES.md).
+ * part of the way. MAD2_TICK60=1 (launcher: 60 fps logic; menu: Graphics). MAD2_TICK60_SMOOTH=0: no pictures in between.
+ * The recomp's own way is one step per picture and every line that counted pictures corrected (docs/PHYSICS-NOTES.md).
+ * One thing works in both ways, always on: no speed boost out of a landing (t60_run). MAD2_LANDING_SLIDE=1 brings it back as in the original (menu: Graphics), MAD2_LANDING_LOG=1 lists the landings.
  * After mad2fps.dll, a mod for the original game by setlore (its way of doing it, its checks and its numbers); here without its sound fixes, which the recomp has in its own way.
  *
  * The main loop calls igInsightCore::handleEvents (clock, input, then all managers: scripts, characters, physics, camera, sprites), then drawFrame. The first is left out until 1/60 s is over;
@@ -21,43 +22,46 @@ static int t60_ok(u32 a, u32 n) {
 }
 static void mad2_eng_init(void) {
     const char *e; const char *core = "igInsight.dll", *al = "AlchemyCommonLib.dll";
-    mad2_eng.on = (e = getenv("MAD2_TICK60")) && *e == '1'; mad2_eng.smooth = !((e = getenv("MAD2_TICK60_SMOOTH")) && *e == '0'); mad2_eng.slide = (e = getenv("MAD2_TICK60_SLIDE")) && *e == '1';
+    mad2_eng.on = (e = getenv("MAD2_TICK60")) && *e == '1'; mad2_eng.smooth = !((e = getenv("MAD2_TICK60_SMOOTH")) && *e == '0'); mad2_eng.slide = ((e = getenv("MAD2_LANDING_SLIDE")) || (e = getenv("MAD2_TICK60_SLIDE"))) && *e == '1';
     u32 t = mad2_oob_export(core, "?handleEvents@igInsightCore@Insight@Gap@@QAEXXZ"), d = mad2_oob_export(core, "?drawFrame@igInsightCore@Insight@Gap@@QAEXXZ");
     mad2_eng.timer = mad2_oob_export("igCore.dll", "?getElapsedTicks@igTimer@Core@Gap@@QBEIXZ"); mad2_eng.scene = mad2_oob_export(al, "?_curScene@sceneState@AlchemyCommonLib@Gap@@0PAV123@A");
     mad2_eng.state = mad2_oob_export(al, "?_traverseStateVec@sceneState@AlchemyCommonLib@Gap@@0HA"); mad2_eng.viewport = mad2_oob_export("ViewportInfoLib.dll", "?getDefaultViewport@ViewportInfo@TFBViewportInfo@Gap@@SAPAV123@XZ");
     if (!t || !d || !mad2_eng.timer || !mad2_eng.scene || !mad2_eng.state || !mad2_eng.viewport || rd32(t) != 0x5608ec83u || rd32(d) != 0x560cec83u) { fprintf(stderr, "mad2-tick60: another engine, not available\n"); return; }
     mad2_eng.tick = t; mad2_eng.draw = d; mad2_eng.place = mad2_oob_export("PlacementRTLib.dll", "?update@PlacementRTManager@TFBPlacement@Gap@@UAEXXZ");
-    if (mad2_eng.on) fprintf(stderr, "mad2-tick60: 60 steps a second%s%s\n", mad2_eng.smooth ? ", smooth pictures" : "", mad2_eng.slide ? ", landing slide as shipped" : "");
+    if (mad2_eng.on) fprintf(stderr, "mad2-tick60: 60 steps a second%s\n", mad2_eng.smooth ? ", smooth pictures" : "");
+    if (mad2_eng.slide) fprintf(stderr, "mad2-tick60: speed boosts out of a landing as in the original\n");
 }
 static double t60_base, t60_last, t60_avg = T60; static int t60_fast, t60_drawn = 1; static u32 t60_ticks; static unsigned long t60_skipped;
 static float t60_dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
-/* The landing slide of the original: when a step ends exactly at the ground, the next one turns the whole fall into speed forward. Seen from outside: falling before, not after, faster sideways,
+/* The landing slide (jump boost) of the original: when a step ends exactly at the ground, the next one turns the whole fall into speed forward. Seen from outside: falling before, not after, faster sideways,
  * and as fast in all as before. Then the speed sideways is put back. */
 static u32 t60_speed(void) {      /* of the player: current level -> ... -> its ActorInfo -> body */
-    static const u32 way[] = { 0x1a030, 0x1c, 0x20, 0x148, 8, 0x160 }; Module *m = module_by_name("ActorInfoLib.dll"); if (!m) return 0;
+    static const u32 way[] = { 0x1a030, 0x1c, 0x20, 0x148, 8, 0x160 }; static Module *m; if (!m && !(m = module_by_name("ActorInfoLib.dll"))) return 0;
     u32 a = m->base; for (int i = 0; i < 6; i++) { if (!t60_ok(a + way[i], 4)) return 0; a = rd32(a + way[i]); if (a < 0x10000u) return 0; }
     return t60_ok(a + 0x58, 12) ? a + 0x58 : 0;
 }
-static void t60_run(XCtx *c, u32 target, void (*call)(XCtx *, u32), int fix) {
-    u32 v = fix && !mad2_eng.slide ? t60_speed() : 0; float w[3], n[3]; if (v) memcpy(w, xrc_mem + v, 12);
+static void t60_run(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
+    u32 v = t60_speed(); float w[3], n[3]; if (v) memcpy(w, xrc_mem + v, 12);
     call(c, target);
     if (!v || !(w[1] < -6) || t60_speed() != v) return;
     memcpy(n, xrc_mem + v, 12); if (!(n[1] > 0.4f * w[1] && n[1] < 4)) return;
-    float h = sqrtf(w[0] * w[0] + w[2] * w[2]), g = sqrtf(n[0] * n[0] + n[2] * n[2]);
-    if (g > h + 1 && t60_dot(n, n) > 0.6f * t60_dot(w, w)) { h /= g; for (int i = 0; i < 3; i++) n[i] *= h; memcpy(xrc_mem + v, n, 12); }
+    float h = sqrtf(w[0] * w[0] + w[2] * w[2]), g = sqrtf(n[0] * n[0] + n[2] * n[2]); int boost = g > h + 1 && t60_dot(n, n) > 0.6f * t60_dot(w, w);
+    static int lg = -1; if (lg < 0) lg = getenv("MAD2_LANDING_LOG") != NULL;
+    if (lg) fprintf(stderr, "mad2-landing: down %.1f, sideways %.1f -> %.1f%s\n", -w[1], h, g, !boost ? "" : mad2_eng.slide ? " BOOST" : " boost taken out");
+    if (boost && !mad2_eng.slide) { h /= g; for (int i = 0; i < 3; i++) n[i] *= h; memcpy(xrc_mem + v, n, 12); }
 }
 static void t60_tick(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
     double t = mad2_t60_now(), f = t - t60_last; t60_last = t; u32 core = c->ecx;
     if (f > 0 && f < 0.1) t60_avg += (f - t60_avg) * 0.05;
     if (t60_fast ? t60_avg > 0.0158 : t60_avg < 0.0148) { t60_fast = !t60_fast; t60_base = t - T60; }
-    if (!mad2_eng.on || !t60_fast || !t60_drawn) { t60_base = t; t60_drawn = 0; t60_ticks++; t60_run(c, target, call, mad2_eng.on); return; }
+    if (!mad2_eng.on || !t60_fast || !t60_drawn) { t60_base = t; t60_drawn = 0; t60_ticks++; t60_run(c, target, call); return; }
     double due = t - t60_base;
     if (due < T60) { t60_skipped++; c->eip = rd32(c->esp); c->esp += 4; return; }      /* not yet */
     if (due < 3 * T60) { t60_base += T60; due = T60; } else t60_base = t;                 /* behind by a little: one tick per picture until even. By a lot: one long step, like the game */
     u32 el = call_guest_ecx(mad2_eng.timer, rd32(core + 0x30), 0, 0, 0, 0, (c->esp - 0x800) & ~15u);
     GF(core + 0x38) = (float)(el * 3.814697265625e-6 - due);                                /* the game takes the time since this as the length of the frame */
-    t60_drawn = 0; t60_ticks++; t60_run(c, target, call, 1);
+    t60_drawn = 0; t60_ticks++; t60_run(c, target, call);
 }
 
 /* The matrices of the last tick and the one before, by object */
@@ -104,6 +108,10 @@ static void t60_fades(int fresh) {
     if (!white) { if (looked) return; looked = 1; Module *m = module_by_name("ViewerCommonLib.dll"); if (!m || (rd32(m->base + 0xcae3) & 0xffff) != 0x05d9 || rd32(m->base + 0xcae5) != m->base + 0xb1f44) return; white = m->base + 0xb1f44; was = GF(white); }
     if (fresh) was = GF(white); else GF(white) = was;
 }
+/* Movie clips in the picture (the logos): drawing a clip that is not loaded yet hides its sprite until the next tick, and drawing a hidden sprite closes its clip (flushSprite, ViewerCommonLib +0x1d760).
+ * The game draws once a tick, so by then the clip is loaded. With a second picture in the same tick it was closed again before it could load, over and over: black. So in the pictures of a tick after
+ * the first a hidden sprite is left alone (source/patches/ViewerCommonLib.clips.edit). After setlore's mad2fps.dll as well. */
+u32 mad2_t60_again;
 static void t60_draw(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
     static u32 put[T60N], faded; static float keep[T60N][16]; int n = 0; u32 fovat = 0; float fov = 0;
     if (!mad2_eng.on) { t60_seen_tick = 0; call(c, target); t60_drawn = 1; return; }
@@ -138,7 +146,7 @@ static void t60_draw(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
             }
         }
     }
-    call(c, target);
+    mad2_t60_again = !fresh; call(c, target); mad2_t60_again = 0;
     if (fovat) GF(fovat) = fov;
     while (n) { n--; memcpy(xrc_mem + put[n], keep[n], 64); }
     t60_drawn = 1;

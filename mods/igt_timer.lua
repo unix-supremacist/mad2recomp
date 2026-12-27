@@ -11,8 +11,8 @@ local DEFAULTS = {
     x = 20, y = 20, scale = 2, reset_vk = 0x78, reset_combo = 0x0030,
     show_igt = true, show_rta = true, show_playtime = true,
 }
-local cfg = {}
-for k, v in pairs(DEFAULTS) do cfg[k] = v end
+local settings = require("settings")
+local cfg = settings.load("igt_timer.cfg", DEFAULTS)
 
 local FILE_IGT = modloader.data_path("igttimer_igt.txt")
 local FILE_RTA = modloader.data_path("igttimer_rta.txt")
@@ -130,6 +130,7 @@ function mod.page_render(ui)
     if ui.button_row("Reset timer settings") then
         for k, val in pairs(DEFAULTS) do cfg[k] = val end
     end
+    settings.keep(cfg)
 end
 
 mod.page = { title = "IGT Timer", render = mod.page_render }

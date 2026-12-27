@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 R=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ap=argparse.ArgumentParser(usage=__doc__); ap.add_argument('-w',default='/dev/shm/mad2-profile'); ap.add_argument('-j',type=int,default=4); ap.add_argument('-s',default='count,lists,record')
 ap.add_argument('-l',default='BraveNewWild,ConvoyChase,IslandFever,MartyRace,Prepare2Launch,VolcanoRave,Watercaves,Waterhole,Wooing_Gloria,FixThePlane,DrMelman'); A=ap.parse_args()
-GAME=os.environ.get('GAME',''); LV=A.l.split(',')
+GAME=os.environ.get('GAME') or sys.exit('GAME= the folder of the game'); LV=A.l.split(',')
 LOOK='MAD2_AA=msaa8 MAD2_RENDER_SCALE=2.00 MAD2_LOOK=1 MAD2_SHADOW_RES=4096 MAD2_WII_CAVES=1 MAD2_ICONS=modern'.split()      # what the launcher sets for a new player
 def build(name,mode):
     t=f'{A.w}/{name}'; os.makedirs(t+'/launcher',exist_ok=True); os.makedirs(t+'/bin',exist_ok=True); os.makedirs(t+'/build',exist_ok=True)

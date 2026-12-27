@@ -7,8 +7,8 @@
 local mod = { id = "player_coords_hud", name = "Player Coords HUD", version = "1.0" }
 
 local DEFAULTS = { show_hud = true, x = 20, y = 140, scale = 2, show_x = true, show_y = true, show_z = true }
-local cfg = {}
-for k, v in pairs(DEFAULTS) do cfg[k] = v end
+local settings = require("settings")
+local cfg = settings.load("player_coords_hud.cfg", DEFAULTS)
 
 local CHAIN = { 0x1C, 0x20, 0x148, 0x8, 0x160, 0x54 }
 local state = { obj = 0, has_pos = false, px = 0, py = 0, pz = 0 }
@@ -74,6 +74,7 @@ function mod.page_render(ui)
         for k, val in pairs(DEFAULTS) do cfg[k] = val end
         log("player coords HUD defaults restored")
     end
+    settings.keep(cfg)
 end
 
 mod.page = { title = "Player Coords HUD", render = mod.page_render }

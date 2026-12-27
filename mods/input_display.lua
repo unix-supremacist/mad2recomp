@@ -14,8 +14,8 @@ local DEFAULTS = {
     show_rb = false, show_lt = false, show_rt = false, show_back = false,
     show_ls_click = false, show_rs_click = false,
 }
-local cfg = {}
-for k, v in pairs(DEFAULTS) do cfg[k] = v end
+local settings = require("settings")
+local cfg = settings.load("input_display.cfg", DEFAULTS)
 
 local ASSETS = {
     dpad = "assets/input_display/xbox_dpad.bmp",
@@ -152,6 +152,7 @@ function mod.page_render(ui)
     if ui.button_row("Reset Input Display defaults") then
         for k, val in pairs(DEFAULTS) do cfg[k] = val end
     end
+    settings.keep(cfg)
 end
 
 mod.page = { title = "Input Display", render = mod.page_render }

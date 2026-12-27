@@ -1,5 +1,5 @@
 /* Rules and physics of the first game's shuffleboard, without any of the game around it (test: tools/test/shuffle_rules_test.c).
- * From the first game's scripts: the toss formula, fields, turn order, scoring, foul zone, 9 or 15 points. Measured in the running original (tools/mad1/run_original.sh shuffle, tools/test/wine_track.py, pool board,
+ * From the first game's scripts: the toss formula, turn order, 9 or 15 points, how far one can aim, and what a puck is worth (StoppedPuck_RED/BLUE.AI, PuckTurnMasterNEW.AI: sbg_points, sbg_counts, the count). Measured in the running original (tools/mad1/run_original.sh shuffle, tools/test/wine_track.py, pool board,
  * 2026-12-24): 0.46 of the formula's speed really comes out, braking, the meter's course, the time before the toss, how much speed pucks keep when they hit each other. Mine: the same for the rails and the tiki head, and the
  * pull of the ice board's sides. Meters from the middle of the starting line; z leads down the lane, y up. Time runs in steps of SB_DT, so a toss ends the same at every frame rate. */
 #ifndef MAD2_NATIVE_MAD1SHUFFLE_RULES_H
@@ -18,7 +18,11 @@
 #define SB_PULL 9.8f                         /* ice: along the slope */
 #define SB_HALF 4.644f                       /* half the lane's width */
 #define SB_END 95.0f                         /* where the lane ends */
-#define SB_AIM 15.f                          /* degrees to either side */
+#define SB_AIM 35.f                          /* degrees to either side */
+#define SB_TURN 45.f                         /* degrees a second with the stick all the way; a button turns a third as fast */
+#define SB_BOX (2.375f * SB_FT)              /* half a puck's box, the thing that touches the fields */
+#define SB_AHEAD (1.5f * SB_FT)              /* so much deeper a puck may lie before the other side's stops counting */
+#define SB_TALLY 1.15f                       /* seconds for each puck that is counted */
 #define SB_SIDE (SB_HALF - SB_R)             /* how far a puck may be moved before the toss */
 #define SB_NZ 53
 #define SB_Z0 -10.32f
@@ -26,11 +30,11 @@
 enum { SBB_POOL, SBB_TIKI, SBB_ICE };
 enum { SBP_WAIT, SBP_LIVE, SBP_FALL, SBP_FOUL, SBP_GONE };          /* FALL: over the edge; FOUL: being taken away */
 enum { SBG_AIM, SBG_POWER, SBG_RUN, SBG_SLIDE, SBG_SHOW, SBG_COUNT, SBG_WIN };
-enum { SBE_HIT = 1, SBE_RAIL = 2, SBE_HEAD = 4, SBE_SPLASH = 8, SBE_FOUL = 16, SBE_REST = 32, SBE_ROUND = 64, SBE_WIN = 128, SBE_TOSS = 256 };
+enum { SBE_HIT = 1, SBE_RAIL = 2, SBE_HEAD = 4, SBE_SPLASH = 8, SBE_FOUL = 16, SBE_REST = 32, SBE_ROUND = 64, SBE_WIN = 128, SBE_TOSS = 256, SBE_ADD = 512 };
 struct sb_field { int points; float x0, x1, z0, z1; };
 struct sb_puck { int st, side; float x, z, y, vx, vz, vy, yaw, t, ox, oz, oy; };      /* o.: a step earlier, for drawing between two steps */
 struct sb_game {
-    int board, target, state, side, first, hammer, thrown, now, score[2], won, round, gain, gainer, events; double t, acc;
+    int board, target, state, side, first, hammer, thrown, now, score[2], won, round, gain, gainer, events, tally[8], ntally, at, added; double t, acc;      /* tally: the pucks that count, nearest first; at = the one whose turn it is */
     float x, aim, meter, power;
     struct sb_puck p[8]; struct sb_field f[12]; int nf;
     float h[SB_NZ][9];                       /* ice: height of the lane, every SB_DZ from SB_Z0 on, x = -4 to 4 (from the level) */
@@ -44,27 +48,27 @@ static float sbg_h(const struct sb_game *g, float x, float z) {
 static struct sb_puck sbg_seen(const struct sb_game *g, const struct sb_puck *p) {
     struct sb_puck q = *p; float u = (float)(g->acc / SB_DT); u = u < 0 ? 0 : u > 1 ? 1 : u; q.x = p->ox + (p->x - p->ox) * u; q.z = p->oz + (p->z - p->oz) * u; q.y = p->oy + (p->y - p->oy) * u; return q;
 }
-static int sbg_points(const struct sb_game *g, float x, float z) {      /* 0 = foul zone or before it */
-    float one = 32.9f; int best = 0, last = 0;
-    for (int i = 0; i < g->nf; i++) {
-        const struct sb_field *f = g->f + i; if (f->points == 1) one = f->z0;
-        if (f->points < 1 || f->points > 5) continue;
-        if (f->x1 - f->x0 > 6) { if (z >= f->z0 && f->points > last) last = f->points; }              /* across the whole lane: up to the next one */
-        else if (x >= f->x0 && x <= f->x1 && z >= f->z0 && z <= f->z1 && f->points > best) best = f->points;
+/* what a puck is worth that lies here. The fields it touches are asked in the order of the first game's scripts, and the first one decides: foul, 1, 2, hanger (4), 3, 4, 5. So a puck on a line has the lower number,
+ * and the hanger is a strip behind the end of the lane that a puck touches as soon as it sticks out over the edge. 0 = foul, or not even that far */
+static int sbg_points(const struct sb_game *g, float x, float z) {
+    static const signed char order[] = { 0, 1, 2, 9, 3, 4, 5 };
+    for (int k = 0; k < 7; k++) for (int i = 0; i < g->nf; i++) {
+        const struct sb_field *f = g->f + i; if (f->points != order[k] || x + SB_BOX < f->x0 || x - SB_BOX > f->x1 || z + SB_BOX < f->z0 || z - SB_BOX > f->z1) continue;
+        return order[k] == 9 ? 4 : order[k];
     }
-    if (z < one) return 0;
-    if (g->board != SBB_TIKI && z > SB_END - SB_R / 2 && z <= SB_END) return 4;                         /* the hanger: more than a quarter of the puck over the edge */
-    return best > last ? best : last ? last : 1;
+    return 0;
 }
-static float sbg_deep(const struct sb_game *g, int side) {
-    float d = -1; for (int i = 0; i < 8; i++) if (g->p[i].st == SBP_LIVE && g->p[i].side == side && sbg_points(g, g->p[i].x, g->p[i].z) > 0 && g->p[i].z > d) d = g->p[i].z; return d;
+/* what puck k counts right now: nothing while a puck of the other side lies deeper (or slides past it) */
+static int sbg_counts(const struct sb_game *g, int k) {
+    const struct sb_puck *p = g->p + k; if (p->st != SBP_LIVE) return 0;
+    for (int i = 0; i < 8; i++) if (g->p[i].st == SBP_LIVE && g->p[i].side != p->side && g->p[i].z >= p->z + SB_AHEAD) return 0;
+    return sbg_points(g, p->x, p->z);
 }
-/* what the board is worth right now: the side in front gets the fields of all its pucks that lie deeper than the other side's best */
-static int sbg_count(const struct sb_game *g, int *side) {
-    float a = sbg_deep(g, 0), b = sbg_deep(g, 1); int s = a > b ? 0 : 1, n = 0; float lim = s ? a : b; *side = -1; if (a < 0 && b < 0) return 0;
-    for (int i = 0; i < 8; i++) if (g->p[i].st == SBP_LIVE && g->p[i].side == s && g->p[i].z > lim) n += sbg_points(g, g->p[i].x, g->p[i].z);
-    if (n) *side = s;
-    return n;
+static int sbg_worth(const struct sb_game *g, int side) { int n = 0; for (int i = 0; i < 8; i++) if (g->p[i].side == side) n += sbg_counts(g, i); return n; }
+/* end of a round: the pucks that count, one after the other, the nearest first */
+static void sbg_tally(struct sb_game *g) {
+    g->ntally = g->at = g->added = 0; g->gainer = -1; g->gain = 0;
+    for (int i = 0; i < 8; i++) if (sbg_counts(g, i)) { int k = g->ntally++; for (; k > 0 && g->p[g->tally[k - 1]].z > g->p[i].z; k--) g->tally[k] = g->tally[k - 1]; g->tally[k] = i; }
 }
 static void sbg_turn(struct sb_game *g) {
     g->now = g->thrown; g->side = (g->first + g->thrown) & 1; struct sb_puck *p = g->p + g->now; memset(p, 0, sizeof *p); p->side = g->side; p->st = SBP_WAIT;
@@ -121,7 +125,7 @@ static void sbg_run(struct sb_game *g, float dt, float move, float turn, int pre
         switch (g->state) {
         case SBG_AIM:
             g->x += move * 20 * SB_FT * d; if (g->x > SB_SIDE) g->x = SB_SIDE; if (g->x < -SB_SIDE) g->x = -SB_SIDE;
-            g->aim += turn * 22.5f * d; if (g->aim > SB_AIM) g->aim = SB_AIM; if (g->aim < -SB_AIM) g->aim = -SB_AIM; break;
+            g->aim += turn * SB_TURN * d; if (g->aim > SB_AIM) g->aim = SB_AIM; if (g->aim < -SB_AIM) g->aim = -SB_AIM; break;
         case SBG_POWER: { float m = fmodf((float)g->t / SB_METER, 2); g->meter = m > 1 ? 2 - m : m; break; }
         case SBG_RUN:
             if (g->t < SB_RUNUP) break;
@@ -137,11 +141,19 @@ static void sbg_run(struct sb_game *g, float dt, float move, float turn, int pre
             int foul = 0; for (int i = 0; i < 8; i++) if (g->p[i].st == SBP_FOUL) { foul = 1; g->p[i].t += d; if (g->p[i].t > 2.6f) g->p[i].st = SBP_GONE; }
             if (foul || g->t < 1.6) break;
             if (g->thrown < 8) { sbg_turn(g); break; }
-            g->gain = sbg_count(g, &g->gainer); if (g->gainer >= 0) { g->score[g->gainer] += g->gain; g->first = g->gainer; g->hammer = g->gainer ? 0 : 1; } else g->first = g->hammer ? 1 : 0;
-            g->state = SBG_COUNT; g->t = 0; g->events |= SBE_ROUND; break; }
+            sbg_tally(g); g->state = SBG_COUNT; g->t = 0; g->events |= SBE_ROUND; break; }
         case SBG_COUNT:
-            if (g->t < 3.5) break;
-            if (g->gainer >= 0 && g->score[g->gainer] >= g->target) { g->won = g->gainer; g->state = SBG_WIN; g->t = 0; g->events |= SBE_WIN; return; }
+            if (g->at < g->ntally) {
+                struct sb_puck *p = g->p + g->tally[g->at];
+                if (!g->added && g->t >= .5) { g->added = 1; g->gainer = p->side; g->gain = sbg_points(g, p->x, p->z); g->score[p->side] += g->gain; g->events |= SBE_ADD; }
+                if (g->t < SB_TALLY) break;
+                p->st = SBP_GONE; g->at++; g->added = 0; g->t = 0;
+                if (g->score[p->side] >= g->target) { g->won = p->side; g->state = SBG_WIN; g->events |= SBE_WIN; return; }
+                break;
+            }
+            if (g->t < (g->ntally ? .4 : 2.6)) break;
+            /* who scored last begins, the other one has the hammer; nobody: the one with the hammer begins */
+            if (g->gainer >= 0) { g->first = g->gainer; g->hammer = !g->gainer; } else g->first = g->hammer;
             sbg_round(g); break;
         }
     }

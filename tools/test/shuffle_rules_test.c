@@ -20,11 +20,11 @@ static struct sb_puck *toss(float x, float aim, float power, float fps) {
 }
 static void next(float fps) { for (int i = 0; i < 20 * fps && g.state != SBG_AIM && g.state != SBG_WIN; i++) { sbg_run(&g, 1 / fps, 0, 0, 0, 0); seen |= g.events; } }
 int main(void) {
-    /* the first game: a toss at 58 % ends 116 feet away, 97 % goes over the end, about 83 % ends on the three */
+    /* the first game: a toss at 58 % ends 116 feet away, 97 % goes over the end, about 84 % ends on the three */
     fields(SBB_POOL); sbg_start(&g, SBB_POOL, 9); OK(g.side == 0, "red begins");
     struct sb_puck *p = toss(0, 0, 1, 60); OK(p->st == SBP_GONE, "full power stays on");
     sbg_start(&g, SBB_POOL, 9); p = toss(0, 0, .583f, 60); OK(fabsf(p->z / SB_FT - 116) < 8, "58 %%: %.1f ft", p->z / SB_FT);
-    sbg_start(&g, SBB_POOL, 9); p = toss(0, 0, .835f, 60); OK(sbg_points(&g, p->x, p->z) == 3, "83 %%: %.2f m", p->z);
+    sbg_start(&g, SBB_POOL, 9); p = toss(0, 0, .842f, 60); OK(sbg_points(&g, p->x, p->z) == 3, "84 %%: %.2f m", p->z);
     /* the same toss at different frame rates */
     float ref = 0; for (int f = 0; f < 4; f++) { static const float F[] = { 30, 60, 144, 240 }; fields(SBB_ICE); sbg_start(&g, SBB_ICE, 9); toss(1, 3, .7f, F[f]); next(F[f]); p = toss(1.2f, 3, .72f, F[f]); float s = 0; for (int i = 0; i < 2; i++) s += g.p[i].x * 7 + g.p[i].z; if (!f) ref = s; printf("fps %3.0f: %.5f %.5f\n", F[f], p->x, p->z); OK(s == ref, "differs"); }
     /* power against field */
@@ -33,14 +33,22 @@ int main(void) {
     seen = 0; sbg_start(&g, SBB_POOL, 9); p = toss(3, 6, .9f, 60); OK(p->st == SBP_GONE && (seen & SBE_SPLASH), "over the side: %d", p->st);
     fields(SBB_TIKI); seen = 0; sbg_start(&g, SBB_TIKI, 9); p = toss(3, 6, .8f, 60); OK(p->st == SBP_LIVE && (seen & SBE_RAIL), "rails: %d", p->st); printf("rails: %.2f %.2f\n", p->x, p->z);
     seen = 0; sbg_start(&g, SBB_TIKI, 9); p = toss(.1f, 0, .8f, 60); OK(seen & SBE_HEAD, "tiki head"); printf("head: %.2f %.2f\n", p->x, p->z);
-    OK(sbg_points(&g, 0, 93) == 5 && sbg_points(&g, -3, 93) == 4 && sbg_points(&g, 3, 93) == 4 && sbg_points(&g, 1.5f, 93) == 3 && sbg_points(&g, 0, 30) == 0, "tiki fields");
+    OK(sbg_points(&g, 0, 93) == 5 && sbg_points(&g, -3, 93) == 4 && sbg_points(&g, 3, 93) == 4 && sbg_points(&g, 1.5f, 93) == 4 && sbg_points(&g, -1.3f, 93) == 4 && sbg_points(&g, 0, 92.4f) == 3 && sbg_points(&g, 0, 30) == 0, "tiki fields");
+    /* on a line the lower number counts, on the foul line it is a foul; sticking out over the end = hanger */
+    fields(SBB_POOL); { static const float Z[][2] = { { 8, 0 }, { 33.1f, 0 }, { 33.25f, 1 }, { 86.2f, 1 }, { 86.35f, 2 }, { 90.85f, 2 }, { 91, 3 }, { 94.2f, 3 }, { 94.35f, 4 }, { 95, 4 } }; for (int i = 0; i < 10; i++) OK(sbg_points(&g, 0, Z[i][0]) == Z[i][1], "pool at %.2f: %d", Z[i][0], sbg_points(&g, 0, Z[i][0])); }
     /* ice: comes back from the side */
     fields(SBB_ICE); sbg_start(&g, SBB_ICE, 9); p = toss(0, 4, .75f, 60); printf("ice: %.2f %.2f (straight line: %.2f)\n", p->x, p->z, tanf(4 * .01745f) * p->z); OK(p->st == SBP_LIVE, "ice lost %d", p->st);
     /* one puck knocks another one on */
     fields(SBB_POOL); seen = 0; sbg_start(&g, SBB_POOL, 9); toss(0, 0, .7f, 60); float z0 = g.p[0].z; next(60); OK(g.side == 1, "blue next"); toss(.1f, 0, .8f, 60); OK((seen & SBE_HIT) && g.p[0].z > z0, "no hit"); printf("hit: %.2f -> %.2f, the other %.2f\n", z0, g.p[0].z, g.p[1].z);
-    /* scoring: only what lies deeper than the other side's best */
-    int s; memset(g.p, 0, sizeof g.p); for (int i = 0; i < 5; i++) { static const float Z[] = { 92, 87, 60, 50, 94.7f }; g.p[i].st = SBP_LIVE; g.p[i].side = i == 2 || i == 3; g.p[i].z = Z[i]; }
-    OK(sbg_count(&g, &s) == 9 && s == 0, "count"); g.p[2].z = 88; OK(sbg_count(&g, &s) == 7 && s == 0, "count 2"); g.p[2].z = 94.9f; OK(sbg_count(&g, &s) == 4 && s == 1, "count 3"); memset(g.p, 0, sizeof g.p); OK(sbg_count(&g, &s) == 0 && s == -1, "nobody");
+    /* scoring: only what has no puck of the other side in front of it (half a meter is not in front) */
+    memset(g.p, 0, sizeof g.p); for (int i = 0; i < 5; i++) { static const float Z[] = { 92, 87, 60, 50, 94.7f }; g.p[i].st = SBP_LIVE; g.p[i].side = i == 2 || i == 3; g.p[i].z = Z[i]; }
+    #define COUNT(a, b) (sbg_worth(&g, 0) == (a) && sbg_worth(&g, 1) == (b))
+    OK(COUNT(9, 0), "count"); g.p[2].z = 88; OK(COUNT(7, 0), "count 2"); g.p[2].z = 94.9f; OK(COUNT(4, 4), "both within half a meter"); g.p[4].z = 94.4f; OK(COUNT(0, 4), "count 3"); sbg_tally(&g); OK(g.ntally == 1 && g.tally[0] == 2, "tally");
+    g.p[2].z = 60; g.p[4].z = 94.7f; sbg_tally(&g); OK(g.ntally == 3 && g.tally[0] == 1 && g.tally[1] == 0 && g.tally[2] == 4, "nearest first"); memset(g.p, 0, sizeof g.p); OK(COUNT(0, 0), "nobody");
+    /* a round that is counted: puck by puck, the score is what was shown before, the one who scored begins */
+    sbg_start(&g, SBB_POOL, 9); { static const float P[] = { .8f, .7f, .81f, .75f, .6f, .82f, .5f, .84f }; int w[2] = { 0 }, adds = 0, both = 0; for (int i = 0; i < 8; i++) { toss((i % 5 - 2) * 1.6f, 0, P[i], 60); if (i < 7) next(60); }
+        while (g.state == SBG_SHOW) { w[0] = sbg_worth(&g, 0); w[1] = sbg_worth(&g, 1); sbg_run(&g, 1 / 60.f, 0, 0, 0, 0); } while (g.state == SBG_COUNT) { sbg_run(&g, 1 / 60.f, 0, 0, 0, 0); adds += (g.events & SBE_ADD) != 0; } both = w[0] && w[1];
+        printf("round: red %d, blue %d in %d pucks\n", g.score[0], g.score[1], adds); OK(g.score[0] == w[0] && g.score[1] == w[1] && adds && !both && g.first == (w[1] > 0) && g.hammer == !g.first && g.round == 2, "round %d:%d for %d:%d, %d begins", g.score[0], g.score[1], w[0], w[1], g.first); }
     /* a round without points: who begins next */
     sbg_start(&g, SBB_POOL, 9); for (int i = 0; i < 8; i++) { toss(0, 0, 0, 60); next(60); } OK(g.round == 2 && g.score[0] + g.score[1] == 0 && g.first == 1 && g.side == 1, "empty round %d %d", g.round, g.first);
     /* whole games with random tosses */

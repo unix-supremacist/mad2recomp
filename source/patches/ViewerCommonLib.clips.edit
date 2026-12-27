@@ -1,0 +1,15 @@
+# Movie clips in the picture with "60 fps logic" (source/runtime/native_tick60.h, t60_draw): in the pictures after the first of a tick, drawing a hidden sprite
+# must not close its clip (flushSprite(int)), or a clip that is still loading never gets ready. +0xe0 of sprite part n: shown.
+file page_5601.c
+<<<<
+void XRC_CC xf_5601d760(XCtx *c) {
+====
+extern u32 mad2_t60_again __attribute__((weak));
+static void XRC_CC mad2_flushsprite_body(XCtx *c);
+void XRC_CC xf_5601d760(XCtx *c) {
+    if (&mad2_t60_again && mad2_t60_again) { XRC_LOCALS XEA_T r_esp; XRC_PROLOGUE
+        if (!MX8(c->ecx + 0x54u * MX32(r_esp + 4) + 0xe0u)) { x_ra_ = MX32(r_esp); r_esp += 8; c->esp = XRC_ESP_OUT; c->eip = x_ra_; return; } }
+    mad2_flushsprite_body(c);
+}
+static void XRC_CC mad2_flushsprite_body(XCtx *c) {
+>>>>
