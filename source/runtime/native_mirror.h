@@ -57,6 +57,7 @@ static struct {
     unsigned char cur_slot;
     float vsc[256][4];     /* shadow copy of the original vertex-shader constants */
     unsigned long n_mvp, n_ortho, n_sets;
+    int warm;              /* a picture to watch before anything is changed: the calls before it were not looked at (mad2_dq_watch) */
 } mad2_mir;
 
 static int mad2_mirror_active(void) {
@@ -146,7 +147,7 @@ static void mad2_mirror_push_cull(XCtx *c) {
 }
 
 static void mad2_mirror_poll(XCtx *c) {
-    int now = mad2_mirror_active();
+    int now = mad2_mirror_active() && !mad2_mir.warm;
     if (now != mad2_mir.active_now) {
         mad2_mir.active_now = now;
         if (mad2_mir.verbose) fprintf(stderr, "mad2-mirror: %s\n", now ? "ON" : "OFF");
@@ -258,14 +259,9 @@ static void mad2_mirror_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *ar
         if (reg + cnt > 256) cnt = 256u - reg;
         if (cnt == 0) return;
         mad2_mir.n_sets++;
-        static float tmp[256 * 4];
-        for (unsigned k = 0; k < cnt; k++) {
-            for (int e = 0; e < 4; e++) {
-                union { u32 u; float f; } v; v.u = rd32(args[2] + 4u * (4u * k + (u32)e));
-                mad2_mir.vsc[reg + k][e] = v.f;
-                tmp[k * 4 + (unsigned)e] = v.f;
-            }
-        }
+        static float tmp[256 * 4]; const int turn = mad2_mir.active_now && !mad2_mir.shadow_pass;
+        memcpy(mad2_mir.vsc[reg], (const void *)G2H(args[2]), cnt * 16u);
+        if (turn) memcpy(tmp, mad2_mir.vsc[reg], cnt * 16u);
         /* Matrices are uploaded as 4-register blocks.  Reclassify blocks
          * fully covered by this call; blocks outside it keep their state for
          * the current device register file. */
@@ -283,15 +279,15 @@ static void mad2_mirror_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *ar
                             R[0][0], R[0][1], R[0][2], R[0][3], R[1][0], R[1][1], R[1][2], R[1][3], R[2][0], R[2][1], R[2][2], R[2][3], R[3][0], R[3][1], R[3][2], R[3][3], n); }
                     }
                 }
-                for (unsigned q = 0; q < 4; q++) mad2_mir.vp_regs[s + q] = isvp;
-                if (isvp && mad2_mir.active_now && !mad2_mir.shadow_pass)
+                memset(mad2_mir.vp_regs + s, isvp, 4);
+                if (isvp && turn)
                     for (unsigned q = 0; q < 4; q++)
                         tmp[(b + q) * 4 + 0] = -tmp[(b + q) * 4 + 0]; /* negate clip-space x */
             }
         }
         int mirrored = 0;
-        for (unsigned k = 0; k < cnt; k++) if (mad2_mir.vp_regs[reg + k]) { mirrored = 1; break; }
-        if (mirrored && mad2_mir.active_now && !mad2_mir.shadow_pass) {
+        if (turn) for (unsigned k = 0; k < cnt; k++) if (mad2_mir.vp_regs[reg + k]) { mirrored = 1; break; }
+        if (mirrored) {
             args[2] = H2G(tmp);
             mad2_mir.n_mvp++;
             if (mad2_mir.verbose && (mad2_mir.n_mvp <= 3 || (mad2_mir.n_mvp % 5000) == 0))

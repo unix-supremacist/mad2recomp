@@ -1942,6 +1942,7 @@ static u32 guest_free(u32 p) {
 
 #include "native_mad1golf.h"      /* walks the heap above */
 #include "native_mad1level.h"     /* m1_ray of native_mad1moves.h */
+#include "native_quiet.h"         /* which device calls the hooks above want to see */
 
 /* ---- native D3DX constant-table bridge (opt-in) ----------------------
  * MAD2_NATIVE_D3DX_CTAB=1: D3DXGetShaderConstantTable builds a real
@@ -3109,7 +3110,8 @@ static int mad2_cxx_throw(XCtx *c) {
 #include "native_winmm.h"
 #include "native_audio_sink.h"
 #include "native_bink.h"
-static unsigned short mad2_fcw_init(void) {   /* MAD2_FCW_INIT=hex: experiment with the x87 control word new guest contexts start with */
+void mad2_fpu_24(void) { static int n; if (!n++) fprintf(stderr, "mad2-runtime: the game sets the FPU to 24 bits, which is not modelled (MAD2_FPU_PC in source/XRC/include/xrc.h)\n"); }
+static unsigned short mad2_fcw_init(void) {   /* MAD2_FCW_INIT=hex: experiment with the x87 control word new guest contexts start with (its precision bits only count in a program made with -DMAD2_FPU_PC) */
     static int init_; static unsigned short v_ = 0x37f;
     if (!init_) { init_ = 1; const char *e = getenv("MAD2_FCW_INIT"); if (e) v_ = (unsigned short)strtoul(e, NULL, 16); }
     return v_; }
@@ -6407,7 +6409,7 @@ static inline XFn mad2_fast_lookup(u32 t) {
     return (u32)e == t && (u32)(e >> 32) ? XRC_FN_OF(e >> 32) : (XFn)0;
 }
 static int mad2_fast_never(u32 t) {
-    if (mad2_eng_hooked(t)) return 1;
+    if (mad2_eng_hooked(t) || t == MAD2_STEP_FN || mad2_oob_target(t)) return 1;      /* whether their hooks are on or not: the menu and the cheats switch some while the game runs */
     switch (t) {   /* targets with unconditional host hooks or race guards: always take the full path */
     case 0x10055c70u: case 0x10001710u: case 0x10055d10u: case 0x10001770u:
     case 0x20071420u: case 0x20071bbdu: case 0x32002270u: case 0x2a001140u: case 0x20076970u:
@@ -6420,6 +6422,10 @@ static int mad2_fast_never(u32 t) {
 static void mad2_fast_learn(u32 t, XFn f) {
     if (mad2_fast_never(t)) return;
     __atomic_store_n(&g_fast_tab[(t * 2654435761u) >> (32 - MAD2_FAST_BITS)], ((unsigned long long)XRC_FN_PACK(f) << 32) | t, __ATOMIC_RELAXED);
+}
+
+static void mad2_fast_forget(u32 t) {          /* it gets a hook now */
+    unsigned long long *w = &g_fast_tab[(t * 2654435761u) >> (32 - MAD2_FAST_BITS)]; if ((u32)__atomic_load_n(w, __ATOMIC_RELAXED) == t) __atomic_store_n(w, 0ull, __ATOMIC_RELAXED);
 }
 
 static void XRC_CC mad2_fast_tls(XCtx *c) {   /* stdcall TlsGetValue(index): same result as its handler in imported() */
@@ -8848,8 +8854,9 @@ void xrc_dispatch_ic(XCtx *c, u32 target, XIc *ic) {
      * from the return-address sites the full dispatcher special-cases.
      * Sites whose objects are of several classes come here thousands of times a frame: this is their short way. */
     if (__builtin_expect(g_ic_on == 1, 1)) {
-        XFn f = mad2_fast_lookup(target);
-        if (__builtin_expect(f != 0, 1) && __builtin_expect(c->esp > 0x10000u && mad2_ic_ok(rd32(c->esp), target), 1)) { mad2_ic_set(ic, target, f); f(c); return; }
+        XFn f = mad2_fast_lookup(target);      /* (never one with a hook: mad2_fast_never, mad2_fast_forget) */
+        u32 ra = rd32(c->esp);                 /* the call has just put it there */
+        if (__builtin_expect(f != 0, 1) && __builtin_expect(ra != 0x4a01e88du && !mad2_ws_ra(ra) && ra != 0x00401b82u, 1)) { mad2_ic_set(ic, target, f); f(c); return; }
     }
     mad2_ic_other(c, target, ic);
 }

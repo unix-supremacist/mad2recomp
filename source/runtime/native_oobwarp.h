@@ -68,11 +68,10 @@ static int mad2_oob_cheat_on(void) {
     return on;
 }
 
-/* Used by mad2_is_host_handled: these targets must never enter the lock-free fast table or an inline cache, or the hook
- * would be skipped. */
-static int mad2_oob_hooked(u32 t) {
-    return mad2_oob.on && t && (t == mad2_oob.t_cfg || t == mad2_oob.t_upd || t == mad2_oob.t_setgf || t == mad2_oob.t_gcb);
-}
+static void mad2_fast_forget(u32 t);
+/* These targets must never enter the lock-free fast table (mad2_fast_never) or an inline cache, or the hook would be skipped. */
+static inline int mad2_oob_target(u32 t) { return t && (t == mad2_oob.t_cfg || t == mad2_oob.t_upd || t == mad2_oob.t_setgf || t == mad2_oob.t_gcb); }
+static int mad2_oob_hooked(u32 t) { return mad2_oob.on && mad2_oob_target(t); }
 
 static u32 mad2_oob_export(const char *dll, const char *name) {
     Module *m = module_by_name(dll);
@@ -312,7 +311,7 @@ static int mad2_oob_dispatch(XCtx *c, u32 target) {
     if (target == mad2_oob.t_gcb) { mad2_oob_ground_cb(c); return 0; }
     if (target == mad2_oob.t_setgf) {
         u32 fn = stack_arg(c, 0);
-        if (fn > 0x10000u && fn != mad2_oob.t_gcb) { mad2_oob.t_gcb = fn; mad2_oob_log("ground-contact callback registered: %08x\n", fn); }
+        if (fn > 0x10000u && fn != mad2_oob.t_gcb) { mad2_oob.t_gcb = fn; mad2_fast_forget(fn); mad2_oob_log("ground-contact callback registered: %08x\n", fn); }
     }
     return 0;
 }

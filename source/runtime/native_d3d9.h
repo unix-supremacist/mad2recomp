@@ -739,16 +739,31 @@ static void mad2_d3d_dedupe_reset(void) {
  * (another object, diagnostics, alpha test, which the shadow fix changes) goes the long way. */
 static void mad2_mirror_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *args);
 static void mad2_mirror_new_vs(u32 vs, u32 fn);
+static void mad2_cave_made(u32 rv);
 static int mad2_gfx_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *args);
-#define MAD2_DQ_LIST(X) X(57,3) X(65,3) X(67,4) X(69,4) X(81,4) X(82,7) X(83,5) X(84,9) X(87,2) X(89,2) X(92,2) X(94,4) X(100,5) X(104,2) X(107,2) X(109,4)
-static struct { u32 self, vt; int lane, plain; u32 t[128]; } mad2_dq;          /* lane: the fast lane is on (no diagnostics) */
+static void mad2_dq_watch(void);
+#define MAD2_DQ_LIST(X) X(44,3) X(49,2) X(51,3) X(53,3) X(57,3) X(65,3) X(67,4) X(69,4) X(81,4) X(82,7) X(83,5) X(84,9) X(87,2) X(89,2) X(92,2) X(94,4) X(100,5) X(104,2) X(107,2) X(109,4)
+static struct { u32 self, vt; int lane, plain, quiet, cave; u32 t[128]; } mad2_dq = { .cave = 2 };      /* lane: the fast lane is on (no diagnostics); plain: nothing is traced */
+/* Does a hook want to see this call? quiet: nobody has to know what is being drawn (no Mirror Mode, no effects, no scene of the first game); cave: 2 = all
+ * constants and textures (Water Caves in the Wii's colours), 1 = only the constant its changed shaders read, 0 = none. Set by mad2_dq_watch, once per picture. */
+static inline __attribute__((always_inline)) int mad2_dq_seen(unsigned slot, const u32 *g) {
+    if (!mad2_dq.plain) return 1;
+    switch (slot) {
+    case 44: return !mad2_dq.quiet && g[1] == 3;                             /* the projection */
+    case 57: return !mad2_dq.quiet && (g[1] == 22 || g[1] == 15);            /* the side that is left out, alpha test */
+    case 81: case 82: case 83: case 84: case 92: case 94: return !mad2_dq.quiet;
+    case 65: case 107: return mad2_dq.cave == 2;
+    case 109: return mad2_dq.cave == 2 || (mad2_dq.cave && g[1] <= 103 && g[1] + g[3] > 103);
+    default: return 0;
+    }
+}
 static int mad2_native_dispatch(XCtx *c, u32 target);
 static __attribute__((noinline)) void mad2_dq_slow(XCtx *c, u32 target) { if (!mad2_native_dispatch(c, target)) xrc_dispatch(c, target); }
 void mad2_check_bind(void);
 static __attribute__((noinline)) void mad2_dq_failed(unsigned slot, u32 rv) { fprintf(stderr, "mad2-native-d3d: %s::%s HRESULT=%08x\n", mad2_d3d_ifaces[1].name, mad2_d3d_ifaces[1].methods[slot].name, rv); }
 static inline __attribute__((always_inline)) void mad2_dq_call(XCtx *c, unsigned slot, unsigned argc) {
     const u32 e = c->esp; const u32 *const g = (const u32 *)(xrc_mem + e + 4);
-    if (g[0] != mad2_dq.self || !mad2_dq.lane || (slot == 57 && g[1] == 15)) { mad2_dq_slow(c, mad2_dq.t[slot]); return; }
+    if (g[0] != mad2_dq.self || !mad2_dq.lane || (slot == 57 && g[1] == 15 && mad2_sf.in_pass)) { mad2_dq_slow(c, mad2_dq.t[slot]); return; }
     mad2_native_slot_count[slot]++;
     if (!mad2_dd_recording) {
         u64 *cell = NULL; u32 val = 0;
@@ -758,7 +773,7 @@ static inline __attribute__((always_inline)) void mad2_dq_call(XCtx *c, unsigned
         else if (slot == 65) { if (g[1] < 16) { cell = &mad2_dd_c65[g[1]]; val = g[2]; } }
         if (cell) { const u64 nv = (1ull << 32) | val; if (*cell == nv) { c->eax = 0; c->eip = rd32(e); c->esp = e + 4 + 4 * argc; return; } *cell = nv; }
     }
-    if ((slot == 67 || slot == 69 || slot == 87 || slot == 89 || slot == 100 || slot == 104) && mad2_dq.plain) {      /* no hook looks at these (plain: set in mad2_gfx_hook) */
+    if (!mad2_dq_seen(slot, g)) {
         u32 ra = rd32(e), rv; MAD2_INLINE_CALL rv = mad2_native_invoke(mad2_dq.t[slot], g, argc);
         if ((s32)rv < 0) mad2_dq_failed(slot, rv);
         c->eax = rv; c->eip = ra; c->esp = e + 4 + 4 * argc; return;
@@ -931,7 +946,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
         }
         mad2_dq_device(self, vt, fast_ok);
         if (fast_ok) switch (slot) {
-        case 57: case 65: case 67: case 69: case 81: case 82: case 83: case 84: case 87: case 89: case 92: case 94: case 100: case 104: case 107: case 109: {
+        case 44: case 49: case 51: case 53: case 57: case 65: case 67: case 69: case 81: case 82: case 83: case 84: case 87: case 89: case 92: case 94: case 100: case 104: case 107: case 109: {
             mad2_mirror_hook(c, kind, slot, self, args);
             u32 rv = mad2_gfx_hook(c, kind, slot, self, args) ? 0 : mad2_native_invoke(target, args, m->argc);
             if ((s32)rv < 0) fprintf(stderr, "mad2-native-d3d: %s::%s HRESULT=%08x\n", iface->name, m->name, rv);
@@ -1119,7 +1134,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
         static unsigned bb;
         const char *bat = getenv("MAD2_D3D_DUMP_BB_AT");   /* dump only the frame with this Present number */
         int hit = !bat && bb < 2;
-        if (mad2_bb_now) { mad2_bb_now = 0; hit = 1; }
+        if (mad2_bb_now) { mad2_bb_now = 0; hit = 1; }      /* native_bench.h */
         for (const char *q = bat; q && *q && !hit;) { char *e; if (strtoul(q, &e, 10) == mad2_native_presents) hit = 1; if (e == q) break; q = *e == ',' ? e + 1 : e; }   /* a comma list */
         if (hit) {
             u32 srf = 0;
@@ -1691,6 +1706,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
         }
         mad2_mirror_hook(c, kind, slot, self, args);
         rv = mad2_gfx_hook(c, kind, slot, self, args) ? 0 : mad2_native_invoke(target, args, m->argc);
+        if (kind == 1 && (slot == 23 || slot == 91 || slot == 106)) mad2_cave_made(rv);
         if (kind == 1 && slot == 91 && !rv && args[2] > 0x10000u) mad2_mirror_new_vs(rd32(args[2]), args[1]);
         if (!m->ret_void) c->eax = rv;
     }
@@ -1817,6 +1833,7 @@ after_invoke:
         fprintf(stderr, "mad2-native-d3d: %s::%s HRESULT=%08x\n", iface->name, m->name, rv);
     if (kind == 1 && slot == 17 && rv == 0) {
         ++mad2_native_presents;
+        mad2_dq_watch();
         mad2_framelog(1);
         mad2_gfx_presented();
         mad2_icons_presented();

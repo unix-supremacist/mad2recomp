@@ -368,7 +368,16 @@ XRC_INLINE double xrc_i64d(u64 v) { return (double)(s32)(u32)(v >> 32) * 4294967
 XRC_INLINE double xrc_fabs(double d) { return f64_of(u64_of(d) & 0x7fffffffffffffffull); }
 /* x87 precision control (FCW bits 8-9): 0 = 24-bit (what D3D9 sets), 2 = 53-bit, 3 = 64-bit (we compute 53) */
 XRC_INLINE double xrc_pc(double v, u32 fcw) { return ((fcw >> 8) & 3) == 0 ? (double)(float)v : v; }
+#if defined(MAD2_NATIVE32) && !defined(MAD2_FPU_PC)
+/* This game leaves the FPU at full precision on all its threads (control word 0x37f), and a double holds what its floats need: no rounding, and no test
+ * for it after every single operation (it was a third of the matrix code). XRC_FLDCW reports it if a library ever asks for 24 bits. -DMAD2_FPU_PC: as before */
+#define XR87(v) (v)
+void mad2_fpu_24(void);
+#define XRC_PC_NOTE(v_) if (XRC_UNL(!((v_) & 0x300u))) mad2_fpu_24();
+#else
 #define XR87(v) xrc_pc((v), x_fcw)
+#define XRC_PC_NOTE(v_)
+#endif
 /* lane shifts without the CRT's __allshl/__aullshr */
 #if (defined(__x86_64__) || defined(__aarch64__)) && !defined(XRC_INGAME)
 XRC_INLINE u64 xsh64l(u64 v, u32 n) { return n > 63 ? 0 : v << n; }
@@ -1575,7 +1584,7 @@ void xrc_spin_yield(void);
 #define XRC_LOCALS u32 x_ra_; double x_fret, x_fa[2];
 /* the guest x87 control word: c->fcw (per thread) */
 #define XRC_FCW_INIT { x_fcw = c->fcw; }
-#define XRC_FLDCW(v_) { x_fcw = c->fcw = (u16)(v_); }
+#define XRC_FLDCW(v_) { x_fcw = c->fcw = (u16)(v_); XRC_PC_NOTE(x_fcw) }
 
 #endif
 

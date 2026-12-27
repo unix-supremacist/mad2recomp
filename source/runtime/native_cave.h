@@ -99,6 +99,11 @@ static void cave_draw(void) {
     for (int i = 0; i < CAVE_REGS; i++) if (mad2_cave.pd[i] && !keep[i]) cave_put(0, i, NULL);
     for (int i = 0; i < 256; i++) if (mad2_cave.vd[i] && i != vk) cave_put(1, i, NULL);
 }
+static void mad2_cave_made(u32 rv) {       /* right after a call that makes a texture or shader, while the caller's variable still holds it */
+    if (mad2_cave.newt > 0x10000u && !rv) { u32 t = rd32(mad2_cave.newt); unsigned i = (t >> 4) & 63u; if (mad2_cave.lmk[i].t == t) mad2_cave.lmk[i].t = 0; if (mad2_cave.fl[i].t == t) mad2_cave.fl[i].t = 0; }
+    if (mad2_cave.pend > 0x10000u && !rv) { u32 h = rd32(mad2_cave.pend); if (h) { signed short *r = cave_find(h, 1); if (r) memcpy(r, mad2_cave.pr, sizeof mad2_cave.pr); } }
+    mad2_cave.newt = mad2_cave.pend = 0;
+}
 static void mad2_cave_hook(int kind, unsigned slot, u32 self, u32 *args) {
     if (kind != 1) return;
     if (!mad2_cave.init) {
@@ -108,8 +113,6 @@ static void mad2_cave_hook(int kind, unsigned slot, u32 self, u32 *args) {
         mad2_cave.k = d[0]; memcpy(mad2_cave.tint, d + 1, 12); mad2_cave.dif = d[4]; mad2_cave.fill = d[5]; memcpy(mad2_cave.fog, d + 6, 12); memcpy(mad2_cave.fp, d + 9, 16);
     }
     if (!mad2_cave.want) return;
-    if (mad2_cave.newt > 0x10000u) { u32 t = rd32(mad2_cave.newt); unsigned i = (t >> 4) & 63u; if (mad2_cave.lmk[i].t == t) mad2_cave.lmk[i].t = 0; if (mad2_cave.fl[i].t == t) mad2_cave.fl[i].t = 0; mad2_cave.newt = 0; }
-    if (mad2_cave.pend) { u32 h = rd32(mad2_cave.pend); if (h) { signed short *r = cave_find(h, 1); if (r) memcpy(r, mad2_cave.pr, sizeof mad2_cave.pr); } mad2_cave.pend = 0; }
     switch (slot) {
     case 23: mad2_cave.newt = args[7]; break;             /* CreateTexture: an address may be another picture now */
     case 91: case 106: if (args[1] > 0x10000u) { cave_names(args[1], slot == 91, mad2_cave.pr); mad2_cave.pend = args[2]; if (slot == 106) args[1] = cave_patch(args[1], mad2_cave.pr[CAVE_BLEND]); } break;
