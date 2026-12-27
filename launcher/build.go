@@ -802,7 +802,48 @@ func linkRecomp(ctx context.Context, root string, t buildTarget, us []unit, prog
 	if msg, err := toolCommand(ctx, t.link[0], append(args, "-o", tmp)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("linking: %v\n%s", err, tail(msg, 2000))
 	}
+	if t.windows {
+		b, err := os.ReadFile(tmp)
+		if err == nil {
+			err = checkSections(b)
+		}
+		if err != nil {
+			return fmt.Errorf("linking: %v", err)
+		}
+	}
 	return os.Rename(tmp, t.out)
+}
+
+// checkSections: whether Windows starts this program. Its sections must follow each other in memory without a gap; Wine does not mind one.
+func checkSections(b []byte) error {
+	u16 := func(o int) int { return int(binary.LittleEndian.Uint16(b[o:])) }
+	u32 := func(o int) uint64 { return uint64(binary.LittleEndian.Uint32(b[o:])) }
+	if len(b) < 0x40 || int(u32(0x3c))+0x108 > len(b) {
+		return errors.New("the program file is cut short")
+	}
+	pe := int(u32(0x3c))
+	n, opt := u16(pe+6), pe+24
+	table, align := opt+u16(pe+20), u32(opt+32)
+	if align == 0 || table+40*n > len(b) {
+		return errors.New("the program file has a broken header")
+	}
+	up := func(v uint64) uint64 { return (v + align - 1) / align * align }
+	next := up(u32(opt + 60))
+	for i := 0; i < n; i++ {
+		s := table + 40*i
+		name, size, at := strings.TrimRight(string(b[s:s+8]), "\x00"), u32(s+8), u32(s+12)
+		if size == 0 {
+			size = u32(s + 16)
+		}
+		if size == 0 || at != next {
+			return fmt.Errorf("section %s is at %x instead of %x, Windows would not start this program", name, at, next)
+		}
+		next = up(at + size)
+	}
+	if up(u32(opt+56)) != next {
+		return fmt.Errorf("the program's size is %x instead of %x, Windows would not start it", u32(opt+56), next)
+	}
+	return nil
 }
 
 // parallel runs f(0..n-1) on several workers and returns the first error; the rest is not started after one.

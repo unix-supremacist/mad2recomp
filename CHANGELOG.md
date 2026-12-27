@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0 beta 2 rc6 (not out yet)
+
+- Windows: the game did not start on a real Windows PC ("not a valid Win32 application"). It had only been tried in Wine, which is less strict
+- Launcher: the version no longer runs into the title, long messages are not cut off
+
 ## 1.0 beta 2 rc5
 
 - New cheat Skip Monkey Scenes: a monkey is collected without the scene, you keep running. Code: Monkey eight times; also in Duty Free and the pause menu

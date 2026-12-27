@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,5 +125,61 @@ func TestParallelStops(t *testing.T) {
 		return nil
 	}); err != bad || n != 3 {
 		t.Error(err, n)
+	}
+}
+
+// Windows starts no program whose sections leave a gap in memory (1.0-beta2-rc5: "not a valid Win32 application" on a real PC, fine in Wine).
+func TestCheckSections(t *testing.T) {
+	file := func(size uint32, secs ...[2]uint32) []byte { // address, size
+		b := make([]byte, 0x400)
+		le := binary.LittleEndian
+		le.PutUint32(b[0x3c:], 0x80)
+		le.PutUint16(b[0x80+6:], uint16(len(secs)))
+		le.PutUint16(b[0x80+20:], 0xe0)
+		o := 0x80 + 24
+		le.PutUint32(b[o+32:], 0x1000)
+		le.PutUint32(b[o+56:], size)
+		le.PutUint32(b[o+60:], 0x400)
+		for i, s := range secs {
+			copy(b[o+0xe0+40*i:], ".s")
+			le.PutUint32(b[o+0xe0+40*i+8:], s[1])
+			le.PutUint32(b[o+0xe0+40*i+12:], s[0])
+		}
+		return b
+	}
+	for _, c := range []struct {
+		b  []byte
+		ok bool
+	}{
+		{file(0x5000, [2]uint32{0x1000, 0x1fff}, [2]uint32{0x3000, 0x1001}), true},
+		{file(0x6000, [2]uint32{0x1000, 0x1fff}, [2]uint32{0x4000, 0x1001}), false}, // a gap
+		{file(0x5000, [2]uint32{0x3000, 0x1001}, [2]uint32{0x1000, 0x1fff}), false}, // wrong order
+		{file(0x4000, [2]uint32{0x1000, 0x1fff}, [2]uint32{0x3000, 0x1001}), false}, // the size does not fit
+		{file(0x5000, [2]uint32{0x1000, 0}, [2]uint32{0x1000, 0x1001}), false},      // an empty section
+		{make([]byte, 100), false},
+	} {
+		if err := checkSections(c.b); (err == nil) != c.ok {
+			t.Errorf("want ok=%v, got %v", c.ok, err)
+		}
+	}
+	if b, err := os.ReadFile("../bin/mad2-retail.exe"); err == nil {
+		if err := checkSections(b); err != nil {
+			t.Error("bin/mad2-retail.exe:", err)
+		}
+	}
+}
+
+func TestStartError(t *testing.T) {
+	long := `C:\Users\someone\Documents\mad2recomp-1.0-beta2-rc5-windows\bin\mad2-retail.exe`
+	base := filepath.Base(long) // the whole path on Linux
+	for _, c := range [][2]string{{"%1 is not a valid Win32 application.", base + " is not a valid Win32 application."}, {"Access is denied.", base + ": Access is denied."}} {
+		if got := startError(fmt.Errorf("start: %w", &os.PathError{Op: "fork/exec", Path: long, Err: errors.New(c[0])})); got != c[1] {
+			t.Errorf("got %q", got)
+		}
+	}
+	for _, l := range wrapText("Cannot start: "+long+" is broken", 47) {
+		if len(l) > 47 {
+			t.Errorf("line too long: %q", l)
+		}
 	}
 }

@@ -105,9 +105,10 @@ static inline char *strcasestr(const char *h, const char *n) {
 }
 
 /* The guest executable image lives at its real addresses 0x401000..0x13d3000. Windows would put heaps there, so the host PE
- * owns the range: this bss section is linked at 0x401000 (see build-native32.py: --section-start=.gx=0x401000 with the image
- * base at 0x400000 and the host's own sections above 0x1400000). */
-__asm__(".section .gx,\"bw\"\n.p2align 12\n.globl _mad2_gx\n_mad2_gx:\n.space 0x00fd2000\n.text\n");
+ * owns the range: this bss section is linked at 0x401000 (launcher/build.go: --section-start=.gx=0x401000 with the image
+ * base at 0x400000 and the host's own sections from 0x1400000). It must reach exactly to .text at 0x1400000: Windows starts no
+ * program with a gap between two sections ("not a valid Win32 application"; Wine does). Checked after linking (checkSections). */
+__asm__(".section .gx,\"bw\"\n.p2align 12\n.globl _mad2_gx\n_mad2_gx:\n.space 0x00fff000\n.text\n");
 
 /* GUI-launched Windows processes (and Wine's explorer) have no usable stderr: MAD2_STDERR_FILE redirects it. */
 __attribute__((constructor)) static void mad2_win_stderr_init(void) {

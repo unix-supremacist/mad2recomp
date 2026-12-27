@@ -558,7 +558,7 @@ func (u *ui) activate(row int) {
 				return
 			}
 			if err := u.run.start(u.root, c); err != nil {
-				u.run.setStatus("Cannot start: " + err.Error())
+				u.run.setStatus("Cannot start: " + startError(err))
 			}
 		}()
 	case rMods:
@@ -825,7 +825,7 @@ func (u *ui) draw() {
 	g.text(12.0/1.5, 10.0/1.5, "MADAGASCAR 2 RECOMP")
 	sdlSetRenderScale(g.r, scale, scale)
 	g.color(150, 155, 170)
-	g.text(valX1-float32(len(versionText())*8), 16, versionText())
+	g.text(12, 25, versionText())
 
 	if u.showMods {
 		u.drawMods()
@@ -933,10 +933,30 @@ func (u *ui) handle(ev *event) {
 	}
 }
 
+// startError: the reason without the long path in front, which left no room for it. Windows has the file's name as "%1" in some of its texts.
+func startError(err error) string {
+	var p *os.PathError
+	if !errors.As(err, &p) {
+		return err.Error()
+	}
+	name, why := filepath.Base(p.Path), p.Err.Error()
+	if strings.Contains(why, "%1") {
+		return strings.ReplaceAll(why, "%1", name)
+	}
+	return name + ": " + why
+}
+
 func wrapText(s string, n int) []string {
 	var lines []string
 	cur := ""
+	var words []string
 	for _, w := range strings.Fields(s) {
+		for len(w) > n { // a long path
+			words, w = append(words, w[:n]), w[n:]
+		}
+		words = append(words, w)
+	}
+	for _, w := range words {
 		if cur != "" && len(cur)+1+len(w) > n {
 			lines = append(lines, cur)
 			cur = w
