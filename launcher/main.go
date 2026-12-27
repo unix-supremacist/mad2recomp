@@ -166,7 +166,10 @@ func (r *runner) start(root string, c Config) error {
 				code = ee.ExitCode()
 			}
 			if el < 60*time.Second {
-				r.status = fmt.Sprintf("Game failed to start (code %d, %s). Start-up can fail now and then - press the button again.", code, el)
+				r.status = fmt.Sprintf("Game failed to start (code %d, %s). Try once more; if it stays so, please send the file last-run.log.", code, el)
+				if why := whyEnded(logf.Name()); why != "" {
+					r.status = fmt.Sprintf("Game failed to start (code %d): %s", code, why)
+				}
 			} else {
 				r.status = fmt.Sprintf("Game exited with code %d after %s.", code, el)
 			}
@@ -1222,4 +1225,17 @@ func main() {
 		u.answers()
 		u.draw()
 	}
+}
+
+// whyEnded finds the reason in what the game wrote last.
+func whyEnded(path string) string {
+	b, _ := os.ReadFile(path)
+	lines := strings.Split(string(b[max(0, len(b)-4000):]), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if low := strings.ToLower(l); strings.HasPrefix(l, "mad2") && (strings.Contains(low, "failed") || strings.Contains(low, "cannot") || strings.Contains(low, "fatal")) {
+			return l[:min(len(l), 150)]
+		}
+	}
+	return ""
 }

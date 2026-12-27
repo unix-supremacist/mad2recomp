@@ -1,17 +1,7 @@
--- Game Effects (recomp Lua mod).
--- Port of mad2gameeffectsmod's three standalone actions:
---   * PlayerTeleport: jump to a random logged coordinate for the current level
---     (assets/game_effects/coordinates.yaml, from mad2gameeffectsmod), forcing
---     the write across several frames so Havok doesn't clobber it.
---   * MangoMutate: randomise the mango count in story levels with a counter.
---   * ObjectShuffle: shuffle Havok physics object positions (player excluded).
---
--- Level tracking comes from the shared mods/lib/level.lua library (built on
--- the runtime's generic file_open event), and heap scanning uses the generic
--- mem.scan_u32 API -- no game-specific host bindings are needed here.
-
-local mod = { id = "game_effects", name = "Game Effects", version = "1.0" }
+-- World effects for the chaos mode (mods/chaos.lua): the player teleported to a known place of the level, another number of mangoes, the
+-- level's moving things exchanged. Ported from mad2gameeffectsmod.
 local level = require("level")
+local M = {}
 
 local PLAYER_CHAIN = { 0x1C, 0x20, 0x148, 0x8, 0x160, 0x54 }
 local MANGO_CHAIN = { 0x1C, 0x20, 0x104, 0x9D8, 0x98, 0x44 }
@@ -224,72 +214,23 @@ local function apply_object_shuffle()
     log(string.format("ObjectShuffle: shuffled %d objects (player excluded)", #found))
 end
 
-function mod.init()
-    state.pending = nil
-    state.status = "Ready."
-    math.randomseed((os.time() % 1000000) + (modloader.time_ms() % 100000))
-    if load_coords() then
-        log(string.format("Game Effects loaded %d coordinates across %d levels", state.coord_entries, state.coord_levels))
-    end
-end
 
-function mod.on_frame(dt)
+function M.init()
+    state.pending = nil
+    if not load_coords() then return end
+    log(string.format("world effects: %d places in %d levels", state.coord_entries, state.coord_levels))
+end
+function M.status() return state.status end
+-- the new place is written a few times, or the game's own step takes it back
+function M.tick(now)
     local p = state.pending
-    if not p then return end
-    local now = modloader.time_ms()
-    if now < p.next_ms then return end
+    if not p or now < p.next_ms then return end
     if write_pending_pos(p) then p.written = p.written + 1 end
     p.attempts_left = p.attempts_left - 1
     p.next_ms = now + FORCE_INTERVAL_MS
-    if p.attempts_left <= 0 then
-        state.pending = nil
-        finish_pending(p)
-    end
+    if p.attempts_left <= 0 then finish_pending(p); state.pending = nil end
 end
-
-function mod.page_render(ui)
-    local cur = level.current()
-    local list = cur and state.coords[cur:lower()] or nil
-    ui.section("Game Effects (mad2gameeffectsmod port)")
-    ui.hint("One-shot level actions. Teleport uses the logged coordinate pool; mods/lib/level.lua tracks the current level from file_open events.", 34)
-    ui.row(18, 1)
-    ui.label("Current level: " .. (cur or "(unknown)"))
-    ui.row(18, 1)
-    ui.label(string.format("Logged coords here: %d (total %d across %d levels)", list and #list or 0,
-        state.coord_entries, state.coord_levels))
-    ui.row(18, 1)
-    ui.label_colored("Status", 0xFFFFD75A)
-    ui.label_wrap(state.status, 34, 0xFFFFFFFF)
-
-    ui.space(4)
-    ui.section("Player Teleport")
-    ui.hint("Jumps the player to a random logged position for this level, repeating the write for 5 frames so physics doesn't overwrite it.", 34)
-    if ui.button_row("Teleport to random logged position") then apply_teleport() end
-    if state.pending then
-        ui.row(18, 1)
-        ui.label(string.format("Teleport retries left: %d / %d", state.pending.attempts_left, state.pending.total))
-    end
-
-    ui.space(4)
-    ui.section("Mango Mutate")
-    ui.hint("Randomises the live mango count (0-9999) in BraveNewWild, Waterhole and Rites of Passage.", 34)
-    if ui.button_row("Mutate mango count") then apply_mango_mutate() end
-
-    ui.space(4)
-    ui.section("Object Shuffle")
-    ui.hint("Shuffles the positions of Havok physics objects in the level (player excluded). Scans the guest heap, so expect a brief hitch.", 34)
-    if ui.button_row("Shuffle level objects") then apply_object_shuffle() end
-
-    ui.space(6)
-    if ui.button_row("Reload coordinates file") then
-        if load_coords() then
-            state.status = string.format("Reloaded %d coordinates across %d levels.", state.coord_entries, state.coord_levels)
-            log("Game Effects reloaded coordinates file")
-        else
-            state.status = "Failed to reload coordinates file."
-        end
-    end
-end
-
-mod.page = { title = "Game Effects", render = mod.page_render }
-return mod
+function M.teleport_ready() local c = level.lower(); return c and state.coords[c] and #state.coords[c] > 0 end
+function M.mangoes_ready() return MANGO_LEVELS[level.lower() or ""] and true or false end
+M.teleport, M.mangoes, M.objects = apply_teleport, apply_mango_mutate, apply_object_shuffle
+return M

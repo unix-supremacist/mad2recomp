@@ -574,6 +574,11 @@ static void mad2_lua_parse_override(lua_State *L, int idx, Mad2XiOverrideLayer *
     double dv = 0;
     if (mad2_lua_field_int_opt(L, idx, "force_hold_buttons", &iv)) cfg->force_hold_buttons = (u16)((u32)iv & 0xFFFFu);
     if (mad2_lua_field_int_opt(L, idx, "force_block_buttons", &iv)) cfg->force_block_buttons = (u16)((u32)iv & 0xFFFFu);
+    if (mad2_lua_field_int_opt(L, idx, "invert_buttons", &iv)) cfg->invert_buttons = (u16)((u32)iv & 0xFFFFu);
+    if (mad2_lua_field_int_opt(L, idx, "lag_ms", &iv)) cfg->lag_ms = mad2_lua_clamp_int(iv, 0, 2000);
+    lua_getfield(L, idx, "map_buttons");          /* { [from] = to, ... }, both button masks of one bit */
+    if (lua_istable(L, -1)) for (int i = 0; i < 16; i++) { lua_rawgeti(L, -1, (lua_Integer)1 << i); u32 to = (u32)lua_tointeger(L, -1) & 0xFFFFu; lua_pop(L, 1); for (int k = 0; k < 16; k++) if (to == 1u << k) cfg->map[i] = (u8)(k + 1); }
+    lua_pop(L, 1);
     cfg->swap_ab = mad2_lua_field_bool(L, idx, "swap_ab");
     cfg->swap_xy = mad2_lua_field_bool(L, idx, "swap_xy");
     cfg->swap_sticks = mad2_lua_field_bool(L, idx, "swap_sticks");
@@ -1699,6 +1704,7 @@ static void mad2_lua_clear_subs_for_mod(lua_State *L, int mi) {
     g_lua.nesubs = w;
 }
 static void mad2_lua_clear_overrides_for_mod(int mi) {
+    mad2_fx_clear(mi);
     if (mi < 0) return;
     int w = 0;
     for (int i = 0; i < g_lua.niovs; i++) {
@@ -2083,6 +2089,33 @@ static const luaL_Reg mad2_lua_cv_funcs[] = {
 static const luaL_Reg mad2_lua_gfx_funcs[] = {
     {"load", lua_gfx_load}, {"size", lua_gfx_size}, {NULL, NULL}
 };
+/* fx.set{ {"name", up to 8 numbers}, ... }: the picture filters of this mod until the next call; fx.set{} = none (native_fx.h) */
+static int lua_fx_set(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE); int mod = g_lua.current_mod_index; float keep = mad2_time_scale; mad2_fx_clear(mod); mad2_time_scale = keep;
+    for (int i = 1, n = (int)lua_rawlen(L, 1); i <= n; i++) {
+        float p[8] = {0}; lua_rawgeti(L, 1, i); if (!lua_istable(L, -1)) { lua_pop(L, 1); continue; }
+        for (int k = 0; k < 8; k++) { lua_rawgeti(L, -1, k + 2); p[k] = (float)lua_tonumber(L, -1); lua_pop(L, 1); }
+        lua_rawgeti(L, -1, 1); const char *s = lua_tostring(L, -1); if (!s || mad2_fx_add(mod, s, p)) return luaL_error(L, "fx.set: no filter \"%s\"", s ? s : "?"); lua_pop(L, 2);
+    }
+    return 0;
+}
+static int lua_fx_names(lua_State *L) { lua_newtable(L); for (int i = 0; i < FX_N; i++) { lua_pushstring(L, mad2_fx_all[i].name); lua_rawseti(L, -2, i + 1); } lua_pushstring(L, "hold"); lua_rawseti(L, -2, FX_N + 1); return 1; }
+static const luaL_Reg mad2_lua_fx_funcs[] = { {"set", lua_fx_set}, {"names", lua_fx_names}, {NULL, NULL} };
+/* a level is being played: no title, no menu, not paused, no scene */
+static int lua_ml_in_play(lua_State *L) {
+    static u32 o, s; static double next; int scene = 0;
+    if (o && o < g_heap_top - 0x40u && rd32(o + 8) == s && s < g_heap_top - 16u && !memcmp(xrc_mem + s, "Cutscene State", 15)) scene = (s32)rd32(o + 0x24) > 0;
+    else { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); double now = t.tv_sec + t.tv_nsec / 1e9; if (now >= next) { next = now + 2; o = mad2_cv_find("Cutscene State", 0xffff, &s); if (o) scene = (s32)rd32(o + 0x24) > 0; } }
+    lua_pushboolean(L, g_mouse_capture_want && !scene && !mad2_paused()); return 1;
+}
+/* modloader.time_scale(x): the game's time runs x times as fast (0.2 to 4), 1 = as always */
+static int lua_ml_time_scale(lua_State *L) { if (!lua_isnoneornil(L, 1)) { float x = (float)luaL_checknumber(L, 1); mad2_time_scale = x < .2f ? .2f : x > 4 ? 4 : x; mad2_fx.scale_mod = g_lua.current_mod_index; } lua_pushnumber(L, mad2_time_scale); return 1; }
+/* modloader.files(folder): the names in mods/data/folder; the folder is made when it is not there */
+static int lua_ml_files(lua_State *L) {
+    const char *name = luaL_checkstring(L, 1); char path[1500]; if (strstr(name, "..") || strlen(name) > 200) return luaL_error(L, "modloader.files: bad name"); snprintf(path, sizeof path, "%s/%s", g_lua.data_dir, name);
+    lua_newtable(L); DIR *d = opendir(path); int n = 0; if (!d) { mkdir(path, 0755); return 1; }
+    for (struct dirent *e; (e = readdir(d)); ) if (e->d_name[0] != '.' && n < 1000) { lua_pushstring(L, e->d_name); lua_rawseti(L, -2, ++n); } closedir(d); return 1;
+}
 static const luaL_Reg mad2_lua_hud_funcs[] = {
     {"rect", lua_hud_rect}, {"outline", lua_hud_outline}, {"image", lua_hud_image},
     {"text", lua_hud_text}, {"text_width", lua_hud_text_width}, {NULL, NULL}
@@ -2100,6 +2133,7 @@ static const luaL_Reg mad2_lua_ml_funcs[] = {
     {"data_path", lua_ml_data_path}, {"read_pack", lua_ml_read_pack}, {"pack_ids", lua_ml_pack_ids}, {"module_base", lua_ml_module_base}, {"modules", lua_ml_modules},
     {"time_ms", lua_ml_time_ms}, {"save_dir", lua_ml_save_dir}, {"crc32", lua_ml_crc32},
     {"module_export", lua_ml_module_export}, {"call", lua_ml_call}, {"call_this", lua_ml_call_this},
+    {"in_play", lua_ml_in_play}, {"time_scale", lua_ml_time_scale}, {"files", lua_ml_files},
     {"on", lua_ml_on}, {"off", lua_ml_off}, {"events", lua_ml_events}, {"emit", lua_ml_emit},
     {NULL, NULL}
 };
@@ -2178,9 +2212,10 @@ static void mad2_lua_init(void) {
     luaL_newlib(L, mad2_lua_cv_funcs); lua_setfield(L, -2, "cheatvars");
     luaL_newlib(L, mad2_lua_characters); lua_setfield(L, -2, "characters");
     luaL_newlib(L, mad2_lua_gfx_funcs); lua_setfield(L, -2, "gfx");
+    luaL_newlib(L, mad2_lua_fx_funcs); lua_setfield(L, -2, "fx");
     lua_setglobal(L, "modloader");
     lua_getglobal(L, "modloader");
-    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "characters" };
+    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "fx", "characters" };
     for (unsigned i = 0; i < sizeof subs / sizeof subs[0]; i++) {
         lua_getfield(L, -1, subs[i]);
         lua_setglobal(L, subs[i]);

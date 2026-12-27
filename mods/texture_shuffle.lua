@@ -139,6 +139,7 @@ end
 function mod.init()
     math.randomseed(os.time(), modloader.time_ms())
     load_config()
+    require("effects").dealers.textures = { ready = any, deal = function() restore(); g.total, g.times = 0, { modloader.time_ms() } end }
     if any() then g.times = { modloader.time_ms() } end
     -- a new level: its objects come a little later, on a slow disk much later
     modloader.on("file_open", function(path)

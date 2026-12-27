@@ -140,10 +140,17 @@ static void on_debug_alarm(int sig, siginfo_t *si, void *ctx) {
 #ifdef MAD2_NATIVE32
 /* Identity guest pointers, portable XRC dispatcher (NOT XRC_INGAME). */
 #define GUEST_BASE 0ull
+#ifdef _WIN32   /* all inside this program's own image, behind the game's exe (win_compat.h, .gx): a real Windows puts its libraries at 0x6f000000-0x78000000, at other places after every boot, and what it holds cannot be mapped */
+#define STACK_TOP 0x06400000u
+#define GUEST_STR_START 0x01400000u
+#define GUEST_STR_LIMIT 0x02400000u
+#define GUEST_TLS_ARRAY 0x013e0000u
+#else
 #define STACK_TOP 0x70000000u
 #define GUEST_STR_START 0x71000000u
 #define GUEST_STR_LIMIT 0x72000000u
 #define GUEST_TLS_ARRAY 0x72000000u
+#endif
 #else
 #define GUEST_BASE 0x7fff0000ull
 #define STACK_TOP 0xf0000000u
@@ -153,7 +160,7 @@ static void on_debug_alarm(int sig, siginfo_t *si, void *ctx) {
 #endif
 #define GUEST_SIZE (4ull << 30)
 #ifdef _WIN32
-#define TEB_ADDR 0x7ffa0000u   /* 0x7ffe0000 is KUSER_SHARED_DATA on Windows/Wine */
+#define TEB_ADDR 0x013f0000u
 #else
 #define TEB_ADDR 0x7ffe0000u
 #endif
@@ -286,6 +293,9 @@ static u32 guest_str(const char *s) {
 }
 
 #ifdef MAD2_NATIVE32
+#ifdef _WIN32
+static u32 g_heap_limit;
+#endif
 static void native32_map(u32 base, u32 size, const char *label) {
     size_t length = ((size_t)size + 0xfff) & ~(size_t)0xfff;
 #ifdef MAD2_HOST64   /* a part of the block mad2_reserve_guest got */
@@ -297,7 +307,11 @@ static void native32_map(u32 base, u32 size, const char *label) {
     if (p == MAP_FAILED || (uintptr_t)p != base) {
 #endif
         fprintf(stderr, "mad2-runtime: native32 mapping %s at %08x length %zx failed: ", label, base, length);
+#ifdef _WIN32
+        fprintf(stderr, "Windows error %lu\n", GetLastError()); mad2_win_who(base, length);
+#else
         perror("mmap");
+#endif
         exit(2);
     }
 }
@@ -718,6 +732,7 @@ static void mad2_gfx_presented(void);
 static void mad2_icons_upload(u32 surf, u32 w, u32 h, u32 bits, int pitch);
 static void mad2_icons_presented(void);
 #include "native_framelog.h"
+static void fx_drop(void); static void mad2_fx_run(u32 dev);
 #include "native_d3d9.h"
 static volatile int mad2_kb_used = 1, mad2_kb_set;                /* the keyboard was used last (set in mad2_fill_dik), its Key Prompts choice */
 static int mad2_env_on(const char *name);
@@ -727,6 +742,7 @@ static int mad2_env_on(const char *name);
 #include "native_redirect.h"
 #include "native_mirror.h"
 #include "native_gfx.h"
+#include "native_fx.h"
 #include "native_icons.h"
 #include "native_oobwarp.h"
 #include "native_tick60.h"
@@ -1292,12 +1308,12 @@ static void mad2_keyq_drain_impl(unsigned esp_scratch) {
                 u32 arr = lst ? rd32(lst + 0x14u) : 0;
                 u32 obj = 0;
                 if (arr > 0x10000u && arr < 0xf0000000u) obj = rd32(arr);
-                if (!obj && lst) obj = call_guest(0x2e01f238u, lst, 0, 0, 0, 0x6ffff000u);
+                if (!obj && lst) obj = call_guest(0x2e01f238u, lst, 0, 0, 0, (STACK_TOP - 0x1000u));
                 fprintf(stderr, "mad2-input: handler list=%08x arr=%08x obj=%08x\n", lst, arr, obj);
                 if (obj > 0x10000u && obj < 0xf0000000u) {
                     u32 vt = rd32(obj), fn = (vt > 0x10000u) ? rd32(vt + 0x4cu) : 0;
                     fprintf(stderr, "mad2-input: handler vt=%08x fn=%08x\n", vt, fn);
-                    if (fn) call_guest_ecx(fn, obj, act, 1, 0, 0, 0x6ffff000u);
+                    if (fn) call_guest_ecx(fn, obj, act, 1, 0, 0, (STACK_TOP - 0x1000u));
                 }
             }
             continue;
@@ -1839,7 +1855,11 @@ static unsigned g_alloc_n;
 static u32 g_heap_bin[GUEST_NBINS];
 static u32 g_heap_top = 0x80000000u;
 #ifdef MAD2_NATIVE32
+#ifdef _WIN32
+#define GUEST_HEAP_LIMIT g_heap_limit
+#else
 #define GUEST_HEAP_LIMIT 0xc0000000u   /* native32_map("guest heap") is only 1 GB; never hand out addresses past it */
+#endif
 #else
 #define GUEST_HEAP_LIMIT 0xf0000000u
 #endif
@@ -2860,7 +2880,7 @@ void mad2_inject_test(unsigned frame) {
         if (o > 0x10000u && o < 0xf0000000u && rd32(o) == 0x2a01dc6cu) {
             fprintf(stderr, "mad2-runtime: keyDown inject vk=%02x into %08x cb=%08x\n",
                     vk, o, rd32(o + 0x44u));
-            call_guest_ecx(0x2a005eb0u, o, vk, sc, 0, 0, 0x6ffff000u);
+            call_guest_ecx(0x2a005eb0u, o, vk, sc, 0, 0, (STACK_TOP - 0x1000u));
         }
     }
 }
@@ -2881,7 +2901,7 @@ void mad2_log_input_globals(void) {
                     disp, rd32(disp + 0x4cu));
             wr32(disp + 0x4cu, 0);
             u32 wm0 = rd32(0x2a03a480u);
-            call_guest_ecx(0x2a009720u, disp, wm0, 0, 0, 0, 0x6ffff000u);
+            call_guest_ecx(0x2a009720u, disp, wm0, 0, 0, 0, (STACK_TOP - 0x1000u));
             fprintf(stderr, "mad2-runtime: after getEvents +4c=%08x a498=%08x a49c=%08x\n",
                     rd32(disp + 0x4cu), rd32(0x2a03a498u), rd32(0x2a03a49cu));
             wired = 1;
@@ -2919,7 +2939,7 @@ void mad2_log_input_globals(void) {
         }
         static u32 mgr;
         if (!mgr) {
-            mgr = call_guest(0x2a0050f0u, 0, 0, 0, 0, 0x6ffff000u);
+            mgr = call_guest(0x2a0050f0u, 0, 0, 0, 0, (STACK_TOP - 0x1000u));
             fprintf(stderr, "mad2-runtime: igDefaultInterfaceManager instantiate -> %08x vt=%08x\n",
                     mgr, mgr ? rd32(mgr) : 0);
             if (mgr) wr32(mgr + 0x44u, 0x2a03ff00u);
@@ -2951,7 +2971,7 @@ void mad2_create_keyboard_once(void) {
         u32 owner = guest_alloc(0x20);
         memset(xrc_mem + kb, 0, 0x100);
         memset(xrc_mem + owner, 0, 0x20);
-        call_guest_ecx(0x2a002370u, kb, owner, 0, 0, 0, 0x6ffff000u);
+        call_guest_ecx(0x2a002370u, kb, owner, 0, 0, 0, (STACK_TOP - 0x1000u));
         fprintf(stderr, "mad2-runtime: igKeyboard ctor -> %08x vt=%08x\n", kb, rd32(kb));
     }
     if (!kb) return;
@@ -6321,7 +6341,7 @@ static void imported(XCtx *c, unsigned i) {
              * pointer - on Windows sound devices always have GUIDs. */
             u32 guid = guest_alloc(16);   /* guest_alloc zeroes */
             u32 desc = guest_str("Primary Sound Driver");
-            call_guest(cb, guid, desc, 0, ctx, 0x6ffff000u);
+            call_guest(cb, guid, desc, 0, ctx, (STACK_TOP - 0x1000u));
         }
         c->eax = 0;   /* S_OK */
         pop_args(c, 8);
@@ -9151,6 +9171,16 @@ static void setup_main_teb(void) {
     xrc_seg_fs = TEB_ADDR;
 }
 
+#if defined(_WIN32) && defined(MAD2_NATIVE32)
+/* The first thing this program does: it claims the places of the engine's libraries and of the game's memory. Later its own memory, or a library of Windows, may lie there already ("code 2" at the start). native32_map
+ * uses what is claimed (mmap in win_compat.h). */
+__attribute__((constructor(101))) static void mad2_win_claim(void) {
+    for (unsigned i = 0; i < MAD2_MODULE_COUNT; i++) if (mad2_modules[i].base >= 0x10000000u) {
+        const char *n = mad2_modules[i].name; u32 z = mad2_modules[i].size; if (z < 0xc0000u && (!strcmp(n, "ScriptInfoLib.dll") || !strcmp(n, "ViewerCommonLib.dll") || !strcmp(n, "AWL.dll"))) z = 0xc0000u;          /* bigger in the full game */
+        VirtualAlloc((void *)(uintptr_t)mad2_modules[i].base, (z + 0x1ffffu) & ~0xffffu, MEM_RESERVE, PAGE_READWRITE); }
+    for (u32 mb = 1024; mb >= 384 && !VirtualAlloc((void *)0x80000000u, mb << 20, MEM_RESERVE, PAGE_READWRITE); mb -= 64) { }          /* as much as there is; guest_main_thread finds out how much */
+}
+#endif
 static void *guest_main_thread(void *arg) {
     (void)arg;
     const char *ha = getenv("MAD2_HANG_ALARM");
@@ -9168,7 +9198,12 @@ static void *guest_main_thread(void *arg) {
      * touched past 0xA0000000 (512 MB was too small), but the full 1.5 GB
      * window left DXVK no room (VmSize hit 2.1 GB of the 3 GB 32-bit
      * address space before CreateDevice). 1 GB is the midpoint to test. */
+#ifdef _WIN32   /* Windows counts all of it as used at once: with little memory left (or a small paging file) less must do */
+    for (u32 mb = 1024; mb > 384; mb -= 128) { if (VirtualAlloc((void *)0x80000000u, mb << 20, MEM_COMMIT, PAGE_READWRITE) || VirtualAlloc((void *)0x80000000u, mb << 20, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) { g_heap_limit = 0x80000000u + (mb << 20); if (mb < 1024) fprintf(stderr, "mad2-runtime: only %u MB of memory for the game\n", mb); break; } }
+    if (!g_heap_limit) { g_heap_limit = 0xc0000000u; native32_map(0x80000000u, 0x18000000u, "guest heap"); g_heap_limit = 0x98000000u; }
+#else
     native32_map(0x80000000u, 0x40000000u, "guest heap");
+#endif
     native32_map(STACK_TOP - 0x04000000u, 0x04000000u, "guest stacks");
     native32_map(GUEST_STR_START, GUEST_STR_LIMIT - GUEST_STR_START, "guest strings");
     native32_map(GUEST_TLS_ARRAY, 0x10000u, "TLS array");
@@ -9256,7 +9291,7 @@ static void *guest_main_thread(void *arg) {
         const char *af = getenv("MAD2_ARK_FORCE");
         if (!af || strcmp(af, "0") != 0) {
             mad2_boot_stage("forcing engine bootstrap (igRefAlchemy)");
-            call_guest(0x200415a0u, 0, 0, 0, 0, 0x6ffff000u);
+            call_guest(0x200415a0u, 0, 0, 0, 0, (STACK_TOP - 0x1000u));
             /* igRefAlchemy chains initBootstrap+initCore but not igArkCore::init,
              * which flips isArkRegisterAllowed (the ark core +0x16 flag).  Without
              * it getClassMetaSafeInternal bails before registering any class meta
@@ -9264,14 +9299,14 @@ static void *guest_main_thread(void *arg) {
              * dies through the garbage pool pointer). */
             {
                 u32 core = rd32(0x201972b0u);
-                if (core) call_guest_ecx(0x200383a0u, core, 0, 0, 0, 0, 0x6ffff000u);
+                if (core) call_guest_ecx(0x200383a0u, core, 0, 0, 0, 0, (STACK_TOP - 0x1000u));
             }
             /* Now that the ark core exists and isArkRegisterAllowed is set, the
              * lazy class registrations can run.  Trigger igMemoryContext's (its
              * arkRegister builds the k_staticPool/k_bootstrapPool meta-fields);
              * in a real boot the engine reaches this via meta access in the level
              * pipeline, but our audio bring-up needs it earlier. */
-            call_guest(0x20035910u, 0, 0, 0, 0, 0x6ffff000u);
+            call_guest(0x20035910u, 0, 0, 0, 0, (STACK_TOP - 0x1000u));
             if (getenv("MAD2_FMOD_TRACE"))
                 fprintf(stderr, "mad2-fmod: after igRefAlchemy arkcore=%08x arkflag=%02x kstatic=%08x kboot=%08x\n",
                         rd32(0x201972b0u), rd32(0x201972b0u) ? (unsigned)rd32(rd32(0x201972b0u) + 0x16u) & 0xffu : 0u,

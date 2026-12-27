@@ -1,0 +1,272 @@
+-- Chaos Mode: every few seconds something happens to the picture, the controls or the world, for a while. Only while a level is played:
+-- in menus, pauses and scenes the clock stands still, the picture is normal and the buttons do what they should.
+-- After mad2chaosmod, mad2graphicseffectmod, mad2inputeffectsmod, mad2gameeffectsmod and mad2effectshud (Input Chaos and Game Effects until
+-- 1.0 beta 2 rc6). Every effect is one entry below: fx(e, t) returns a picture filter (table fx, docs/MODS.md), pad(e) what happens to the
+-- controller (input.add_override), start(e) and stop(e) do anything else, ready() says whether it can happen now.
+local mod = { id = "chaos", name = "Chaos Mode", version = "1.0" }
+local Effects, settings, world = require("effects"), require("settings"), require("world_effects")
+
+local S = { clock = 0, was = 0, wait = nil, play = false, status = "off", pics = {}, nth = 0 }
+local effects = Effects.new(function() return S.clock end)
+local list = {}
+local cfg
+local B = input.buttons
+local pi, sin, cos, rnd = math.pi, math.sin, math.cos, math.random
+
+local function between(a, b) return a + (b - a) * rnd() end
+local function sign() return rnd(2) == 1 and 1 or -1 end
+local function one(t) return t[rnd(#t)] end
+
+local CATEGORIES = {
+    { key = "picture", title = "Picture" }, { key = "controls", title = "Controls" }, { key = "world", title = "World" },
+    { key = "shuffle", title = "Shuffles" }, { key = "scare", title = "Jumpscares" },
+}
+local function add(cat, name, display, e)
+    e.cat, e.name, e.display, e.weight = cat, name, display, e.weight or 10
+    e.min_ms, e.max_ms = e.min_ms or 8000, e.max_ms or 20000
+    list[#list + 1] = e
+end
+
+-- Picture ---------------------------------------------------------------------------------------------------------------------------------
+-- view: angle, size, moved x and y, stretched x and y, 1 = black around it (0 = mirrored)
+local function view(a, z, x, y, w, h, black) return { "view", a or 0, z or 1, x or 0, y or 0, w or 1, h or 1, black or 0 } end
+local function picture(name, display, fx, start) add("picture", name, display, { fx = fx, start = start }) end
+
+picture("Invert", "Negative", function() return { "invert", 1 } end)
+picture("Rotate", "Spinning", function(e, t) return view(e.v * t, 1, 0, 0, 1, 1, 1) end, function(e) e.v = math.rad(between(20, 90)) * sign() end)
+picture("Zoom", "Closer and Closer", function(e, t) return view(0, math.min(4, 1 + e.v * t)) end, function(e) e.v = between(.15, .5) end)
+picture("Pulse", "Heartbeat", function(e, t) return view(0, 1.15 + e.v * sin(2 * pi * e.f * t)) end, function(e) e.v, e.f = between(.1, .3), between(.3, 1) end)
+picture("NoColor", "One Color Missing", function(e) return { "tint", e.c[1], e.c[2], e.c[3], 1, 0, 0, 0, 1 } end, function(e, api)
+    local k = rnd(3); e.c = { k == 1 and 0 or 1, k == 2 and 0 or 1, k == 3 and 0 or 1 }; api.set_display(e.name, "No " .. ({ "Red", "Green", "Blue" })[k]) end)
+picture("Pixels", "Big Pixels", function(e) return { "pixels", e.v } end, function(e) e.v = rnd(8, 18) end)
+picture("Mirror", "Mirrored Picture", function() return view(0, 1, 0, 0, -1, 1) end)
+picture("UpsideDown", "Upside Down", function() return view(0, 1, 0, 0, 1, -1) end)
+picture("Split", "Split Colors", function(e) return { "split", table.unpack(e.v) } end, function(e) e.v = {}; for i = 1, 6 do e.v[i] = between(12, 30) * sign() end end)
+picture("DeepFry", "Deep Fried", function() return { "tint", 1, .5, .13, 1.45, 0, 0, 0, 1 } end)
+picture("Gameboy", "Four Shades of Green", function() return { { "tint", .5, .7, .1, 1, .06, .12, .05, 0 }, { "steps", 5 }, { "pixels", 4 } } end)
+picture("MixColors", "Mixed Up Colors", function(e) return { "mix", e.v[1], e.v[2], e.v[3], 0, e.v[4], e.v[5], e.v[6] } end, function(e)
+    e.v = one { { 0, 1, 0, 1, 0, 0 }, { 0, 0, 1, 0, 1, 0 }, { 1, 0, 0, 0, 0, 1 }, { 0, 1, 0, 0, 0, 1 }, { 0, 0, 1, 1, 0, 0 } } end)
+picture("Tunnel", "Tunnel Vision", function(_, t) return { "vignette", 1, .12 + .1 * sin(t * 1.7) } end)
+picture("Waves", "Under Water", function(e, t) return { "waves", .018, 14, t * 3 } end)
+picture("Melt", "Melting", function(_, t) return { "melt", t } end)
+picture("Kaleidoscope", "Kaleidoscope", function(_, t) return { "kaleidoscope", .15 * t } end)
+picture("Echo", "Ghosts", function() return { "echo", .14 } end)
+picture("LowFps", "Low Framerate", function(e, t) if t < e.due then return { "hold" } end; e.due = t + 1 / e.v; return nil end, function(e, api)
+    e.v, e.due = one { 1, 2, 3, 5, 8, 10, 15 }, 0; api.set_display(e.name, string.format("Low Framerate (%d FPS)", e.v)) end)
+picture("Thermal", "Heat Camera", function(_, t) local k = math.floor(t / 3) % 3; return { { "invert", 1 }, { "tint", k == 0 and 1.2 or .1, k == 1 and 1.2 or .1, k == 2 and 1.2 or .1, 1, 0, 0, 0, 0 } } end)
+picture("Lines", "Old Television", function(_, t) return { { "split", 3, 0, 0, 0, -3, 0 }, { "lines", .5 * t, 135, .5 }, { "vignette", .5, .6 } } end)
+picture("Double", "Seeing Double", function(_, t) return { "twice", .03 + .02 * sin(t), .015 * cos(.7 * t), .5 } end)
+picture("DutchRoll", "Seasick", function(e, t) local a = e.a * sin(2 * pi * e.f * t); return view(a, 1 + .55 * math.abs(sin(a))) end, function(e) e.a, e.f = math.rad(between(25, 35)), between(.15, .35) end)
+picture("Tiles", "Tiles", function(e) return { "tiles", e.v } end, function(e, api) e.v = rnd(2, 4); api.set_display(e.name, string.format("%dx%d Tiles", e.v, e.v)) end)
+picture("Letterbox", "Widescreen", function(e, t) return { "bars", e.v * math.min(1, t * 1.5) } end, function(e) e.v = between(.22, .34) end)
+picture("Phone", "Phone Video", function(_, t) return { "bars", 0, .34 * math.min(1, t * 1.5) } end)
+picture("ColorShift", "Color Shift", function(_, t) return { "tint", 1, 1, 1, 1, .28 * sin(t), .28 * sin(t + 2.1), .28 * sin(t + 4.2), 1 } end)
+picture("Eyelids", "Sleepy", function(e, t)
+    if t > e.at + .5 then e.at = t + between(1.2, 3.5) end
+    return { "eyelids", math.min(1, .75 + .1 * sin(t)) * math.min(1, math.abs(t - e.at - .2) / .22) } end, function(e) e.at = 1 end)
+picture("Tiny", "Tiny Screen", function(_, t) return { "small", .3 + .25 * sin(t * .5), .3 + .25 * cos(t * .37), .4, .4, 0 } end)
+picture("PictureInPicture", "Picture in Picture", function(e, t) return { "small", e.x, e.y, .34, .34, 1 } end, function(e) e.x, e.y = one { .03, .63 }, one { .03, .63 } end)
+picture("Stretch", "Wrong Aspect", function(e) return view(0, 1, 0, 0, e.v and 2 or 1, e.v and 1 or 2) end, function(e) e.v = rnd(2) == 1 end)
+picture("Lens", "Fish Eye", function(e) return { "lens", e.v } end, function(e, api) e.v = one { 1.5, -1.6 }; api.set_display(e.name, e.v > 0 and "Fish Eye" or "Dented") end)
+picture("Sketch", "Drawn on Paper", function(e) return { "sketch", e.v } end, function(e) e.v = rnd(0, 1) end)
+picture("Grey", "Silent Movie", function(_, t) return { { "tint", 1, .93, .8, 1.05 + .05 * sin(t * 31), 0, 0, 0, 0 }, { "vignette", .8, .5 } } end)
+picture("Dark", "Lights Out", function(_, t) return { { "tint", .5, .5, .55, .55, 0, 0, 0, .6 }, { "vignette", 1, .1 } } end)
+picture("Shake", "Earthquake", function() return view(0, 1.05, between(-.018, .018), between(-.018, .018)) end)
+
+-- Controls --------------------------------------------------------------------------------------------------------------------------------
+local function controls(name, display, start, more)
+    local e = { min_ms = 10000, max_ms = 20000, start = start }
+    for k, v in pairs(more or {}) do e[k] = v end
+    add("controls", name, display, e)
+end
+local NAMES = { { "A", B.A }, { "B", B.B }, { "X", B.X }, { "Y", B.Y }, { "LB", B.LB }, { "Start", B.START } }
+local function dealt(t) local r = {}; for i, v in ipairs(t) do r[i] = v end; for i = #r, 2, -1 do local j = rnd(i); r[i], r[j] = r[j], r[i] end; return r end
+
+controls("Reversed", "Reversed Controls", function(e, api)
+    local axes = dealt { { "left stick sideways", "invert_lx" }, { "left stick up and down", "invert_ly" }, { "right stick sideways", "invert_rx" }, { "right stick up and down", "invert_ry" } }
+    e.pad = { [axes[1][2]] = true }; local n = axes[1][1]
+    if rnd(2) == 1 then e.pad[axes[2][2]] = true; n = n .. ", " .. axes[2][1] end
+    api.set_display(e.name, "Reversed: " .. n) end)
+controls("StickLimit", "Tired Sticks", function(e) local v = between(.35, .7); e.pad = { scale_l = v, scale_r = v } end)
+controls("ButtonSwap", "Swapped Buttons", function(e, api)
+    local d, map, text = dealt(NAMES), {}, {}
+    if rnd(3) == 3 then          -- a round of three
+        for i = 1, 3 do map[d[i][2]] = d[i % 3 + 1][2]; text[i] = d[i][1] end
+        api.set_display(e.name, "Buttons: " .. table.concat(text, " > ") .. " > " .. text[1])
+    else
+        for i = 1, rnd(2) do local a, b = d[2 * i - 1], d[2 * i]; map[a[2]], map[b[2]] = b[2], a[2]; text[i] = a[1] .. " and " .. b[1] end
+        api.set_display(e.name, "Swapped: " .. table.concat(text, ", "))
+    end
+    e.pad = { map_buttons = map } end)
+controls("SwapDpad", "D-Pad and Buttons Swapped", function(e)
+    e.pad = { map_buttons = { [B.A] = B.DPAD_DOWN, [B.DPAD_DOWN] = B.A, [B.B] = B.DPAD_RIGHT, [B.DPAD_RIGHT] = B.B, [B.X] = B.DPAD_LEFT, [B.DPAD_LEFT] = B.X, [B.Y] = B.DPAD_UP, [B.DPAD_UP] = B.Y } } end)
+controls("SwapSticks", "Swapped Sticks", function(e) e.pad = { swap_sticks = true } end)
+controls("StickDrift", "Stick Drift", function(e) local a, v = between(0, 2 * pi), between(.2, .6) * 32767; e.pad = { bias_lx = math.floor(cos(a) * v), bias_ly = math.floor(sin(a) * v) } end)
+controls("Jitter", "Shaky Hands", function(e) e.pad = { bias_lx = 1 } end, { every = function(e)
+    e.pad = { bias_lx = rnd(-9000, 9000), bias_ly = rnd(-9000, 9000), bias_rx = rnd(-5000, 5000), bias_ry = rnd(-5000, 5000) }; return true end })
+controls("NoDirection", "One Way Missing", function(e, api)
+    local k = rnd(4); local K = input.blocks
+    e.pad = { block_stick_directions = ({ K.LEFT_UP, K.LEFT_DOWN, K.LEFT_LEFT, K.LEFT_RIGHT })[k] }
+    api.set_display(e.name, "No Walking " .. ({ "Up", "Down", "Left", "Right" })[k]) end)
+controls("AxisLock", "On Rails", function(e, api)
+    local K, k = input.blocks, rnd(2)
+    e.pad = { block_stick_directions = k == 1 and K.LEFT_UP | K.LEFT_DOWN or K.LEFT_LEFT | K.LEFT_RIGHT }
+    api.set_display(e.name, k == 1 and "On Rails: Only Sideways" or "On Rails: Only Up and Down") end)
+controls("Lag", "Input Lag", function(e, api) local v = rnd(3, 8) * 100; e.pad = { lag_ms = v }; api.set_display(e.name, string.format("Input Lag (%d ms)", v)) end)
+controls("ButtonInvert", "Inverted Button", function(e, api) local b = NAMES[rnd(5)]; e.pad = { invert_buttons = b[2] }; api.set_display(e.name, "Inverted Button: " .. b[1]) end)
+controls("Phantom", "Phantom Presses", function(e, api) local b = NAMES[rnd(5)]; e.b, e.next, e.pad = b[2], S.clock + 1000, nil; api.set_display(e.name, "Phantom Presses: " .. b[1]) end,
+    { max_ms = 30000, every = function(e)
+        if e.off and S.clock >= e.off then e.off, e.pad, e.next = nil, nil, S.clock + rnd(700, 4000); return true end
+        if not e.off and S.clock >= e.next then e.off, e.pad = S.clock + 150, { force_hold_buttons = e.b }; return true end end })
+
+-- World -----------------------------------------------------------------------------------------------------------------------------------
+add("world", "SlowMotion", "Slow Motion", { start = function() S.scale = .5 end, stop = function() S.scale = 1 end, min_ms = 6000, max_ms = 12000 })
+add("world", "FastForward", "Fast Forward", { start = function() S.scale = 1.7 end, stop = function() S.scale = 1 end, min_ms = 10000 })
+add("world", "Teleport", "Teleported", { start = function() world.teleport() end, ready = world.teleport_ready, show = 3000, weight = 6 })
+add("world", "Mangoes", "Another Number of Mangoes", { start = function() world.mangoes() end, ready = world.mangoes_ready, show = 3000, weight = 6 })
+add("world", "Objects", "Things Changed Places", { start = function() world.objects() end, show = 3000, weight = 4 })
+
+-- Shuffles: the shuffle mods deal anew, when they are on ------------------------------------------------------------------------------------
+local function shuffle(name, display, key)
+    local d = function() return Effects.dealers[key] end
+    add("shuffle", name, display, { start = function() if d() then d().deal() end end, ready = function() return d() and d().ready() end, show = 3000, weight = 6 })
+end
+shuffle("Textures", "New Textures", "textures")
+shuffle("Texts", "New Texts and Sounds", "texts")
+
+-- Jumpscares: pictures of your own from mods/data/jumpscares (.bmp) -------------------------------------------------------------------------
+add("scare", "Jumpscare", "!", { start = function(e) e.pic = one(S.pics) end, stop = function(e) e.pic = nil end, ready = function() return #S.pics > 0 end, min_ms = 500, max_ms = 1500, weight = 8 })
+
+---------------------------------------------------------------------------------------------------------------------------------------------
+local function weight_of(e) return math.max(0, math.min(100, math.floor(cfg["w_" .. e.name]))) end
+local function possible(e) return cfg["cat_" .. e.cat] and weight_of(e) > 0 and not effects.is_active(e.name) and (not e.ready or e.ready()) end
+
+local function drop_pad(e) if e.layer then input.remove_override(e.layer); e.layer = nil end end
+local function trigger(e)
+    if not effects.trigger(e.name) then return end
+    S.status = e.current_display
+    log("Chaos: " .. e.current_display)
+end
+local function next_one()
+    if cfg.in_order then
+        for _ = 1, #list do S.nth = S.nth % #list + 1; if possible(list[S.nth]) then return list[S.nth] end end
+        return nil
+    end
+    local sum, pool = 0, {}
+    for _, e in ipairs(list) do if possible(e) then sum = sum + weight_of(e); pool[#pool + 1] = e end end
+    local v = rnd() * sum
+    for _, e in ipairs(pool) do v = v - weight_of(e); if v <= 0 then return e end end
+    return pool[#pool]
+end
+local function pause_ms() return between(cfg.min_s, math.max(cfg.min_s, cfg.max_s)) * 1000 end
+
+function mod.init()
+    local def = { on = true, min_s = 5, max_s = 15, most = 4, in_order = false, hud = true, corner = 3, size = 2, seconds = true }
+    for _, c in ipairs(CATEGORIES) do def["cat_" .. c.key] = true end
+    for _, e in ipairs(list) do
+        def["w_" .. e.name] = e.weight
+        local start, stop = e.start, e.stop
+        e.apply = function(me, api) drop_pad(me); me.t0 = S.clock; me.pad = nil; if start then start(me, api) end; me.dirty = true end
+        e.clear = function(me) drop_pad(me); me.pad = nil; if stop then stop(me) end end
+        if e.show then e.min_ms, e.max_ms = e.show, e.show end          -- done at once, the name stays for a moment
+        effects.register(e)
+    end
+    cfg = settings.load("chaos.cfg", def)
+    math.randomseed(os.time(), modloader.time_ms())
+    world.init()
+    for _, f in ipairs(modloader.files("jumpscares")) do
+        if f:lower():match("%.bmp$") and #S.pics < 12 then local h = gfx.load(modloader.data_path("jumpscares/" .. f)); if h then S.pics[#S.pics + 1] = h end end
+    end
+    modloader.on("file_open", function(path)          -- another level: nothing of this one goes on
+        if type(path) == "string" and path:lower():match("%.bld$") and not path:lower():match("global%.bld$") then effects.clear_all(); S.wait = nil end
+    end)
+    log(string.format("Chaos Mode: %d effects, %d jumpscare pictures", #list, #S.pics))
+end
+
+function mod.on_frame(dt)
+    local now = modloader.time_ms()
+    local step = math.max(0, math.min(100, now - S.was)); S.was = now
+    local play = modloader.in_play()
+    if play then S.clock = S.clock + step end
+    effects.tick(S.clock); world.tick(now)
+    if play and cfg.on then
+        S.wait = (S.wait or pause_ms()) - step
+        if S.wait <= 0 then S.wait = pause_ms(); if #effects.active() < cfg.most then local e = next_one(); if e then trigger(e) end end end
+    end
+    local pic = {}
+    for _, e in ipairs(list) do
+        local on = play and effects.is_active(e.name)
+        if on and e.fx then
+            local r = e.fx(e, (S.clock - e.t0) / 1000)
+            if r and type(r[1]) == "table" then for _, x in ipairs(r) do pic[#pic + 1] = x end elseif r then pic[#pic + 1] = r end
+        end
+        if on and e.every and e.every(e) then e.dirty = true end
+        if e.layer and (not on or e.dirty) then drop_pad(e) end
+        if on and e.pad and not e.layer then e.layer = input.add_override(e.pad) end
+        e.dirty = false
+    end
+    fx.set(pic)
+    local scale = play and S.scale or 1
+    if scale ~= S.scaled then modloader.time_scale(scale); S.scaled = scale end
+    S.play = play
+end
+
+local CORNERS = { "Top left", "Top right", "Bottom left", "Bottom right" }
+function mod.on_hud(hud, w, h)
+    if not S.play then return end
+    local e = effects.get("Jumpscare")
+    if e.pic and effects.is_active("Jumpscare") then hud.image(e.pic, 0, 0, w, h) end
+    if not cfg.hud then return end
+    local s = cfg.size * math.max(1, h / 1080); s = math.max(1, math.floor(s + .5))
+    local lines, line = {}, 11 * s + 2
+    for _, x in ipairs(list) do
+        if effects.is_active(x.name) and x.cat ~= "scare" then
+            lines[#lines + 1] = x.current_display .. (cfg.seconds and not x.show and string.format("  %d", math.ceil(effects.remaining_ms(x.name) / 1000)) or "")
+        end
+    end
+    local y = cfg.corner > 2 and h - 24 - #lines * line or 24
+    for i, l in ipairs(lines) do
+        hud.text(cfg.corner % 2 == 1 and 24 or w - 24 - hud.text_width(l, s), y + (i - 1) * line, l, 0xFFFFC83C, s, true)
+    end
+end
+
+function mod.page_render(ui)
+    ui.section("Chaos Mode")
+    ui.hint("Every few seconds something happens to the picture, the controls or the world. Nothing happens in menus, pauses and scenes.")
+    cfg.on = ui.checkbox_row("Things happen by themselves", cfg.on)
+    cfg.min_s = ui.prop_int_row("At least so many seconds between two", cfg.min_s, 1, 300, 1)
+    cfg.max_s = math.max(cfg.min_s, ui.prop_int_row("At most", cfg.max_s, 1, 300, 1))
+    cfg.most = ui.prop_int_row("At most so many at once", cfg.most, 1, 12, 1)
+    cfg.in_order = ui.checkbox_row("One after the other instead of by chance", cfg.in_order)
+    if ui.button_row("Something now") then local e = next_one(); if e then trigger(e) end end
+    if ui.button_row("Stop everything") then effects.clear_all() end
+    ui.label("Last: " .. S.status)
+    ui.space(4)
+    ui.section("Names on the screen")
+    cfg.hud = ui.checkbox_row("Show what is going on", cfg.hud)
+    cfg.seconds = ui.checkbox_row("With the seconds left", cfg.seconds)
+    cfg.corner = ui.prop_int_row("Corner: " .. CORNERS[cfg.corner], cfg.corner, 1, 4, 1)
+    cfg.size = ui.prop_int_row("Size", cfg.size, 1, 4, 1)
+    for _, c in ipairs(CATEGORIES) do
+        ui.space(4)
+        ui.section(c.title)
+        cfg["cat_" .. c.key] = ui.checkbox_row("On", cfg["cat_" .. c.key])
+        if c.key == "shuffle" then ui.hint("They need the mods Texture Shuffle and Text and Sound Shuffle, switched on and with something chosen there.") end
+        if c.key == "scare" then ui.hint(string.format("%d pictures. Put your own as .bmp files into mods/data/jumpscares and start the game anew.", #S.pics)) end
+        if cfg["cat_" .. c.key] then
+            for _, e in ipairs(list) do
+                if e.cat == c.key then
+                    local k = "w_" .. e.name
+                    cfg[k] = ui.prop_int_row(e.display .. (effects.is_active(e.name) and "  (now)" or "") .. ": how often, 0 = never", cfg[k], 0, 100, 1)
+                    ui.row(22, 2)
+                    if ui.button("Now") then trigger(e) end
+                    if ui.button("Stop") then effects.clear(e.name) end
+                end
+            end
+        end
+    end
+    settings.keep(cfg)
+end
+
+mod.page = { title = "Chaos Mode", render = mod.page_render }
+return mod

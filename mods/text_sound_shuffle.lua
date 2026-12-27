@@ -518,6 +518,7 @@ end
 function mod.init()
     math.randomseed(os.time(), modloader.time_ms())
     load_config()
+    require("effects").dealers.texts = { ready = any, deal = function() restore(); start() end }
     if any() then start() end
     -- a new level: its objects come a little later, on a slow disk much later
     modloader.on("file_open", function(path)

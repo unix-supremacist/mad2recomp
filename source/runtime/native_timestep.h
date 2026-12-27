@@ -14,11 +14,12 @@ static void mad2_step_init(void) {                        /* only if the functio
     const char *e = getenv("MAD2_TIMESTEP"); mad2_step_on = !(e && *e == '0') && rd32(MAD2_STEP_FN) == 0x04244c8bu && rd32(MAD2_STEP_FN + 4) == 0x8b3c41d9u;
     if (mad2_step_on) fprintf(stderr, "mad2-timestep: steps of 1..100 ms\n");
 }
+static float mad2_time_scale = 1;          /* a mod may let the time run slower or faster (native_fx.h, Lua modloader.time_scale) */
 static int mad2_step_hook(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {   /* 1: the call is done */
     static __thread int busy; if (busy || mad2_step_on <= 0) return 0;
     u32 from = rd32(c->esp), core = rd32(c->esp + 4), out = rd32(c->esp + 8); float t, dt; memcpy(&t, xrc_mem + core + 0x3c, 4);
     busy = 1; call(c, target); busy = 0;
-    dt = !(t > 0.001f) ? 0.001f : t > 0.1f ? 0.1f : t; memcpy(xrc_mem + out, &dt, 4);
+    dt = !(t > 0.001f) ? 0.001f : t > 0.1f ? 0.1f : t; if (mad2_time_scale != 1) { dt *= mad2_time_scale; if (dt > 0.1f) dt = 0.1f; } memcpy(xrc_mem + out, &dt, 4);
     if (mad2_golf72_obj) { float s = dt * 60.f, k = powf(1.05f * 60.f / 72.f, 1.2f * s) / 1.05f; memcpy(xrc_mem + mad2_golf72_obj + 0x24, &k, 4); }
     if (from >> 20 == 0x628u) mad2_game_clock += dt;      /* havokLinkCommonLib */
     static int lg = -1, k; if (lg < 0) lg = getenv("MAD2_STEP_LOG") != NULL;

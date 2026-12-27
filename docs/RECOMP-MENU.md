@@ -20,9 +20,9 @@ and hosts the Lua mod pages dynamically. The **Mods** page toggles mods live
 | `source/runtime/native_lua.h` | Embedded Lua 5.4 modloader, host API (mem/input/cheatvars/gfx/hud/ui/events/calls), HUD 2D draw layer, BMP textures, 8x12 bitmap font |
 | `source/runtime/native_lua_font.h` | Built-in 8x12 HUD bitmap font (ASCII 32..126) |
 | `source/runtime/third_party/lua/` | Vendored Lua 5.4.8 interpreter sources |
-| `mods/*.lua`, `mods/assets/input_display/*.bmp`, `mods/assets/game_effects/coordinates.yaml` | Shipped Lua mods: `igt_timer`, `input_display`, `live_cheats`, `text_sound_shuffle`, `texture_shuffle`, `player_coords_editor`, `player_coords_hud`, `save_editor`, `game_effects`, `input_chaos`, `monkey_name_randomizer` (see `MODS.md`) |
+| `mods/*.lua`, `mods/assets/input_display/*.bmp`, `mods/assets/game_effects/coordinates.yaml` | Shipped Lua mods: `igt_timer`, `input_display`, `live_cheats`, `text_sound_shuffle`, `texture_shuffle`, `player_coords_editor`, `player_coords_hud`, `save_editor`, `chaos`, `monkey_name_randomizer` (see `MODS.md`) |
 | `mods/lib/level.lua` | Shared Lua library: current-level tracking from generic `file_open` events (loaded with `require("level")`) |
-| `mods/lib/effects.lua` | Shared Lua library: reusable effect registry/timer used by Input Chaos (`require("effects").new()`) |
+| `mods/lib/effects.lua` | Shared Lua library: reusable effect registry/timer used by the Chaos Mode (`require("effects").new()`) |
 | `source/runtime/native_d3d9.h` | Calls the overlay from the D3D9 dispatcher (`CreateDevice`, `Reset`, `EndScene`); exposes `mad2_d3d_dedupe_reset()` for the state cache |
 | `source/runtime/linux_runtime.c` | Includes `native_menu.h`; blocks game input while the menu is open |
 | `source/runtime/native_widescreen.h` | Hooks stay installed even with `MAD2_WIDESCREEN=0` so the menu can toggle widescreen live |
@@ -95,18 +95,7 @@ Lua mod pages (registered dynamically from `mods/*.lua`; see `MODS.md`):
 - **Save Editor** (`mods/save_editor.lua`) — save_game0..9 editor (18 cheat
   values, Climb Ability, Monkey Collectibles, Amount Spent, level coins, CRC32
   footer; PC/Wii endian detection).
-- **Game Effects** (`mods/game_effects.lua` + `mods/assets/game_effects/coordinates.yaml`)
-  — port of mad2gameeffectsmod: teleport to a random logged coordinate for the
-  current level (5-frame force write), mutate the mango count in supported
-  story levels, and shuffle Havok object positions. Current-level tracking is
-  implemented in Lua by `mods/lib/level.lua` via generic `file_open` events.
-- **Input Chaos** (`mods/input_chaos.lua`) — port of mad2inputeffectsmod,
-  mad2chaosmod and mad2effectshud: 10 layered input effects (reversed controls,
-  limited stick range, swap A/B, swap X/Y, phantom Start/A/B/X/Y presses,
-  disabled stick direction), weighted chaos director (off by default, 5–15 s
-  interval), bottom-right active-effects HUD, and a settings/manual-trigger
-  page persisted to `mods/data/input_chaos.cfg`. Overrides affect only the
-  game-facing XInput state; `input.gamepad()` / Input Display stay raw.
+- **Chaos Mode** (`mods/chaos.lua`): switches, times, names on the screen, and for every effect how often it comes, "Now" and "Stop" (see `MODS.md`)
 
 ## Implementation notes
 

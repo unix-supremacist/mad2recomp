@@ -50,12 +50,12 @@ int mad2_native32_probe_memory(void) {
     FS32_SET(0x34u, 0x2468ace0u);
     if (FS32(0x34u) != 0x2468ace0u) return 3;
     u32 text = guest_str("native32-runtime-string");
-    if (text < 0x71000000u || text >= 0x72000000u ||
+    if (text < GUEST_STR_START || text >= GUEST_STR_LIMIT ||
         strcmp(gstr(text), "native32-runtime-string")) return 4;
     /* Regression: Wine-derived translated CRT dereferences CS.DebugInfo
      * immediately after InitializeCriticalSectionEx. The old no-op left NULL.
      * The Win32 structure is exactly 24 bytes; preserve the adjacent canary. */
-    u32 cs = 0x80000200u, sp = 0x6ffff000u;
+    u32 cs = 0x80000200u, sp = (STACK_TOP - 0x1000u);
     memset(xrc_mem + cs, 0, 24);
     wr32(cs + 24, 0xfeedfaceu);
     wr32(sp, 0x12345678u); wr32(sp + 4, cs);

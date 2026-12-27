@@ -308,6 +308,9 @@ typedef struct {
     u16 block_stick_directions;
     int enable_force_lx, enable_force_ly, enable_force_rx, enable_force_ry;
     s16 force_lx, force_ly, force_rx, force_ry;
+    u8 map[16];                 /* button bit i counts as bit map[i] - 1; 0 = as it is */
+    u16 invert_buttons;         /* these are down while they are up */
+    int lag_ms;                 /* everything comes so much later, 2000 at most */
 } Mad2XiOverrideLayer;
 static Mad2XiOverrideLayer mad2_xi_layers[MAD2_XI_MAX_OVERRIDE_LAYERS];
 static int mad2_xi_layer_count;
@@ -321,8 +324,16 @@ static s16 mad2_xi_clamp16(int v) {
 }
 static s16 mad2_xi_inv16(s16 v) { return v == (s16)-32768 ? (s16)32767 : (s16)-v; }
 
-static void mad2_xi_apply_layer_gp(const Mad2XiOverrideLayer *ov, u8 *gp) {
+static void mad2_xi_lag(u32 index, int lag, u8 *gp) {
+    static struct { u32 t; u8 gp[12]; } h[4][2048]; static unsigned n[4]; struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); u32 now = (u32)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000); index &= 3;
+    unsigned k = n[index]; if (!k || h[index][(k - 1) & 2047].t != now) { h[index][k & 2047].t = now; memcpy(h[index][k & 2047].gp, gp, 12); n[index] = ++k; }
+    unsigned i = k - 1; while (i > 0 && k - i < 2048 && now - h[index][i & 2047].t < (u32)lag) i--;
+    if (now - h[index][i & 2047].t >= (u32)lag) memcpy(gp, h[index][i & 2047].gp, 12); else memset(gp, 0, 12);
+}
+static void mad2_xi_apply_layer_gp(const Mad2XiOverrideLayer *ov, u32 index, u8 *gp) {
+    if (ov->lag_ms > 0) mad2_xi_lag(index, ov->lag_ms > 2000 ? 2000 : ov->lag_ms, gp);
     u16 b = mad2_xi_ld16(gp);
+    { u16 q = 0; for (int i = 0; i < 16; i++) if (b >> i & 1) q |= (u16)(1u << (ov->map[i] ? (ov->map[i] - 1) & 15 : i)); b = (u16)(q ^ ov->invert_buttons); }
     s16 lx = mad2_xi_lds16(gp + 4), ly = mad2_xi_lds16(gp + 6);
     s16 rx = mad2_xi_lds16(gp + 8), ry = mad2_xi_lds16(gp + 10);
     b = (u16)((b | ov->force_hold_buttons) & (u16)~ov->force_block_buttons);
@@ -373,7 +384,7 @@ static void mad2_xi_apply_overrides(u32 index, u8 *gp) {
     for (int i = 0; i < mad2_xi_layer_count; i++) {
         const Mad2XiOverrideLayer *ov = &mad2_xi_layers[i];
         if (ov->player >= 0 && ov->player != (int)index) continue;
-        mad2_xi_apply_layer_gp(ov, gp);
+        mad2_xi_apply_layer_gp(ov, index, gp);
     }
     pthread_mutex_unlock(&mad2_xi_layers_mu);
 }

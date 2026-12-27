@@ -73,14 +73,25 @@ static inline void *mmap(void *addr, size_t len, int prot, int flags, int fd, lo
     (void)prot; (void)flags; (void)fd; (void)off;
     void *p = VirtualAlloc(addr, len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (p) return p;
-    /* The guest Mad2.exe range (0x400000..0x13d3000) is the host image's own .gx section (see below): already committed. */
+    if (addr && (p = VirtualAlloc(addr, len, MEM_COMMIT, PAGE_READWRITE))) return p;          /* claimed at the start (mad2_win_claim) */
+    if (addr && VirtualFree(addr, 0, MEM_RELEASE) && (p = VirtualAlloc(addr, len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE))) return p;
+    /* The guest Mad2.exe range (0x400000..0x13d3000), the stacks, strings and thread blocks are the host image's own .gx section (see below): already committed. */
     MEMORY_BASIC_INFORMATION m;
     if (addr && VirtualQuery(addr, &m, sizeof m) && m.State == MEM_COMMIT && m.Type == MEM_IMAGE &&
-        (char *)addr + len <= (char *)m.AllocationBase + 0x1000 + 0x00fd2000 + 0x1000)
+        (char *)addr + len <= (char *)m.AllocationBase + 0x06000000)
         return addr;
     return MAP_FAILED;
 }
 #define mprotect(a, n, p) 0
+/* what is in the way at an address the game needs: for last-run.log */
+static void mad2_win_who(unsigned at, size_t len) {
+    MEMORY_BASIC_INFORMATION m; unsigned long long a = at, e = a + len; int n = 0;
+    while (a < e && n < 12 && VirtualQuery((void *)(uintptr_t)a, &m, sizeof m)) {
+        if (m.State != MEM_FREE) { char f[MAX_PATH] = ""; if (m.Type == MEM_IMAGE) GetModuleFileNameA((HMODULE)m.AllocationBase, f, sizeof f);
+            fprintf(stderr, "mad2-runtime: in the way: %p, %u KB, %s %s\n", m.BaseAddress, (unsigned)(m.RegionSize >> 10), m.Type == MEM_IMAGE ? "library" : m.Type == MEM_MAPPED ? "mapped" : "private", f); n++; }
+        a = (unsigned long long)(uintptr_t)m.BaseAddress + m.RegionSize; if (!m.RegionSize) break; }
+    MEMORYSTATUSEX s = { sizeof s }; if (GlobalMemoryStatusEx(&s)) fprintf(stderr, "mad2-runtime: memory: %llu MB of %llu MB free, with the paging file %llu of %llu, address space %llu MB\n", s.ullAvailPhys >> 20, s.ullTotalPhys >> 20, s.ullAvailPageFile >> 20, s.ullTotalPageFile >> 20, s.ullTotalVirtual >> 20);
+}
 
 /* ---- dlfcn -> LoadLibrary/GetProcAddress ---- */
 #define RTLD_NOW 0
@@ -106,9 +117,10 @@ static inline char *strcasestr(const char *h, const char *n) {
 
 /* The guest executable image lives at its real addresses 0x401000..0x13d3000. Windows would put heaps there, so the host PE
  * owns the range: this bss section is linked at 0x401000 (launcher/build.go: --section-start=.gx=0x401000 with the image
- * base at 0x400000 and the host's own sections from 0x1400000). It must reach exactly to .text at 0x1400000: Windows starts no
+ * base at 0x400000 and the host's own sections from 0x6400000). Behind the game's exe it holds the thread blocks (0x13e0000),
+ * the strings (0x1400000) and the stacks (0x2400000). It must reach exactly to .text at 0x6400000: Windows starts no
  * program with a gap between two sections ("not a valid Win32 application"; Wine does). Checked after linking (checkSections). */
-__asm__(".section .gx,\"bw\"\n.p2align 12\n.globl _mad2_gx\n_mad2_gx:\n.space 0x00fff000\n.text\n");
+__asm__(".section .gx,\"bw\"\n.p2align 12\n.globl _mad2_gx\n_mad2_gx:\n.space 0x05fff000\n.text\n");
 
 /* GUI-launched Windows processes (and Wine's explorer) have no usable stderr: MAD2_STDERR_FILE redirects it. */
 __attribute__((constructor)) static void mad2_win_stderr_init(void) {

@@ -22,11 +22,16 @@
 
 local M = {}
 
+-- shuffle mods put a table here, { ready = function, deal = function }, so that the chaos mode can have them deal anew
+M.dealers = {}
+
 local function now_ms()
     return modloader.time_ms()
 end
 
-function M.new()
+-- clock: a function that returns the time in ms the effects run by; without one the real time
+function M.new(clock)
+    local now_ms = clock or now_ms
     local entries = {}  -- name -> descriptor
     local active = {}   -- name -> { effect = desc, expires_at = ms }
     local api = {}

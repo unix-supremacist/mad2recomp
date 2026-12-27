@@ -21,8 +21,7 @@ The shipped mods replace the features that used to live inside the C overlay:
 | `mods/save_editor.lua` | Save Editor page: save_game0..9 cheats, story progress, coins, CRC32 footer |
 | `mods/igt_timer.lua` | IGT timer mod port: IGT/RTA/Playtime HUD, persistence, F9 / START+BACK reset, settings page |
 | `mods/input_display.lua` + `mods/assets/input_display/*.bmp` | Input display mod port: Xbox icon HUD, d-pad dot, stick indicators, L3/R3 badges, settings page |
-| `mods/game_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Game Effects port: per-level PlayerTeleport, MangoMutate and ObjectShuffle |
-| `mods/input_chaos.lua` | Input Chaos port (`mad2inputeffectsmod` + `mad2chaosmod` + `mad2effectshud`): 10 layered input effects, weighted chaos director, active-effects HUD, settings page |
+| `mods/chaos.lua` + `mods/lib/world_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Chaos Mode: every few seconds something happens to the picture (35 filters), the controls, the world or, with the shuffle mods on, to textures, texts and sounds; names on the screen, how often for each, your own jumpscare pictures (config `mods/data/chaos.cfg`) |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
 | `mods/texture_shuffle.lua` | Texture Shuffle: the pictures on scenery and models change places; menus, letters, button icons and effects keep theirs (config `mods/data/texture_shuffle.cfg`) |
 | `mods/text_sound_shuffle.lua` | Text and Sound Shuffle: the game's texts, voice lines, sound effects and music change places, each on its own switch, from all languages if wanted (config `mods/data/text_sound_shuffle.cfg`) |
@@ -113,9 +112,11 @@ is not removed when the mod that first required the library is disabled.
 returns an independent registry (`register`, `unregister`, `trigger`, `clear`,
 `clear_all`, `tick`, `active`, `active_names`, `remaining_ms`, `set_display`,
 `pick_weighted`). Effect descriptors have `name`, `display`, `weight`, `min_ms`,
-`max_ms` and callbacks `apply(e, effects)`, optional `clear(e, effects)` (if
-present the effect is timed/active until cleared) and optional
-`tick(e, effects, now_ms)`. See `mods/input_chaos.lua` for a complete user.
+`max_ms` and callbacks `apply(e, effects)` and optional `clear(e, effects)` (if
+present the effect is timed/active until cleared). `new(clock)` takes a function
+for the time in ms, for effects that stand still in a pause. See `mods/chaos.lua`
+for a complete user. `require("effects").dealers.NAME = { ready = fn, deal = fn }`
+lets the Chaos Mode make a shuffle mod deal anew.
 
 ### Engine events
 
@@ -169,6 +170,9 @@ in every mod (`mem` etc. are the same tables as `modloader.mem` etc.).
 | `modloader.save_dir()` | The game save directory (honours `MAD2_SAVE_DIR` / `MAD2_GAME_DIR`) |
 | `modloader.crc32(string)` | Standard CRC-32/IEEE (final XOR included) |
 | `modloader.on(event, fn[, persistent])` | Subscribe to an engine or custom event; returns a handle (or `nil` if full) |
+| `modloader.in_play()` | True while a level is really played: no title, menu, pause or scene |
+| `modloader.time_scale([x])` | Lets the game's time run `x` times as fast (0.2 to 4, 1 = as always) until changed or the mod is unloaded; returns the present value |
+| `modloader.files(folder)` | Names of the files in `mods/data/<folder>`; the folder is made if it is missing |
 | `modloader.off(handle)` | Unsubscribe a handle returned by `modloader.on`; returns boolean |
 | `modloader.events([name])` | Snapshot of the retained event history (oldest→newest) as `{seq, name, data}` tables, optionally filtered by event name |
 | `modloader.emit(name, ...)` | Synchronously call all subscribers for `name` with the extra arguments; returns callbacks called |
@@ -232,6 +236,9 @@ Override `spec` fields (all optional; omitted fields mean "no transform"):
 | `persistent` | If true, layer is not auto-removed when the mod unloads (for shared libraries) |
 | `force_hold_buttons` | Button mask OR'd into `buttons` |
 | `force_block_buttons` | Button mask AND-NOT'd out of `buttons` |
+| `map_buttons` | `{ [from] = to, ... }`, single button bits: `from` counts as `to` |
+| `invert_buttons` | Button mask: these are down while they are up |
+| `lag_ms` | Everything arrives so much later (at most 2000) |
 | `swap_ab`, `swap_xy` | Swap the A/B or X/Y button bits |
 | `swap_sticks` | Swap left and right stick axes |
 | `invert_lx`, `invert_ly`, `invert_rx`, `invert_ry` | Negate a stick axis (`-32768` clamps to `32767`) |
@@ -240,10 +247,10 @@ Override `spec` fields (all optional; omitted fields mean "no transform"):
 | `block_stick_directions` | Bitmask from `input.blocks`: zeroes a stick direction when pushed that way |
 | `force_lx`, `force_ly`, `force_rx`, `force_ry` | Exact axis value `-32768..32767` applied last (presence enables forcing; `0` is valid) |
 
-Each layer applies its transforms in this fixed order: hold/block buttons,
+Each layer applies its transforms in this fixed order: lag, button map and inverted buttons, hold/block buttons,
 swap A/B, swap X/Y, swap sticks, invert axes, scale sticks, bias, block stick
 directions, force axes. Multiple layers compose in insertion order, so e.g.
-JoystickReversal and RandomPressA can be active together. The raw
+two effects of the Chaos Mode can be active together. The raw
 `input.gamepad()` path is unchanged, so Input Display and hotkey detection
 continue to see physical input while the game sees overridden input.
 
@@ -271,6 +278,35 @@ resolved against the mods directory, e.g. `"assets/input_display/xbox_a.bmp"`),
 returns an integer texture handle or `nil`. D3D9 textures are created lazily
 on first draw and recreated automatically after a device reset.
 `gfx.size(handle)` returns `width, height` or `nil`.
+
+### fx — picture filters
+
+`fx.set{ {"name", n1, ... n8}, ... }` sets this mod's filters; they run one after the other on the finished picture of every frame, under
+everything mods draw and under the program's menu, until the next call. `fx.set{}` ends them; unloading the mod does too. `fx.names()` lists them.
+Numbers left out are 0. The shaders are in `tools/gfx/fx.hlsl` (compiled ahead of time by `tools/gfx/build.sh`).
+
+| Filter | Numbers |
+|---|---|
+| `invert` | how much (1 = all) |
+| `view` | angle (radians), size (**1**, not 0), moved x, y, stretched x, y (**1**; -1 = mirrored), 1 = black around it, 0 = mirrored |
+| `tint` | times red, green, blue, brightness before that (**1**), plus red, green, blue, color (1 = full, 0 = grey) |
+| `mix` | red out of r, g, b; 0; green out of r, g, b; blue takes the rest |
+| `pixels` | size of a block |
+| `split` | red moved x, y, green x, y, blue x, y (points) |
+| `vignette` | how dark, from which distance (0 = middle) |
+| `waves` | how far, how many, phase |
+| `melt`, `kaleidoscope` | seconds / angle |
+| `echo` | share of the new picture |
+| `lines` | phase, how many, how dark |
+| `twice` | moved x, y, how strong |
+| `tiles` | how many each way |
+| `bars` | black at top and bottom, at the sides (shares) |
+| `eyelids` | 1 = open, 0 = closed |
+| `small` | x, y, width, height of the small picture (shares), 1 = over the big one, 0 = over black |
+| `lens` | above 0 a bulge, below a dent |
+| `steps` | brightness steps for each color |
+| `sketch` | 0 = on paper, 1 = outlines over the picture |
+| `hold` | none: the last picture stays |
 
 ### hud — 2D overlay drawing (inside `on_hud`)
 
@@ -358,6 +394,16 @@ Switches for texts, voices, effects and music, and one for "all languages" (else
 is given another text of the same kind (as many numbers and lines, about the same length) out of all levels, and every sound another sound of its own kind.
 Left alone: Yes, No and everything about saving; button pictures; the music of the three levels that go along with their song. "Shuffle again" draws anew;
 switching an option off puts everything back. No file is changed. How it finds texts and sounds in memory is described at the top of the script.
+
+## Chaos Mode (`mods/chaos.lua`, 2026-12-27)
+
+Took over Input Chaos and Game Effects of rc6. The clock runs only while a level is played (`modloader.in_play()`); in a pause the picture and the
+buttons are normal and the running effects go on afterwards. A new level ends all of them. An effect is one entry (`picture`, `controls`, `add`):
+`fx(e, seconds)` returns the filters of this frame, `e.pad` is an input override, `start`/`stop`/`every`/`ready` do the rest.
+Test aid: "One after the other instead of by chance" goes through all of them in order.
+Jumpscares show a picture of the player's own from `mods/data/jumpscares` (.bmp, 0.5 to 1.5 seconds); none come with the release.
+Controls reach the controller and the keyboard as controller, not the game's own keyboard keys. Not there yet: objects of the whole level changing
+places (now: what the physics moves), sounds for jumpscares.
 
 ## Texture Shuffle (`mods/texture_shuffle.lua`, 2026-12-26)
 Page "Texture Shuffle": scenery, models, and "mix" (one pot for both); "Shuffle again" deals anew, switching off puts everything back.

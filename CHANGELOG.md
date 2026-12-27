@@ -2,6 +2,12 @@
 
 ## 1.0 beta 2 rc7
 
+- **Windows: "Game failed to start (code 2)"**, always on some PCs and now and then on others: Windows, or the program itself, already used memory that the game needs at fixed places. They are now claimed before anything
+  else happens. If the game still does not start, the launcher shows why
+- New mod **Chaos Mode**: every few seconds something happens to the picture (35 filters, from Spinning to Drawn on Paper), the controls (swapped, inverted or phantom buttons, stick drift, input lag...) or the world (slow
+  motion, fast forward, teleports...), for a while. Several at once if you like, each with its own chance, names in a corner. It also has the shuffle mods deal anew when they are on, and shows jumpscares if you put
+  pictures of your own (.bmp) into mods/data/jumpscares. It takes the place of Input Chaos and Game Effects
+- For mods: picture filters (`fx`), button maps, inverted buttons and input lag, the speed of time, "is a level being played" (docs/MODS.md)
 - Story levels of the first game: Penguin Mutiny can be played: the penguins walk, jump and fight, the camera comes back after a talk, and the grey walls are gone. The tank in King of New York's tank game no longer drives
   through the walls and the fort, and neither do the shells
 

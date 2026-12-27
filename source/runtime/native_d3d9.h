@@ -1580,8 +1580,8 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
             goto after_invoke;
         }
     }
-    if (kind == 1 && slot == 16) mad2_menu_on_reset_before(self);
-    if (kind == 1 && slot == 42) { mad2_gfx_hook(c, kind, slot, self, args); mad2_menu_on_endscene(self); }   /* the recomp's own menu goes on top of the finished picture */
+    if (kind == 1 && slot == 16) { fx_drop(); mad2_menu_on_reset_before(self); }
+    if (kind == 1 && slot == 42) { mad2_gfx_hook(c, kind, slot, self, args); mad2_fx_run(self); mad2_menu_on_endscene(self); }   /* the recomp's own menu goes on top of the finished picture */
     if (kind == 1 && slot == 17) { mad2_cursor_draw(self); mad2_menu_on_present(self); }      /* the pointer last: photos are taken between the end of the scene and here */
     if (m->ret_float) {
 #ifdef MAD2_HOST64
