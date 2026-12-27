@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0 beta 2 rc7
+
+- Story levels of the first game: Penguin Mutiny can be played: the penguins walk, jump and fight, the camera comes back after a talk, and the grey walls are gone. The tank in King of New York's tank game no longer drives
+  through the walls and the fort, and neither do the shells
+
 ## 1.0 beta 2 rc6
 
 - Much faster: about 60 % more pictures a second than rc5 in The Watering Hole, and there now ahead of the PC version, also with 60 logic steps a second on both sides. Measured on Linux

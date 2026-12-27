@@ -459,7 +459,7 @@ static int mv_exec(void)
             if (g_mv.trace > 1 && strstr(o->name, " Actor")) mv_log("%s teleports to %s (%s, record %d)", o->name, b ? b->name : "a place", g_mv.me->name, g_mv.pc - 1);
             { float *q = s.v && s.v->t == 0x40 ? s.v->v : b ? b->pos : o->pos; f = ok ? mv_num(v[1]) : 0; h = !ok ? o->face : mv_num(v[0]);
               if (f > 0) { o->gt0 = g_mv.now; o->gms = (uint32_t)(f * 1000); memcpy(o->gfrom, o->pos, 12); memcpy(o->gto, q, 12); } else { o->gms = 0; memcpy(o->pos, q, 12); } o->face = h; mvh_changed(o, 0); } return r->flags & 7;
-        case O_CAMERA: o = mv_obj(mv_u32(d)); if (o && o->kind == M1_CAMERA) mv_curcam(o); mvh_camera(o, d[4], mv_f32(d + 5), d[9], d[9] ? mv_f32(d + 10) : 0); return r->flags & 7;
+        case O_CAMERA: o = mv_deref(mv_obj(mv_u32(d))); if (o && o->kind == M1_CAMERA) mv_curcam(o); mvh_camera(o, d[4], mv_f32(d + 5), d[9], d[9] ? mv_f32(d + 10) : 0); return r->flags & 7;
         case O_RESET: o = mv_obj(mv_u32(d)); if (o && o->kind == M1_ACTOR && o->state >= 2 && !o->proto) o->stale = 0; if (o && o->kind == M1_ACTOR) { M1Obj *w = o->proto ? o->proto : 0; if (w) memcpy(o->p, w->p, sizeof o->p); else mvh_changed(o, -2); } return r->flags & 7;
         case O_REMOVE: mv_resolve(mv_u32(d), &s); if (!s.o || s.v) return r->flags & 7; if (s.o->kind == M1_SET) { M1Obj *t = mv_newset(0, "t"); for (i = 0; i < s.o->nit; i++) mv_add(t, s.o->it[i]); for (i = 0; i < t->nit; i++) mv_remove(mv_deref(t->it[i])); free(t->it); free(t); } else mv_remove(mv_deref(s.o)); return r->flags & 7;
         case O_BEHAVIOR: i = (int)(mv_u32(d) >> 14) - 0x3fc0d; o = i >= 0 && i < g_mv.sc->nloc && g_mv.me->loc ? g_mv.me->loc[i] : 0; if (o && o->kind == M1_VAR) o = o->ref; if (o && o->kind == M1_BEHAVIOR) { if (g_mv.trace > 1) mv_log("%s#%d -> %s", g_mv.me->name, g_mv.me->id, o->name); g_mv.me->beh = o->beh; } return r->flags & 7;
@@ -548,20 +548,43 @@ static void mv_body(M1Obj *o, float dt)
 {
     float *v = o->p[7].v, d[3] = {0, 0, 0}, n[3] = {0, 1, 0}, w[3], f = 0, l, sp, top, turn, acc, dec, g; int k, type = (int)mv_num(o->p[18]), slide = 0;
     if (o->p[7].t != 0x50) return;
+    int stick = o->pad && o->state == 0 && !o->moving && !mvh_own(o); float x = 0, y = 0, m = 0;          /* "run as player" with a controller; a "move to" of its script goes first */
+    if (stick) { x = mvh_button(1, 16) - mvh_button(1, 15); y = mvh_button(1, 17) - mvh_button(1, 18); x = fabsf(x) < 40 ? 0 : (x - copysignf(40, x)) / 60; y = fabsf(y) < 40 ? 0 : (y - copysignf(40, y)) / 60; m = sqrtf(x * x + y * y); if (m <= .05f) m = 0; if (m > 1) m = 1; o->moving = m > 0; }
     mv_pick_anim(o); o->tdiff = 0;
     if (o->air || mv_dist(o->bat, o->pos) > .01f) o->air = 1; else if (v[1] > .1f) o->air = 1, o->left = g_mv.now; else v[1] = 0;          /* put somewhere by a script: it falls to the ground from there (0x424950) */
     k = o->air ? 19 : 14; top = mv_num(o->p[k]) * 12; turn = mv_num(o->p[k + 1]) * dt; acc = mv_num(o->p[k + 2]) * 12 * dt; dec = mv_num(o->p[k + 3]) * 12 * dt;
+    sp = sqrtf(v[0] * v[0] + v[2] * v[2]); if (stick) {
+        /* the stick moves it, seen from the camera (0x42914f, 0x4273a8): the less it is pushed the slower, sharp turns are slow too; standing it turns first, and turning round it stops */
+        float h, a; h = mv_wrap(mvh_camera_value(0, 17) + atan2f(x, y) * 57.29578f); d[0] = sinf(h * .01745329f); d[2] = cosf(h * .01745329f); if (!o->moving) d[0] = d[2] = acc = 0;
+        else {
+            if (type != 4) { l = mv_wrap(h - o->face); o->tdiff = l; a = m * m; if (sp > 0 || a < .5f) a *= fabsf(l) / 45; turn *= a < .1f ? .1f : a > 1 ? 1 : a; top *= (180 - fabsf(l)) / 180; o->face = mv_wrap(o->face + (l > turn ? turn : l < -turn ? -turn : l)); }
+            top *= m; a = o->face * .01745329f; x = sinf(a); y = cosf(a);
+            if (acc > 0 && (type == 0 || type == 3) && x * d[0] + y * d[2] < (sp > 0 ? -.7071f : .9962f)) { acc = 0; if (type == 0) v[0] = v[2] = 0; }
+            else if (acc > 0 && type != 4) { d[0] = x; d[2] = y; if (type == 0) { v[0] = x * sp; v[2] = y * sp; } }
+        }
+    }
+    else {
     if (o->moving) { d[0] = o->dest[0] - o->pos[0]; d[2] = o->dest[2] - o->pos[2]; f = sqrtf(d[0] * d[0] + d[2] * d[2]); if (f > .001f) { d[0] /= f; d[2] /= f; } else o->moving = 0; }
     if (o->moving && type != 4) { l = mv_wrap(atan2f(d[0], d[2]) * 57.29578f - o->face); o->tdiff = l; o->face = mv_wrap(o->face + (l > turn ? turn : l < -turn ? -turn : l)); }
     if (o->moving && acc > 0) {
         float a = o->face * .01745329f, x = sinf(a), z = cosf(a); if (type == 0 || type == 3) if (x * d[0] + z * d[2] < .7071f) acc = 0;          /* it turns first, then it runs */
         if (type != 4) { d[0] = x; d[2] = z; } slide = 1;
     } else acc = 0;
+    }
     sp = sqrtf(v[0] * v[0] + v[2] * v[2]); if (sp <= dec) v[0] = v[2] = 0; else { l = sp - dec; if (l > top + 1.2f) top = l; v[0] *= l / sp; v[2] *= l / sp; }          /* pushed faster than it can run: it only slows down */
     v[0] += d[0] * acc; v[2] += d[2] * acc; sp = sqrtf(v[0] * v[0] + v[2] * v[2]); if (sp > top) { l = sp > 0 ? top / sp : 0; v[0] *= l; v[2] *= l; sp = top; }
     if (o->air) { v[1] -= mv_num(o->p[29]) * 12 * dt; if (o->coast > 0) { l = v[1] + mv_num(o->p[27]) * 12 * dt; g = mv_num(o->p[26]) * 12; v[1] = l < g ? l : g; o->coast -= dt; } l = -mv_num(o->p[28]) * 12; if (v[1] < l) v[1] = l; }
     memcpy(w, o->pos, 12); for (k = 0; k < 3; k++) d[k] = v[k] * dt;
     if (slide && f > 0 && f <= sp * dt && !(o->air && type == 4)) { d[0] = o->dest[0] - o->pos[0]; d[2] = o->dest[2] - o->pos[2]; }          /* nobody runs past the mark */
+    if (stick && sp > .1f && mv_num(o->p[44])) {          /* solid figures stop the one the stick moves; both hear of it, like when they touch. The others still walk through each other */
+        M1Obj *hit = mv_global(M1_MESSAGE, "hit actor"); float at[3]; memcpy(at, o->pos, 12);
+        for (k = 0; k < g_mv.actors->nit; k++) {
+            M1Obj *b = g_mv.actors->it[k]; if (b == o || b->kind != M1_ACTOR || b->frozen || b->state >= 2 || !mv_num(b->p[44]) || mv_meet(o, b)) continue;          /* one that is in it already may leave */
+            o->pos[0] = at[0] + d[0]; o->pos[2] = at[2] + d[2];
+            if (mv_meet(o, b)) { o->pos[2] = at[2]; if (!mv_meet(o, b)) d[2] = 0; else { o->pos[0] = at[0]; o->pos[2] = at[2] + d[2]; if (mv_meet(o, b)) d[2] = 0; d[0] = 0; } mv_send(b, hit, o, 0); mv_send(o, hit, b, 0); }
+            memcpy(o->pos, at, 12);
+        }
+    }
     if (mv_num(o->p[45]) && sp > .1f) {
         l = mvh_wall(o, d, n); if (l < 1) { d[0] *= l; d[2] *= l; g = v[0] * n[0] + v[2] * n[2]; if (g < 0) { float b = 2 * g; mv_tell(o, "hit wall", -n[0] * 12, 0, -n[2] * 12); mv_tell(o, "wall normal", n[0] * 120, 0, n[2] * 120); mv_tell(o, "bounce normal", v[0] - b * n[0], v[1], v[2] - b * n[2]);
             g *= 1 + mv_num(o->p[32]); v[0] -= g * n[0]; v[2] -= g * n[2]; } }
@@ -673,7 +696,7 @@ static int mv_load(uint8_t *d, int n, int level)
             for (i = 0; (q = mv_set(b, s, hub, 1, i, &l)); i++) {
                 int tag = (int)mv_u32(q + 4), k; M1Obj *v; snprintf(nm, sizeof nm, "%s", (const char *)q + 8);
                 if (tag >= 0x80 && tag < 0x90) { k = tag & 15; v = mv_global(M1_SET, nm); v->base = k == 1 ? M1_BEHAVIOR : k == 2 ? M1_ACTOR : k == 4 ? M1_SOUND : k == 7 ? M1_SPRITE : k == 3 ? M1_CAMERA : M1_MISC; continue; }
-                if (tag > 0 && tag < 16) { static const uint8_t base[16] = {0, M1_BEHAVIOR, M1_ACTOR, M1_CAMERA, M1_SOUND, 0, 0, M1_SPRITE}; v = mv_global(M1_VAR, nm); v->base = base[tag] ? base[tag] : M1_VAR; if (g_mv.trace) mv_log("variable %s kind %d", nm, tag); continue; }
+                if (tag > 0 && tag < 16) { static const uint8_t base[16] = {0, M1_BEHAVIOR, M1_ACTOR, M1_CAMERA, M1_SOUND, M1_CAMERA, 0, M1_SPRITE}; v = mv_global(M1_VAR, nm); v->base = base[tag] ? base[tag] : M1_VAR; if (g_mv.trace) mv_log("variable %s kind %d", nm, tag); continue; }
                 v = mv_global(M1_VAR, nm); v->base = M1_VAR; v->val = (tag & 0xf0) == 0x10 ? mv_flt(mv_f32(q)) : mv_int((int)mv_u32(q));
             }
             for (i = 0; (q = mv_set(b, s, hub, 2, i, &l)); i++) mv_global(M1_MESSAGE, (const char *)q);

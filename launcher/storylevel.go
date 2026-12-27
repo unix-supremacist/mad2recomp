@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	storyVersion = 8 // raise it when the result changes: it is made again
+	storyVersion = 9 // raise it when the result changes: it is made again
 	storyBase    = "Content/Streams/win/Waterhole.bld"
 	storyLeast   = 150 // triangles; smaller areas are leftovers of cutscenes
 )

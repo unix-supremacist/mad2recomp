@@ -219,9 +219,9 @@ func kitModel(b []byte) (out []byte, err error) {
 				if (e-m)/64 < nb {
 					golfFail("the joints are cut off")
 				}
-				step := (e - m) / nb
-				if step != 64 && step != 68 {
-					step = 64
+				step := 64
+				if w == k+4 && (e-m)/nb == 68 { // the older files again; with three joints the 12 bytes at the end of the newer ones look the same
+					step = 68
 				}
 				for j := range nb {
 					o, f := m+step*j, make([]float64, 12)

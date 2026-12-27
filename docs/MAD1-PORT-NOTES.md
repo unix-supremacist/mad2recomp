@@ -328,6 +328,19 @@ The rave level is not brightened like other night levels; faces with the materia
 
 Known differences: no particles yet (the fires on the stands), no two-player rave, models as pictures are lit a little differently, the scripts' own save game is not written.
 
+### Players that are none of the four animals (2026-12-27)
+
+- "run as player controller N" makes any actor the player: the penguin of Penguin Mutiny, the tank, the crane, the plane, the giant Mort. The stick moves such an actor in `mv_body` (native_mad1vm.h) by the first
+  game's rule (0x42914f, 0x4273a8): direction from the camera; turn rate times the stick's square times the angle / 45 (0.1 to 1); top speed times the stick times (180 - angle) / 180; types 0 and 3 stand still until
+  they face the way, type 0 stops when it turns round. A "move to" of the script in the same tick goes first, or scenes that move the player hang (the jungle's opening did). Penguins and the giant Mort have a body of
+  this game that follows (`mp_owner`), the others are moved by the script machine alone; all of them always have the first game's camera.
+- Walls are felt at the middle of the figure's box, at least 14 units up, lower for things less than 2 feet high (the walls of the tank game are 1 foot high). Figures the stick moves in `mv_body` also stop at others
+  marked solid (property 44; the fort), and both get "hit actor". The four animals and the penguins do not yet: this game's body moves them.
+- Global variables have a type in the level file: 1 behavior, 2 actor, 3 and **5 camera**, 4 sound, 7 sprite. A camera command can name such a variable ("Original PRE- Camera in Use"): the camera in it is meant.
+- Models with exactly three joints were read one float off per joint: newer skin data has 12 bytes behind the matrices, as many as three times the 4 bytes in front of each matrix in the older kind. Told apart by the
+  list of used joints, which only the newer kind has. `lock.dff` of Penguin Mutiny filled the picture with grey planes. To find such things: `MAD2_MP_TRACE=2 MAD2_MP_DRAWN=2` lists every figure drawn, with its model,
+  place and reach, every two seconds.
+
 ## Looks, scenery and speed (2026-12-24 night; `golfVersion` 7, `storyVersion` 6)
 This section corrects older entries above: no 72/73 % brightness, no brightened night levels (only "coming" keeps its lift of 26), see-through things are blended for real (glass.go) and no longer left out.
 - **Colour of the first game** = picture x baked colour x material colour x 2 (calculated 187, measured 186). Vertex alpha counts only in the world called "Trans". Ground of two layers: each layer has its own light, mixed by the layer's alpha.
