@@ -11,7 +11,7 @@
 - New mod Speedometer: your speed and top speed, in any corner, in m/s, km/h, ft/s or mph. After a mod by setlore
 - **The first game's story, to try out**: every level of Madagascar (2005) now also exists with its own scripts, scenes, people and tasks (launcher, First game level: the names with "(story)"). In them the
   characters move and fight as in the first game. This is new and unfinished: expect tasks that hang and things that look wrong, and please report them. Each level is played on its own; at its end the game
-  goes to the title
+  goes to the title. Penguin Mutiny cannot be played yet: the penguins do not walk, and grey walls stand in the picture
 - IGT Timer, Input Display and Player Coords HUD keep their settings after a restart
 - **Game logic** (launcher, Graphics page) can run at any fixed rate, to compare and to test: 30 to 240 steps a second in the launcher, any number from 10 to 1000 on the Graphics page. Off by default: one step for
   every picture. The logos at the start came late with it, after a black screen; fixed
