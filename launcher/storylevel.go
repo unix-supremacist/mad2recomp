@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	storyVersion = 9 // raise it when the result changes: it is made again
+	storyVersion = 10 // raise it when the result changes: it is made again
 	storyBase    = "Content/Streams/win/Waterhole.bld"
 	storyLeast   = 150 // triangles; smaller areas are leftovers of cutscenes
 )
@@ -914,12 +914,29 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 			g.tri = append(g.tri, q)
 		}
 	}
-	ground, at := d, 0
-	if hk := findHavok(d); 3*len(g.v) > gu32(d, hk.shape+0x48) || 4*len(g.tri) > gu32(d, hk.shape+0x54) { // Coming of Age
-		at, ground = roomierHavok(l, d, len(g.v), len(g.tri))
+	ground, at, gv, gt := d, 0, slices.Clip(g.v), slices.Clip(g.tri)
+	var sets []solidSet
+	if lv.play() {
+		for _, t := range solidSets(raw, acts) {
+			k := 0
+			for i, p := range t.v {
+				if i == 0 {
+					k, _ = pl.near(p)
+				}
+				t.v[i] = pl.shift(p, k).scale(golfScale)
+			}
+			for _, q := range t.tri {
+				gt = append(gt, gTri{q[0] + len(gv), q[1] + len(gv), q[2] + len(gv)})
+			}
+			gv, sets = append(gv, t.v...), append(sets, t)
+		}
 	}
-	writeGolfGround(ground, g.v, g.tri, make([]byte, len(g.tri)), storyTree)
-	note("collision %d %d", len(g.v), len(g.tri))
+	if hk := findHavok(d); 3*len(gv) > gu32(d, hk.shape+0x48) || 4*len(gt) > gu32(d, hk.shape+0x54) { // Coming of Age
+		at, ground = roomierHavok(l, d, len(gv), len(gt))
+	}
+	lines = append(lines, solidLines(sets, len(g.v), gv, findHavok(ground).move)...)
+	writeGolfGround(ground, gv, gt, make([]byte, len(gt)), storyTree)
+	note("collision %d %d", len(gv), len(gt))
 	place := func(p vec3, below float64) (k int, q vec3, h float64, ok bool) {
 		k, far := pl.near(p)
 		if far > 50 || !pl.areas[k].used {

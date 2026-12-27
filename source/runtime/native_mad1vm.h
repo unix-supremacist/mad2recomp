@@ -562,12 +562,13 @@ static void mv_touch(void)
 /* The body of a figure: it turns, gets going, slows down, falls, lands and is stopped by walls. Simpler than the first game's (no pushing, no slopes, a figure is a point with a width), but with its numbers and its
  * order: 0x4243d0 (which way), 0x426920 (speeds), 0x425bc5 (contacts). All speeds are units a second, 12 units = 1 foot. */
 static void mv_tell(M1Obj *o, const char *what, float x, float y, float z) { M1Obj *m = mv_get(M1_MESSAGE, what); if (g_mv.trace > 1) mv_log("%s: %s at %.0f %.0f %.0f%s", o->name, what, o->pos[0], o->pos[1], o->pos[2], m ? "" : " (nobody asks)"); if (m) { mv_send(o, m, 0, 0); if (o->nin) { float *q = o->in[o->nin - 1].pos; q[0] = o->pos[0] + x; q[1] = o->pos[1] + y; q[2] = o->pos[2] + z; } } }
-/* Which animation a figure shows when no script asks for one: by its speed, by turning, falling and landing (0x4235b0). The limits and paces are in its settings, 0x78 on. */
+/* Which animation a player shows when no script asks for one: by its speed, by turning, falling and landing (0x4235b0). The limits and paces are in its settings, 0x78 on. */
 static int mv_auto(M1Obj *o, int a, int b, int c) { int k = mvh_anim_ms(o, a + 1) ? a : mvh_anim_ms(o, b + 1) ? b : c; if (o->amap) k = o->amap[k].i; if (!mvh_anim_ms(o, k + 1)) return 0; mv_anim(o, k + 1); return 1; }
 static void mv_pick_anim(M1Obj *o)
 {
     const float *v = o->p[7].v; int k = 0, cur = o->anim - 1, over = !o->anim || g_mv.now - o->animt >= mvh_anim_ms(o, o->anim), ask = o->areq; const uint8_t *w = o->gait; float sp = sqrtf(v[0] * v[0] + v[2] * v[2]) / 12, s, t[4], a = o->face * .01745329f;
     o->areq = 0; o->arate = 1; if (ask || !w) return; if (over && o->animdone != 2) { o->animdone = 0; if (o->anim) o->animt = g_mv.now; }
+    if (o->state) { if (!o->anim) mv_auto(o, 0, 0, 0); return; }          /* only for a player (0x428f7b: flag 0x8000000, set by 0x424500): everybody else goes on with what was asked for last, a fallen bridge stays down */
     s = o->moving && v[0] * sinf(a) + v[2] * cosf(a) >= 0 ? sp : 0; t[0] = .05f; t[1] = mv_f32(w); t[2] = mv_f32(w + 4); t[3] = mv_num(o->p[14]);
     if (o->air && (g_mv.now - o->left > 1000 || cur == 4 || cur == 5 || (mv_num(o->p[28]) > 0 && o->pos[1] - mvh_ground(o, 18) > 24 && v[1] < -1))) { if (v[1] >= 0) mv_auto(o, 4, 4, 0); else if (cur != 4 || over) mv_auto(o, 5, 5, cur < 0 ? 0 : cur); return; }
     if (!o->air && o->left == g_mv.now && (cur == 4 || cur == 5) && mv_auto(o, s > t[2] ? 0x2e : 0x2d, 0x2d, 0)) return;
@@ -673,6 +674,7 @@ static void mv_tick(uint32_t ms)
     for (i = 0; i < g_mv.actors->nit; i++) {
         o = g_mv.actors->it[i]; if (o->kind != M1_ACTOR) { if (o->state == 3) { mv_drop(g_mv.actors, o); i--; } continue; } if (o->state < 2 || o->frozen) continue;
         if (o->started) { mv_run(o); if (o->state < 2) continue; o->started = 0; mv_drop(g_mv.players, o); if (o->proto) mv_drop(mv_propset(o->proto, 13), o); mvh_removed(o); o->stale |= o->proto ? 1 : 0; }
+        mv_drop(g_mv.players, o);          /* also one whose script never had a turn (the cameraman of Save the Lemurs) */
         if (o->state == 3 || o->proto) { mv_drop(g_mv.actors, o); i--; continue; }
         if (!o->stale) { float a = mv_num(o->p[11]), b = mv_num(o->p[12]); if (a > 0 ? g_mv.mode[g_mv.level] == 2 && (a > 1e30f || (g_mv.players->nit && mv_near(o) < a * 12)) : b == 0) mv_activate(o); }
     }

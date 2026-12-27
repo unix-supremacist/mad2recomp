@@ -302,8 +302,9 @@ What the first game's engine does for every figure that has a model (`mv_body`, 
   `my.altitude` (8) is 0 on the ground, else at least 0.25 / 12 feet, 9999 without ground below (0x42a1a0).
 - **Messages** the engine sends, readable for one tick, also by somebody else who directs the figure with `control`: `hit ground` (once, on landing), `left ground`, `hit wall`, `wall normal` and `bounce normal` (a place that lies in that direction from the figure),
   `hit face trigger`, `jump started`. Walls stop only figures with wall collision (45).
-- **Animations**: a script asks for one in a tick, or nobody does and the engine picks it (0x4235b0): ambient when standing, slowest / slow / fast by the two speed limits in the figure's settings (0x78, 0x7c; paces in percent behind them), jump, fall, landings,
-  turning. The last one asked for does **not** stay on. **`move to` and `move from` count one further than `play`**: 1 = "what fits the speed", 2 = ambient, 4 = slow (0x4375c6); `turn to` counts like `play`.
+- **Animations**: the last one a script asked for **stays on** (a fallen bridge stays down, a figure that arrived goes on walking until it is told to stand). Only for a **player** the engine picks one itself in every step nobody asks (0x428f7b,
+  0x4235b0): ambient when standing, slowest / slow / fast by the two speed limits in the figure's settings (0x78, 0x7c; paces in percent behind them), jump, fall, landings, turning. **`move to` and `move from` count one further than `play`**:
+  1 = "leave it as it is", 2 = ambient, 4 = slow (0x4375c6); `turn to` counts like `play`.
   At the target of a `move to` the figure keeps what the block below plays; the gait is asked for only while it is under way (0x4375c0).
 - `animation mapping:animation mapping.N = K`: the running figure plays animation K where N - 1 is asked for; read by itself it is the number of the animation that runs.
 - `behavior:behavior` is the behaviour the running script is in. Waypoints can be directed with `control` like figures.
@@ -390,3 +391,12 @@ Not there yet: golf water is not see-through; seagulls, dragonflies, moles, butt
 
 ## Marty's kick as a cheat of its own (2026-12-26)
 `Cheat_MartyKick` gives Mad2's own Marty the first game's back kick; First Game Marty is not needed. All in the level script `Player_Marty.ai` (`tools/content/build_kick.py`), states 1 turn, 2 slide, 3 hit, 4 end, about 0.6 s together. The hit gives the reactions that spin, roar and butt bounce already cause.
+
+### Rigid models and solid figures (2026-12-27)
+
+- **A rigid model has one frame more than its animations have joints** (the topmost, which has no number). The kit now lays the joints out by the model's own joint list (HAnim hierarchy), in its order; frames without a number hang on the
+  nearest joint above, or come after the joints if there is none. The count of joints is in the model's fifth number, shifted left by 8 (0: all of them). Before, every animation of a rigid model was thrown away. What is left with other
+  counts are mouths (`..._face_*.subanm`: only the joints of the face), not played yet.
+- **Solid figures that never leave their place** become part of the level's ground (`launcher/solids.go`, list `storySolids`): their faces once per pose that counts, at their real places, since Havok's search tree is made for these. The
+  runtime (`source/runtime/native_mad1solid.h`) moves the points of the sets that do not fit 1000 m down. Lines `G` and `S` in `Waterhole.area`. The box in a figure's settings is only for touches: a fallen bridge's is 36 feet high.
+- Test: `MAD2_MP_WALK="217:=-474/540/86;219:60/-66"` puts the player to a place (units of the first game) and walks on from there.

@@ -11,6 +11,9 @@
 - First game's story: "reset" in the scripts really starts things over (peppers and minigames that come back, figures left over from scenes)
 - First game's story: after a switch at a totem (Jungle Banquet) the new character can jump, steers the right way round, and the totem works again and again
 - First game's story: cameras fade and close like an iris, scripts wait for it, and the warps in Jungle Banquet no longer send the player straight back: they arrive facing away from the warp, and the body really goes along
+- **First game's story: rigid things move.** Doors, manholes, the elevator, carts, totems, clams, durians, signs, tanks, the arcade's ships and every other figure without a skin stood still, whatever their animation: their joints were counted
+  wrongly. An animation a script asked for now stays on until the next one, as in the original
+- **Save the Lemurs: the bridges.** Marty's kick brings them down, they carry him, and as long as they stand they are in his way
 
 ## 1.0 beta 2 rc8
 

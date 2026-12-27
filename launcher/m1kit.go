@@ -81,7 +81,8 @@ func lef(b []byte, v ...float64) []byte {
 	return b
 }
 
-// kitModel: joints, points with up to four joints each, triangles sorted by material. A model without joints gets its frames as joints of one weight.
+// kitModel: joints, points with up to four joints each, triangles sorted by material. A stiff model gets its frames as joints of one weight: those of its joint list come first and in
+// the list's order (an animation has one track for each of them), then the ones without a number that carry something (mostly the topmost frame).
 func kitModel(b []byte) (out []byte, err error) {
 	defer golfCatch(&err)
 	at := 0
@@ -242,7 +243,7 @@ func kitModel(b []byte) (out []byte, err error) {
 	}
 	var pts []point
 	var trs []tri
-	skinned := false
+	skinned, bones, jointOf := false, 0, map[int]int{}
 	for _, g := range geo {
 		skinned = skinned || g.skin
 	}
@@ -251,7 +252,13 @@ func kitModel(b []byte) (out []byte, err error) {
 	} else {
 		skinned = false
 		joints, parent = frames, up
-		if len(joints) > 255 {
+		if serr == nil {
+			joints, parent = nil, skel.parent
+			for j, f := range skel.frame {
+				joints, jointOf[f] = append(joints, frames[f]), j
+			}
+		}
+		if bones = len(joints); bones > 255 {
 			golfFail("too many frames")
 		}
 	}
@@ -262,10 +269,33 @@ func kitModel(b []byte) (out []byte, err error) {
 		}
 		s, _ := m1kid(b, p, q, 1)
 		fr, g, n := gu32(b, s), geo[gu32(b, s+4)], len(pts)
+		stiff, hung := fr, mad1Bone{r: mat3{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}
+		if !skinned && serr == nil {
+			k := fr
+			for k >= 0 {
+				if _, ok := jointOf[k]; ok {
+					break
+				}
+				k = up[k]
+			}
+			if k < 0 { // above all joints: stays where it is
+				k = fr
+				jointOf[fr] = len(joints)
+				joints, parent, inv = append(joints, frames[fr]), append(parent, -1), append(inv, nil)
+			}
+			if stiff = jointOf[k]; k != fr {
+				t := frames[k].r.t()
+				hung = mad1Bone{frames[fr].r.mul(t), frames[fr].p.sub(frames[k].p).mul(t)}
+			}
+			if stiff > 255 {
+				golfFail("too many frames")
+			}
+		}
 		for i := range g.pt {
 			x := g.pt[i]
 			if !skinned {
-				x.j, x.w = [4]uint8{uint8(fr)}, [4]float64{1}
+				x.p, x.n = x.p.mul(hung.r).add(hung.p), x.n.mul(hung.r)
+				x.j, x.w = [4]uint8{uint8(stiff)}, [4]float64{1}
 			} else if !g.skin { // a stiff part of a model with joints: to the joint whose place is that of its frame
 				best, far := 0, 1e30
 				for j := range joints {
@@ -306,7 +336,7 @@ func kitModel(b []byte) (out []byte, err error) {
 		golfFail("too many points")
 	}
 	sort.SliceStable(trs, func(i, j int) bool { return trs[i].m < trs[j].m })
-	out = le32(nil, len(joints), len(mats), len(pts), len(trs), map[bool]int{true: 1}[skinned])
+	out = le32(nil, len(joints), len(mats), len(pts), len(trs), map[bool]int{true: 1}[skinned]|bones<<8)
 	for j, x := range joints {
 		out = le32(out, parent[j])
 		out = lef(out, x.r[0][0], x.r[0][1], x.r[0][2], x.r[1][0], x.r[1][1], x.r[1][2], x.r[2][0], x.r[2][1], x.r[2][2], x.p[0], x.p[1], x.p[2])

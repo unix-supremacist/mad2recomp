@@ -154,6 +154,7 @@ func mad1Find(d []byte, name string) ([]byte, error) {
 type mad1Skel struct {
 	parent []int
 	rest   []mad1Bone
+	frame  []int // the frame each joint is
 }
 
 // mad1Skeleton reads the joints of a character (RpClump: frame list and the HAnim hierarchy in the frames' extensions).
@@ -165,9 +166,12 @@ func mad1Skeleton(b []byte) (s mad1Skel, err error) {
 	}()
 	u := func(o int) int { return int(int32(binary.LittleEndian.Uint32(b[o:]))) }
 	f := func(o int) float64 { return float64(math.Float32frombits(binary.LittleEndian.Uint32(b[o:]))) }
-	fl := bytes.Index(b[200:], []byte{0xe, 0, 0, 0}) + 200
+	fl := 200
+	for !(u(fl) == 0xe && u(fl+12) == 1 && u(fl+8) == u(fl+20)) { // a clump of 14 parts has this number in its head too
+		fl++
+	}
 	n := u(fl + 24)
-	if fl < 200 || n < 1 || n > 1000 {
+	if n < 1 || n > 1000 {
 		return s, errMad1
 	}
 	o := fl + 28
@@ -208,6 +212,7 @@ func mad1Skeleton(b []byte) (s mad1Skel, err error) {
 		}
 		s.parent = append(s.parent, cur)
 		s.rest = append(s.rest, frames[fr])
+		s.frame = append(s.frame, fr)
 		if h.flags&2 != 0 {
 			stack = append(stack, cur)
 		}
