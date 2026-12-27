@@ -106,6 +106,8 @@ func kitModel(b []byte) (out []byte, err error) {
 		u := int(int32(gu32(b, o+48)))
 		if u >= 0 {
 			f = mad1Bone{f.r.mul(frames[u].r), f.p.mul(frames[u].r).add(frames[u].p)}
+		} else { // the topmost frame is where the game puts the figure: its own place in the file does not count (rings hung 19 feet too high)
+			f = mad1Bone{r: mat3{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}
 		}
 		frames, up = append(frames, f), append(up, u)
 	}

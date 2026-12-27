@@ -2,15 +2,18 @@
 
 ## 1.0 beta 2 rc6 (not out yet)
 
-- Much faster: about 60 % more pictures a second than rc5 in The Watering Hole, and now ahead of the PC version, also with "Game logic 60 a second" on both sides
+- Much faster: about 60 % more pictures a second than rc5 in The Watering Hole, and there now ahead of the PC version, also with 60 logic steps a second on both sides. Measured on Linux
 - New cheat Cub Magnet: in Rites of Passage the cubs that have to be caught come to Alex. Code: Lion, Pawprint, Lion, Pawprint, Flower, Lion, Flower, Lion; also in Duty Free and the pause menu
 - New cheat Fruit Magnet: peppers fly to Gloria and carrots to Marty. Code: Leaf, Zebra, Leaf, Zebra, Flower, Lion, Flower, Lion; also in Duty Free and the pause menu
 - No speed boost out of a landing any more: the original now and then turns the whole fall into speed forward (more often the higher the frame rate). Graphics page: "No speed boost out of a landing"
 - Shuffleboard (Madagascar 2005) counts like the original: a puck on a line has the lower number, on the foul line it is a foul, sticking out over the end is 4; it counts only as long as no puck of the other
   side lies deeper. Every puck that counts shows its number, and at the end of a round they are counted one after the other. Aiming goes to 35 degrees to either side, as there
 - New mod Speedometer: your speed and top speed, in any corner, in m/s, km/h, ft/s or mph. After a mod by setlore
+- **The first game's story, to try out**: every level of Madagascar (2005) now also exists with its own scripts, scenes, people and tasks (launcher, First game level: the names with "(story)"). In them the
+  characters move and fight as in the first game. This is new and unfinished: expect tasks that hang and things that look wrong, and please report them. A level is played on its own, nothing is saved
 - IGT Timer, Input Display and Player Coords HUD keep their settings after a restart
-- "Game logic 60 a second": the logos at the start came late, after a black screen; fixed
+- **Game logic** (launcher, Graphics page) can run at any fixed rate, to compare and to test: 30 to 240 steps a second in the launcher, any number from 10 to 1000 on the Graphics page. Off by default: one step for
+  every picture. The logos at the start came late with it, after a black screen; fixed
 - Text and Sound Shuffle: the song that was playing when Music was switched on could never be ended by the game again; it changes at once now. Every song can become any song of the game (Convoy
   Chase and Marty's race only have one of their own and never changed). Sound effects crashed Convoy Chase; fixed
 - Windows: the game did not start on a real Windows PC ("not a valid Win32 application"). It had only been tried in Wine, which is less strict

@@ -557,6 +557,9 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
         extern u16 mad2_m1_pad[4], mad2_m1_hide[4]; extern int mad2_m1_hold; u16 bm; memcpy(&bm, state + 4, 2); mad2_m1_pad[index & 3] = bm;
         if (mad2_m1_hold) memset(state + 8, 0, 4);                      /* the left stick would drag the body along the wall */
         if (mad2_m1_hold) mad2_m1_hide[index & 3] = 0xf000; else mad2_m1_hide[index & 3] &= bm;
+        {   /* a story level of the first game: its script does the special moves */
+            extern int mad2_mp_own; static u16 was[4]; if (mad2_mp_own) mad2_m1_hide[index & 3] |= (bm & 0xe000) | (mad2_mp_own > 1 ? bm & ~was[index & 3] & 0x1000 : 0); was[index & 3] = bm;
+        }
         if (mad2_m1_hide[index & 3]) mad2_xi_put16(state + 4, bm & (u16)~mad2_m1_hide[index & 3]);
     }
     {   /* the first game's shuffleboard: everything but Start belongs to it (native_mad1shuffle.h) */

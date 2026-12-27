@@ -383,7 +383,7 @@ func writeGolfGround(d []byte, v []vec3, tri []gTri, mat []byte, tree func(v []v
 	put(vb, hk.verts, hk.shape+0x48, 3*len(v))
 	put(tb, hk.tris, hk.shape+0x54, 4*len(tri))
 	put(mat, hk.mats, hk.shape+0x60, len(mat))
-	put(code, hk.code+0x30, hk.code+0x24, len(code))
+	put(code, hk.tree, hk.code+0x24, len(code))
 	pv3(d, hk.code+0x10, org)
 	pf32(d, hk.code+0x1c, scale)
 }
@@ -430,6 +430,7 @@ type golfDonor struct {
 	skip  func([3]vec3) bool // triangles of the first game that are left out
 	story *[]byte            // not nil: the new blocks go into sections of their own (storylevel.go), this is the last one
 	more  [][]byte           // the ones before it
+	hard  bool               // the first of them holds the collision, which has to lie at multiples of 16 in memory
 	water *gWater            // for see-through things (glass.go)
 	at    map[int][2]vec3    // where the new meshes are, by igTechniqueInstance
 }
@@ -570,6 +571,13 @@ func (g *golfDonor) block(h int, data []byte) {
 	pu32(g.d, g.l.tab+8*h, len(data))
 	pu32(g.d, g.l.tab+8*h+4, 3<<24|off)
 	g.add = append(g.add, data...)
+}
+
+// ground puts a collision block (roomierHavok) into a section of its own; at = the pointer to it. Before the first block.
+func (g *golfDonor) ground(at int, b []byte) {
+	pu32(g.d, at-4, gu32(g.d, at-4)&^0xffffff|len(b))
+	pu32(g.d, at, (len(g.l.sec)-1)<<24)
+	g.more, g.hard = append(g.more, b), true
 }
 
 func (g *golfDonor) bind(unit int, name string, m *rgba) int {
@@ -1141,7 +1149,11 @@ func (g *golfDonor) finish1() []byte {
 		}
 		for k, a := range append(g.more, *g.story) {
 			a = append(a, make([]byte, -len(a)&15)...)
-			for i, x := range []int{len(out), len(a), 4, 8} {
+			align := 4
+			if k == 0 && g.hard {
+				align = 0x20
+			}
+			for i, x := range []int{len(out), len(a), align, 8} {
 				pu32(out, 0x10+16*(n+k)+4*i, x)
 			}
 			out = append(out, a...)

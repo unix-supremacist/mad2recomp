@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -225,8 +226,10 @@ func (l *gLevel) geometries(tech int) (r []int) {
 
 // gHavok is where the level's collision lies in the file.
 type gHavok struct {
+	at                int // the block itself
 	data, shape, code int
 	verts, tris, mats int
+	tree              int // the code of the search tree
 	move              vec3
 }
 
@@ -249,7 +252,7 @@ func findHavok(d []byte) (h gHavok) {
 			o += 6 + len(s)
 		}
 		f := func(k int) int { return gu32(d, i+0xb4+4*k) }
-		h.data = i + f(0)
+		h.at, h.data = i, i+f(0)
 		at := map[string]int{}
 		for o := h.data + f(3); o+12 <= h.data+f(4) && gu32(d, o) != 0xffffffff; o += 12 {
 			if gu32(d, o+4) == 0 {
@@ -261,28 +264,70 @@ func findHavok(d []byte) (h gHavok) {
 			continue
 		}
 		h.shape = h.data + shape
+		links := map[int]int{}
 		for o := h.data + f(1); o+8 <= h.data+f(2) && gu32(d, o) != 0xffffffff; o += 8 {
-			t := h.data + gu32(d, o+4)
-			switch gu32(d, o) {
-			case shape + 0x44:
-				h.verts = t
-			case shape + 0x50:
-				h.tris = t
-			case shape + 0x5c:
-				h.mats = t
-			}
+			links[gu32(d, o)] = h.data + gu32(d, o+4)
 		}
+		h.verts, h.tris, h.mats = links[shape+0x44], links[shape+0x50], links[shape+0x5c]
 		for o := h.data + f(2); o+12 <= h.data+f(3) && gu32(d, o) != 0xffffffff; o += 12 {
 			if gu32(d, o) == at[havokQuery]+0x10 {
 				h.code = h.data + gu32(d, o+8)
+				h.tree = links[h.code-h.data+0x20]
 			}
 		}
 		h.move = gv3(d, h.data+at["hkpRigidBody"]+0xe0+48)
-		if h.verts == 0 || h.tris == 0 || h.mats == 0 || h.code == 0 {
+		if h.verts == 0 || h.tris == 0 || h.mats == 0 || h.code == 0 || h.tree == 0 {
 			golfFail("the level's collision is not as expected")
 		}
 		return
 	}
+}
+
+// roomierHavok is a copy of the level's collision block whose lists hold more: the new ones lie behind the old data, the pointers to them are changed. at = the pointer to the block (its size stands before
+// it); golfDonor.ground puts the copy into the file.
+func roomierHavok(l *gLevel, d []byte, verts, tris int) (at int, b []byte) {
+	h := findHavok(d)
+	for p := range l.fix6 {
+		if l.ptr(p) == h.at {
+			at = p
+		}
+	}
+	if at == 0 {
+		golfFail("the level's collision is not as expected")
+	}
+	size, head := gu32(d, at-4)&0xffffff, h.data-h.at
+	f := func(k int) int { return gu32(d, h.at+0xb4+4*k) }
+	if head+f(6) > size {
+		golfFail("the level's collision is not as expected")
+	}
+	b = slices.Clone(d[h.at : h.data+f(1)]) // everything before the lists of pointers
+	links := slices.Clone(d[h.data+f(1) : h.data+f(6)])
+	grow := func(ptr, count, n, bytes int) { // the pointer at ptr gets a list of n items
+		if n <= gu32(d, count) {
+			return
+		}
+		b = append(b, make([]byte, -len(b)&15)...)
+		for o := 0; o+8 <= f(2)-f(1); o += 8 {
+			if gu32(links, o) == ptr-h.data {
+				pu32(links, o+4, len(b)-head)
+				b = append(b, make([]byte, n*bytes)...)
+				pu32(b, count-h.at, n)
+				pu32(b, count-h.at+4, n|gu32(d, count+4)&^0x3fffffff) // how much there is room for, with its flags
+				return
+			}
+		}
+		golfFail("the level's collision is not as expected")
+	}
+	grow(h.shape+0x44, h.shape+0x48, 3*verts, 4)
+	grow(h.shape+0x50, h.shape+0x54, 4*tris, 2)
+	grow(h.shape+0x5c, h.shape+0x60, tris, 1)
+	grow(h.code+0x20, h.code+0x24, gu32(d, h.code+0x24)*3/2, 1)
+	b = append(b, make([]byte, -len(b)&15)...)
+	more := len(b) - head - f(1)
+	for k := 1; k <= 6; k++ {
+		pu32(b, 0xb4+4*k, f(k)+more)
+	}
+	return at, append(b, links...)
 }
 
 // moppTree is Havok's search tree over triangles (tools/mad1/mopp.py explains the code).

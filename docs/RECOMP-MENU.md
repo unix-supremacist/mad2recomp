@@ -60,9 +60,9 @@ Built-in C pages:
 - **Graphics** — live `MAD2_WIDESCREEN` switch (Hor+ FOV + HUD canvas),
   unstretched HUD canvas, vertical FOV scale, aspect override (0 = window),
   shadow-pass alpha-test fix (`MAD2_SHADOW_FIX` equivalent), depth format
-  remap (`MAD2_DEPTH_REMAP` equivalent), and reset-to-defaults. Also "60
-  steps a second at any frame rate" (`MAD2_TICK60`, off by default, only to
-  compare) and "No speed boost out of a landing" (on; `MAD2_LANDING_SLIDE=1`
+  remap (`MAD2_DEPTH_REMAP` equivalent), and reset-to-defaults. Also a fixed
+  rate for the game's logic with its steps a second (`MAD2_TICK60=N`, 10 to
+  1000, off by default, only to compare) and "No speed boost out of a landing" (on; `MAD2_LANDING_SLIDE=1`
   = as in the original), `docs/PHYSICS-NOTES.md` section 4.
 - **Mods** — live enable/disable checkboxes for every Lua mod (unloads/loads
   it from disk), per-mod Reload, Enable all/Disable all/Reload all. All mods are

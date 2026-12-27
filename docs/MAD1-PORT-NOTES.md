@@ -302,6 +302,17 @@ What the first game's engine does for every figure that has a model (`mv_body`, 
   At the target of a `move to` the figure keeps what the block below plays; the gait is asked for only while it is under way (0x4375c0).
 - `animation mapping:animation mapping.N = K`: the running figure plays animation K where N - 1 is asked for; read by itself it is the number of the animation that runs.
 - `behavior:behavior` is the behaviour the running script is in. Waypoints can be directed with `control` like figures.
+- **Boxes** (properties 33-38) turn with their figure and count its movement of this tick (0x448800, 0x451480); a touch is reported to both figures (0x424c40, 0x428360).
+- **Models** (`m1kit.go`): a part has the colour and opacity of its material only with geometry flag 0x40, shading only with 0x30 both set (else grey walls and invisible hulls). The topmost frame of a model counts as
+  no movement, whatever the file says: the game puts the figure itself there (rings hung 19 feet too high).
+- **Texts**: a text picture without a number (setting 0x19) says nothing; text 0 of the table is a real one.
+- **Cameras** (placement 0x41dde5, setter of the facing 0x41e870): laziness (12) other than 0 = the camera starts with the heading of the one before, is dragged behind its actor and turned by the scripts through
+  `current facing` (17), which works only on the camera in use; without laziness: its own heading (4), plus the actor's facing when "with it" (5) is set, else plus 180.
+- **The player** (`mp_pl_in`, `mp_pl_out` in `native_mad1play.h`): this game's body, unseen, does the running, jumping and colliding with the speeds of the first game's figure (properties 14-29); the figure is drawn and its
+  script does everything else: double jump, kick, claws, roar, mango, slide. Before the scripts' turn the figure learns how the body moves (velocity, `jump started`, `left ground`, `hit ground`), after it a changed velocity,
+  facing or speed goes back to the body. X, Y, B and A in the air stay hidden from this game. Which moves are locked is in local variables of the player's script. `MAD2_MP_BODY=1`: this game's character with its moves.
+- **Shadows** (`mp_shade`): the figure's own triangles, laid flat on the ground along the light, each spot darkened once (stencil); a soft round spot where the depth buffer has no stencil. Property 51 = none.
+- **Coming of Age** needs more collision than Waterhole has room for: `roomierHavok` (golflevel.go) puts a longer copy of the Havok block into a section of its own.
 
 **Routes** (`move to X.[waypoints]`, 0x4373a0): the figure keeps group, next marker and direction; markers already reached are passed in one go, from the start only when the group is another one or was changed.
 **Found groups** (`subset`, `within .. of ..`) are in ascending order of what was compared: first = nearest (0x43ca30).

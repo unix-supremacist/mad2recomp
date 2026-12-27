@@ -45,7 +45,7 @@ static int bn_ready(void) {
     const char *e = getenv("MAD2_BENCH"); int n = 0, k;
     for (; e && n < 8 && sscanf(e, " %ld:%lf:%lf%n", &mad2_bn.skip[n], &mad2_bn.hold[n], &mad2_bn.run[n], &k) == 3; n++) e += k;
     mad2_bn.n = n; mad2_bn.on = n > 0;
-    if (n) { bn_s = malloc(BN_MAX * sizeof *bn_s); mad2_eng.on = 1; mad2_eng.smooth = 0; }      /* t60_draw: without it the particles' meshes are gone in the second picture of a step, and the game crashes */
+    if (n) { bn_s = malloc(BN_MAX * sizeof *bn_s); mad2_eng.on = 60; mad2_eng.smooth = 0; }      /* t60_draw: without it the particles' meshes are gone in the second picture of a step, and the game crashes */
     return mad2_bn.on;
 }
 extern int __llvm_profile_write_file(void) __attribute__((weak));      /* a program made with -fprofile-generate (tools/perf/profile.py): its counters */

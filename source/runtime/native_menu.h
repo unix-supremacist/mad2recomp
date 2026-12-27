@@ -646,8 +646,13 @@ static void mad2_menu_render_graphics(struct nk_context *ctx) {
     nk_layout_row_dynamic(ctx, 22, 1);
     nk_label_colored(ctx, "Game logic", NK_TEXT_LEFT, nk_rgb(255, 215, 90));
     {
-        struct { const char *t; int *v; int inv; } o[] = { { "60 steps a second at any frame rate (to compare)", &mad2_eng.on, 0 }, { "  smooth pictures in between", &mad2_eng.smooth, 0 }, { "No speed boost out of a landing", &mad2_eng.slide, 1 } };
-        for (int i = 0; i < 3; i++) {
+        static int rate = 60; if (mad2_eng.on) rate = mad2_eng.on; int v = mad2_eng.on != 0, on = v, n = rate;
+        nk_layout_row_dynamic(ctx, 24, 2); nk_label(ctx, "Fixed rate, whatever the frame rate (to compare)", NK_TEXT_LEFT);
+        if (mad2_eng.tick) nk_checkbox_label(ctx, v ? "On" : "Off", &v); else nk_label_colored(ctx, "unavailable", NK_TEXT_LEFT, nk_rgb(180, 120, 120));
+        nk_layout_row_dynamic(ctx, 24, 2); nk_label(ctx, "  steps a second", NK_TEXT_LEFT); nk_property_int(ctx, "#", 10, &n, 1000, 5, 1.0f);
+        if (n != rate || v != on) { rate = n; mad2_eng.on = v ? rate : 0; if (v) mad2_menu_log("game logic: %d steps a second\n", rate); else mad2_menu_log("game logic: a step for every picture\n"); }
+        struct { const char *t; int *v; int inv; } o[] = { { "  smooth pictures in between", &mad2_eng.smooth, 0 }, { "No speed boost out of a landing", &mad2_eng.slide, 1 } };
+        for (int i = 0; i < 2; i++) {
             int v = *o[i].v ^ o[i].inv, before = v; nk_layout_row_dynamic(ctx, 24, 2); nk_label(ctx, o[i].t, NK_TEXT_LEFT);
             if (mad2_eng.tick) nk_checkbox_label(ctx, v ? "On" : "Off", &v); else nk_label_colored(ctx, "unavailable", NK_TEXT_LEFT, nk_rgb(180, 120, 120));
             if (v != before) { *o[i].v = v ^ o[i].inv; mad2_menu_log("%s: %s\n", o[i].t, v ? "on" : "off"); }

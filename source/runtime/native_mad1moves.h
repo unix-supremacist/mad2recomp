@@ -29,22 +29,26 @@ static struct { int st; double t0, no_grab, no_slide, no_long; float e[3], n[3],
 /* edge above the feet from..to, wall needed below the edge (the body hangs that deep), height of the body, distance from the wall while hanging, how far behind the edge the climb ends, all in meters; order of mad2_m1 */
 static const float m1_reach[4][6] = { { 0 }, { 0.75f, 1.9f, 1.5f, 1.8f, 0.5f, 0.42f }, { 0.75f, 2.0f, 1.5f, 1.8f, 0.5f, 0.42f }, { 1.0f, 3.2f, 2.4f, 4.0f, 0.95f, 1.0f } };
 u16 mad2_m1_pad[4], mad2_m1_hide[4], mad2_m1_keys_, mad2_m1_mouse_; int mad2_m1_hold;          /* pad / keyboard / mouse buttons as pressed (all as pad buttons), and what is hidden from the game */
+int mad2_mp_own;          /* the first game's scripts have the player (native_mad1play.h): 1 = on the ground, 2 = in the air. X, Y and B are the script's, and a jump begun in the air is too */
+#define M1_LOCK(now, was) (mad2_mp_own ? (u16)(((now) & 0xe000) | (mad2_mp_own > 1 ? (now) & ~(was) & 0x1000 : 0)) : 0)
 /* The game reads the keyboard itself (igDisplay 1000a720, DirectInput state): its keys for the four buttons. Called with every state it asks for. */
 static int m1_cheat(void) { static int f = -2; if (f == -2) { const char *e = getenv("MAD2_MAD1MOVES"); f = e ? *e != '0' : -1; } if (f >= 0) return f; for (int i = 0; i < 4; i++) if (mad2_cv_on(CV_MOVES + i)) return 1; return 0; }
 void mad2_m1_keys(u8 *d) {
     static const struct { u8 k; u16 b; } T[] = { { 0x39, 0x1000 }, { 0x2e, 0x1000 }, { 0x31, 0x1000 }, { 0x52, 0x1000 }, { 0x4f, 0x1000 }, { 0x1c, 0x1000 }, { 0x21, 0x2000 }, { 0x23, 0x2000 }, { 0x9c, 0x2000 }, { 0x51, 0x2000 }, { 0x0e, 0x2000 },
         { 0x10, 0x4000 }, { 0x2a, 0x4000 }, { 0x16, 0x4000 }, { 0x36, 0x4000 }, { 0x47, 0x4000 }, { 0x4e, 0x4000 }, { 0x12, 0x8000 }, { 0x18, 0x8000 }, { 0x49, 0x8000 } };
     static const u8 mv[] = { 0x11, 0x1e, 0x1f, 0x20, 0x17, 0x24, 0x25, 0x26, 0x48, 0x4b, 0x4c, 0x4d }; static u8 hid[256]; u16 b = 0;
-    if (!m1_cheat()) { mad2_m1_keys_ = 0; return; }
+    if (!m1_cheat() && !mad2_mp_own) { mad2_m1_keys_ = 0; return; }
+    static u16 was; u16 lock;
     for (unsigned i = 0; i < sizeof T / sizeof *T; i++) if (d[T[i].k]) b |= T[i].b;
-    mad2_m1_keys_ = b;
-    for (unsigned i = 0; i < sizeof T / sizeof *T; i++) { u8 k = T[i].k; if (mad2_m1_hold) hid[k] = 1; else if (!d[k]) hid[k] = 0; if (hid[k]) d[k] = 0; }
+    lock = M1_LOCK(b, was); was = b; mad2_m1_keys_ = b;
+    for (unsigned i = 0; i < sizeof T / sizeof *T; i++) { u8 k = T[i].k; if (mad2_m1_hold || (d[k] && T[i].b & lock)) hid[k] = 1; else if (!d[k]) hid[k] = 0; if (hid[k]) d[k] = 0; }
     if (mad2_m1_hold) for (unsigned i = 0; i < sizeof mv; i++) d[mv[i]] = 0;
 }
 void mad2_m1_mouse(u8 *b) {                                 /* the four mouse buttons: X, Y, B, A */
     static const u16 M[4] = { 0x4000, 0x8000, 0x2000, 0x1000 }; static u8 hid[4]; u16 m = 0;
-    if (!m1_cheat()) { mad2_m1_mouse_ = 0; return; }
-    for (int i = 0; i < 4; i++) { if (b[i]) m |= M[i]; if (mad2_m1_hold) hid[i] = 1; else if (!b[i]) hid[i] = 0; if (hid[i]) b[i] = 0; }
+    if (!m1_cheat() && !mad2_mp_own) { mad2_m1_mouse_ = 0; return; }
+    static u16 was; u16 lock; for (int i = 0; i < 4; i++) if (b[i]) m |= M[i]; lock = M1_LOCK(m, was); was = m;
+    for (int i = 0; i < 4; i++) { if (mad2_m1_hold || (b[i] && M[i] & lock)) hid[i] = 1; else if (!b[i]) hid[i] = 0; if (hid[i]) b[i] = 0; }
     mad2_m1_mouse_ = m;
 }
 static u32 m1_mem;                                          /* own guest stack for the calls, vectors behind it */
@@ -232,6 +236,7 @@ static void m1_moves(int w, u32 a, u32 m, u32 b, u32 h) {
 static int m1_frame(void) {                       /* once per presented frame, on the game's thread */
     static int force = -1, lg; if (force < 0) { const char *e = getenv("MAD2_MAD1MOVES"); force = e ? (*e != '0') : 2; lg = getenv("MAD2_M1LOG") != NULL; }
     static int was_[4]; int any = 0; for (int i = 0; i < 4; i++) any |= was_[i] || (force == 2 ? mad2_cv_on(CV_MOVES + i) : force); if (!any && !lg) return 1;
+    if (mad2_mp_own) { if (m1.actor) m1_stop(1); return 1; }
     u32 top = g_heap_top - 0x400u;
     #define IN(p) ((p) >= 0x80000000u && (p) < top)
     u32 a = rd32(0x44000000u + 0x1A030u); if (a < 0x10000u) return 0; a = rd32(a + 0x1C); if (!IN(a)) return 0; a = rd32(a + 0x20); if (!IN(a)) return 0;
@@ -266,5 +271,5 @@ static int m1_frame(void) {                       /* once per presented frame, o
     #undef IN
     return 1;
 }
-static void mad2_mad1_moves(void) { extern int mad2_sb_level; if (mad2_sb_level) return; /* shuffleboard: the buttons mean something else */ if (!m1_frame() && (m1.actor || mad2_pose_for)) m1_stop(0); }        /* no player any more: level change, menu */
+static void mad2_mad1_moves(void) { extern int mad2_sb_level; if (mad2_sb_level) return; /* shuffleboard: the buttons mean something else */ if (!m1_frame() && (m1.actor || mad2_pose_for > 1)) m1_stop(0); }          /* 1: native_mad1play.h hides the body */        /* no player any more: level change, menu */
 #endif

@@ -372,7 +372,10 @@ func (u *ui) value(row int) string {
 		}
 		return capNames[c.FPSCap] + " fps"
 	case rTick:
-		return map[bool]string{false: "every frame", true: "60 a second"}[c.Tick60]
+		if c.Logic == 0 {
+			return "every frame"
+		}
+		return fmt.Sprintf("%d a second", c.Logic)
 	case rAudio:
 		return onoff(c.Audio)
 	case rLang:
@@ -482,7 +485,7 @@ func (u *ui) adjust(row, dir int) {
 	case rCap:
 		c.FPSCap = wrap(c.FPSCap, len(capNames))
 	case rTick:
-		c.Tick60 = !c.Tick60
+		c.Logic = logicRates[wrap(slices.IndexFunc(append(logicRates, 1<<30), func(n int) bool { return n >= c.Logic }), len(logicRates))]
 	case rAudio:
 		c.Audio = !c.Audio
 	case rLang:

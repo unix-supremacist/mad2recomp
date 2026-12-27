@@ -16,6 +16,7 @@ var (
 	variantBase  = []string{"override", "override-retail"} // shipped override dirs, left untouched
 	resolutions  = [][2]int{{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 1024}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1080}, {3440, 1440}, {3840, 1080}, {2560, 1440}}
 	qualityNames = []string{"Low", "Medium", "High"}
+	logicRates   = []int{0, 30, 45, 60, 75, 90, 120, 144, 165, 180, 240}
 	capNames     = []string{"Auto", "60", "75", "120", "144", "165", "240"}
 	capValues    = []int{0, 60, 75, 120, 144, 165, 240} // 0 = the display's refresh rate
 	autoRefresh  = 60                                   // set from the launcher window's display
@@ -34,7 +35,8 @@ type Config struct {
 	KeysAsPad  bool   `json:"keys_as_controller"`
 	GPU        bool   `json:"gpu"`             // false = software (lavapipe) Vulkan
 	FPSCap     int    `json:"fps_cap"`         // index into capNames; only applies with VSync on
-	Tick60     bool   `json:"tick60"`          // MAD2_TICK60=1: the logic runs 60 times a second, with pictures in between (to compare)
+	Logic      int    `json:"logic_rate"`      // MAD2_TICK60: steps of the game's logic a second, with pictures in between (to compare); 0 = one for every picture
+	Tick60     bool   `json:"tick60"`          // up to rc5: 60 of them
 	Patch      bool   `json:"patch"`           // apply the patch packs in <root>/patches into the private override dir
 	HudWide    bool   `json:"hud_wide"`        // widescreen HUD: true = widen the 2D canvas, false = stretch it (vanilla)
 	AA         string `json:"anti_aliasing"`   // MAD2_AA: "", fxaa, taa, msaa2, msaa4, msaa8
@@ -148,6 +150,12 @@ func loadConfig() Config {
 	}
 	c.Quality = clamp(c.Quality, 0, len(qualityNames)-1)
 	c.FPSCap = clamp(c.FPSCap, 0, len(capNames)-1)
+	if c.Tick60 && c.Logic == 0 {
+		c.Logic = 60
+	}
+	if c.Tick60 = false; c.Logic != 0 {
+		c.Logic = clamp(c.Logic, 10, 1000) // the file may hold any number
+	}
 	return c
 }
 
@@ -335,7 +343,7 @@ func launchEnv(root string, c Config) ([]string, error) {
 	opt("MAD2_SHADOW_RES", map[bool]string{false: fmt.Sprint(shadowSizes[c.shadowIndex()].size)}[c.shadowIndex() == 0])
 	opt("MAD2_SHADOW_DIST", map[bool]string{false: fmt.Sprint(distIndex(c.ShadowDist))}[distIndex(c.ShadowDist) == 1])
 	opt("MAD2_DRAW_DIST", map[bool]string{false: fmt.Sprint(distIndex(c.DrawDist))}[distIndex(c.DrawDist) == 1])
-	opt("MAD2_TICK60", map[bool]string{true: "1"}[c.Tick60])
+	opt("MAD2_TICK60", map[bool]string{true: fmt.Sprint(c.Logic)}[c.Logic > 0])
 	opt("MAD2_WII_CAVES", map[bool]string{true: "1"}[c.WiiCaves])
 	opt("MAD2_LOOK", map[bool]string{true: "1"}[c.Shaders && c.Quality == len(qualityNames)-1])
 	env = setEnv(env, "MAD2_WS_HUD", sp(map[bool]string{true: "1", false: "0"}[c.HudWide]))

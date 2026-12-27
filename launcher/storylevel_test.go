@@ -132,7 +132,7 @@ func TestStorySwitch(t *testing.T) {
 		os.WriteFile(filepath.Join(first, f), make([]byte, 5000), 0o644)
 	}
 	u.cfg.FirstGame, u.cfg.Variant, u.cfg.GameDir = first, 1, t.TempDir()
-	if u.adjust(rStory, -1); u.cfg.Story != "kingofnyplay" {
+	if u.adjust(rStory, -1); u.cfg.Story != storyLevels[len(storyLevels)-3].key || !storyLevels[len(storyLevels)-3].play() {
 		t.Fatalf("left of Off is %q", u.cfg.Story)
 	}
 	u.adjust(rStory, 1)

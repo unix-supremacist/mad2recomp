@@ -56,8 +56,7 @@ var storyLevels = []storyLevel{ // in the first game's order
 	{"jungleplay", "Mysterious Jungle (story)", "jungle", "Alex Actor", "Alex", 0, 0},
 	{"lemursplay", "Save the Lemurs (story)", "lemurs", "Marty Actor", "Marty", 0, 0},
 	{"banquetplay", "Jungle Banquet (story)", "banquet", "Gloria Actor", "Gloria", 0, 0},
-	{"coming2play", "Coming of Age 1 (story)", "coming", "Melman Actor", "Melman", 2, 9},
-	{"comingplay", "Coming of Age 2 (story)", "coming", "Marty Actor", "Marty", 0, 2},
+	{"comingplay", "Coming of Age (story)", "coming", "Melman Actor", "Melman", 0, 0},
 	{"beachplay", "Back to the Beach (story)", "beach", "Alex Actor", "Alex", 0, 0},
 	{"rescueplay", "Marty to the Rescue (story)", "rescue", "Alex Actor", "Alex", 0, 0},
 	{"battleplay", "Final Battle (story)", "battle", "Alex Actor", "Alex", 0, 0},
@@ -912,7 +911,11 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 			g.tri = append(g.tri, q)
 		}
 	}
-	writeGolfGround(d, g.v, g.tri, make([]byte, len(g.tri)), storyTree)
+	ground, at := d, 0
+	if hk := findHavok(d); 3*len(g.v) > gu32(d, hk.shape+0x48) || 4*len(g.tri) > gu32(d, hk.shape+0x54) { // Coming of Age
+		at, ground = roomierHavok(l, d, len(g.v), len(g.tri))
+	}
+	writeGolfGround(ground, g.v, g.tri, make([]byte, len(g.tri)), storyTree)
 	note("collision %d %d", len(g.v), len(g.tri))
 	place := func(p vec3, below float64) (k int, q vec3, h float64, ok bool) {
 		k, far := pl.near(p)
@@ -1158,6 +1161,9 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 
 	// what is seen: Waterhole's away
 	dn := newDonor(l, d, true)
+	if at > 0 {
+		dn.ground(at, ground)
+	}
 	if dn.water = findWater(l, flows); dn.water == nil {
 		golfFail("no water in Waterhole")
 	}
