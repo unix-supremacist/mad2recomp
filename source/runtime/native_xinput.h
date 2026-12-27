@@ -535,6 +535,8 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
             if (ev[i].m & 0x20000) mad2_xi_put16(state + 8, (u16)32767);
             if (ev[i].m & 0x40000) mad2_xi_put16(state + 10, (u16)32767);
             if (ev[i].m & 0x80000) mad2_xi_put16(state + 10, (u16)-32767);
+            if (ev[i].m & 0x3000000) mad2_xi_put16(state + 12, (u16)(ev[i].m & 0x1000000 ? -32767 : 32767));        /* the right stick: 0x1000000 left, 0x2000000 right, 0x4000000 up, 0x8000000 down */
+            if (ev[i].m & 0xc000000) mad2_xi_put16(state + 14, (u16)(ev[i].m & 0x8000000 ? -32767 : 32767));
         }
     }
     if (mad2_pad_or && index == 0) { mad2_kb_used = 0; mask |= (u16)mad2_pad_or; mad2_xi_put16(state + 4, mask); }      /* native_bench.h */

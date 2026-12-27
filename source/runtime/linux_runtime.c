@@ -80,6 +80,7 @@ static const char *mad2_getenv_cached(const char *name) {
 
 #include "modules_generated.h"
 #ifdef MAD2_NATIVE32
+#include "native_where.h"
 #include "native_sync.h"
 #endif
 
@@ -732,7 +733,7 @@ static void mad2_gfx_presented(void);
 static void mad2_icons_upload(u32 surf, u32 w, u32 h, u32 bits, int pitch);
 static void mad2_icons_presented(void);
 #include "native_framelog.h"
-static void fx_drop(void); static void mad2_fx_run(u32 dev);
+static void fx_drop(void); static void mad2_fx_run(u32 dev); static void gfx_card(u32 dev);
 #include "native_d3d9.h"
 static volatile int mad2_kb_used = 1, mad2_kb_set;                /* the keyboard was used last (set in mad2_fill_dik), its Key Prompts choice */
 static int mad2_env_on(const char *name);
@@ -748,6 +749,7 @@ static int mad2_env_on(const char *name);
 #include "native_tick60.h"
 #include "native_charswitch.h"
 #include "native_objects.h"
+#include "native_camdrop.h"
 static void mad2_mouse_apply_capture(void);
 #include "native_menu.h"
 
@@ -4493,7 +4495,7 @@ static void imported(XCtx *c, unsigned i) {
             ts.tv_sec = (time_t)(ms / 1000u);
             ts.tv_nsec = (long)(ms % 1000u) * 1000000L;
             mad2_gil_release();
-            nanosleep(&ts, NULL);
+            double wh = wh_in(); nanosleep(&ts, NULL); wh_out(WH_SLEEP, wh);
             mad2_gil_acquire();
         } else {
             mad2_gil_yield();
@@ -5930,11 +5932,12 @@ static void imported(XCtx *c, unsigned i) {
             pthread_mutex_lock(&svc_mu);
             if (now - svc_last >= 4) {
                 svc_last = now;
-                mad2_mouse_apply_capture();
+                mad2_mouse_apply_capture(); double wh = wh_in();
                 mad2_sdl_pump();
                 bool (*poll)(void *) = dlsym(mad2_native_sdl, "SDL_PollEvent");
                 unsigned char ev[128];
                 if (poll) while (poll(ev)) { }
+                wh_out(WH_EVENTS, wh);
             }
             pthread_mutex_unlock(&svc_mu);
             /* One shared keyboard snapshot drives menus, DirectInput and the
@@ -9183,6 +9186,7 @@ __attribute__((constructor(101))) static void mad2_win_claim(void) {
     for (u32 mb = 1024; mb >= 384 && !VirtualAlloc((void *)0x80000000u, mb << 20, MEM_RESERVE, PAGE_READWRITE); mb -= 64) { }          /* as much as there is; guest_main_thread finds out how much */
 }
 #endif
+#include "native_pc.h"
 static void *guest_main_thread(void *arg) {
     (void)arg;
     const char *ha = getenv("MAD2_HANG_ALARM");
@@ -9214,6 +9218,7 @@ static void *guest_main_thread(void *arg) {
     native32_map(MAD2_AREA64, MAD2_AREA64_SIZE, "D3D objects");
 #endif
     fprintf(stderr, "mad2-runtime: native32 identity-pointer mappings, non-executable guest images\n");
+    mad2_pc();
     mad2_boot_stage("initializing guest memory");
 #else
     void *p = mmap((void *)(uintptr_t)GUEST_BASE, GUEST_SIZE + 0x1000,

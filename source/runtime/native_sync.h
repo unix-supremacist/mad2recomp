@@ -129,12 +129,16 @@ static void mad2_gil_release(void) {
  * per iteration let a producer mutate a registry under a consumer). Holding
  * longer than a quantum risks starving a spin, so yield at the quantum. */
 static void mad2_gil_yield(void) {
-    /* With the GIL off this must behave EXACTLY like the base build's
-     * sched_yield(): the per-poll path relies on yielding every call, and
-     * gating it starved producers (cutscene steps and gate signalers never
-     * ran - "waiting on something that never fires"). The cheap frequency
-     * gate below applies only to GIL scheduling. */
-    if (!mad2_gil_on()) { __atomic_fetch_add(&g_yield_calls, 1, __ATOMIC_RELAXED); sched_yield(); return; }
+    /* With the GIL off: a thread that asks again and again (a loop that waits for another thread) must give its turn away, or the others get neither
+     * the lock of the table nor the processor (cutscene steps and gate signalers never ran). But the three single questions the game asks
+     * for every picture must not: when the PC is busy, each turn costs until the others are done, on Windows whole clock ticks (1/64 s). So the first ones of a row
+     * are free; a row ends when half a millisecond passes without a question. */
+    if (!mad2_gil_on()) {
+        static _Thread_local unsigned row; static _Thread_local double last; double now = wh_now();
+        if (now - last > .0005) row = 0;
+        last = now; if (++row < 8) return;
+        __atomic_fetch_add(&g_yield_calls, 1, __ATOMIC_RELAXED); double wh = wh_in(); sched_yield(); wh_out(WH_YIELD, wh); last = wh_now(); return;
+    }
     { static _Thread_local unsigned yield_n;
       if ((++yield_n & 0xffu) != 0) return; }
     pthread_mutex_lock(&g_gil_mu);
@@ -244,6 +248,7 @@ static u32 mad2_sync_wait(u32 h, u32 ms) {
     int gil_dropped = 0;
     if (ms) { mad2_gil_release(); gil_dropped = 1; }
     else mad2_gil_yield();
+    double wh = wh_in();
     pthread_mutex_lock(&mad2_sync_mu);
     struct mad2_sync_object *o = mad2_sync_lookup(h);
     unsigned long long nudge_ms = mad2_sync_nudge_ms();
@@ -276,7 +281,7 @@ static u32 mad2_sync_wait(u32 h, u32 ms) {
     }
     u32 result = !o ? 0xffffffffu : !o->signaled ? 258u : 0;
     if (o && !result && !o->manual) o->signaled--;
-    pthread_mutex_unlock(&mad2_sync_mu);
+    pthread_mutex_unlock(&mad2_sync_mu); wh_out(WH_WAIT, wh);
     unsigned elapsed = (unsigned)(mad2_sync_now_ms() - t0);
     mad2_sync_stats.waits++;
     if (elapsed > mad2_sync_stats.max_wait_ms) mad2_sync_stats.max_wait_ms = elapsed;

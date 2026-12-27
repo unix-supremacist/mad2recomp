@@ -1,0 +1,26 @@
+# the other half of ScriptInfoLib.lines1.edit
+file page_4a00.c
+<<<<
+void XRC_CC xf_4a00d630(XCtx *c) {
+====
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+void mad2_trace_line(u32 who, u32 pc) {
+    static struct { u32 who; int on, n, pn; unsigned short l[600], p[600]; } t[8]; static const char *want; static int k; static double t0; struct timespec w;
+    if (!k) { k = 1; want = getenv("MAD2_TRACE_LINES"); clock_gettime(CLOCK_MONOTONIC, &w); t0 = w.tv_sec + w.tv_nsec * 1e-9; }
+    if (!want) return;
+    static u32 no[4096]; u32 h = (who >> 4) & 4095u; if (no[h] == who) return;
+    int i = 0; while (i < 8 && t[i].who && t[i].who != who) i++; if (i == 8) return;
+    if (!t[i].who) { const char *nm = (const char *)(unsigned long)MX32(who + 8u), *f = nm ? strstr(want, nm) : 0; size_t n = nm ? strlen(nm) : 0;
+        if (!f || !n || (f != want && f[-1] != ';') || (f[n] && f[n] != ';')) { no[h] = who; return; } t[i].who = who; fprintf(stderr, "mad2-lines: %d is %s\n", i, nm); }
+    if (t[i].n && pc <= t[i].l[t[i].n - 1] && pc < 3) {                                /* a new run */
+        if (t[i].n != t[i].pn || memcmp(t[i].l, t[i].p, 2 * t[i].n)) { clock_gettime(CLOCK_MONOTONIC, &w); char s[1800]; int o = 0, a = 0;
+            while (a < t[i].n && o < 1700) { int b = a; while (b + 1 < t[i].n && t[i].l[b + 1] == t[i].l[b] + 1) b++; o += snprintf(s + o, sizeof s - o, b > a ? " %d-%d" : " %d", t[i].l[a], t[i].l[b]); a = b + 1; }
+            fprintf(stderr, "mad2-lines: %d at %.3f:%s\n", i, w.tv_sec + w.tv_nsec * 1e-9 - t0, s); memcpy(t[i].p, t[i].l, 2 * t[i].n); t[i].pn = t[i].n; }
+        t[i].n = 0; }
+    if (t[i].n < 600) t[i].l[t[i].n++] = (unsigned short)pc;
+}
+void XRC_CC xf_4a00d630(XCtx *c) {
+>>>>

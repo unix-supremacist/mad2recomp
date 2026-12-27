@@ -17,8 +17,8 @@ static void fx_drop(void)          /* before a Reset, and when the window change
 static int fx_rt(u32 dev, GfxRT *r, int w, int h) { r->w = w; r->h = h; return gfx_call(dev, 23, 9, (u32)w, (u32)h, 1, 1, 21, 0, GP(&r->tex), 0) || GFX3(r->tex, 18, 0, GP(&r->surf)); }
 static int fx_make(u32 dev, int w, int h)
 {
-    fx_drop(); mad2_fx.dev = dev; if (GFX3(dev, 91, GP(mad2_gfx_vs_main), GP(&mad2_fx.vs))) return -1;
-    for (int i = 0; i < FX_N; i++) if (GFX3(dev, 106, GP(mad2_fx_all[i].code), GP(&mad2_fx.ps[i]))) return -1;
+    fx_drop(); mad2_fx.dev = dev; if (!(mad2_fx.vs = sm3_make(dev, mad2_gfx_vs_main, "vs"))) return -1;
+    for (int i = 0; i < FX_N; i++) mad2_fx.ps[i] = sm3_make(dev, mad2_fx_all[i].code, mad2_fx_all[i].name);       /* one the driver refuses is left out */
     if (fx_rt(dev, &mad2_fx.t[0], w, h) || fx_rt(dev, &mad2_fx.t[1], w, h) || fx_rt(dev, &mad2_fx.old, w, h) || GFX3(dev, 59, 1, GP(&mad2_fx.block))) return -1;
     mad2_fx.w = w; mad2_fx.h = h; return 0;
 }
@@ -28,7 +28,7 @@ static void mad2_fx_run(u32 dev)
     if (!mad2_fx.n || mad2_fx.failed > 3) { mad2_fx.have_old = 0; return; }
     u32 bb = fx_get(dev, 18, 4, 0, 0, 0), d[8] = {0}; if (!bb) return; GFX2(bb, 12, GP(d)); int w = (int)d[6], h = (int)d[7], i, k = 0, hold = 0, last = -1; if (w < 16 || h < 16) { gfx_release(&bb); return; }
     if ((dev != mad2_fx.dev || w != mad2_fx.w || h != mad2_fx.h) && fx_make(dev, w, h)) { fx_drop(); if (++mad2_fx.failed > 3) fprintf(stderr, "mad2-fx: the filters could not be set up\n"); gfx_release(&bb); return; }
-    for (i = 0; i < mad2_fx.n; i++) if (mad2_fx.l[i].id == FX_HOLD) hold = 1; else last = i;
+    for (i = 0; i < mad2_fx.n; i++) if (mad2_fx.l[i].id == FX_HOLD) hold = 1; else if (mad2_fx.ps[mad2_fx.l[i].id]) last = i;
     if (hold && mad2_fx.have_old) { fx_copy(dev, mad2_fx.old.surf, bb); gfx_release(&bb); return; }
     if (last >= 0) {
         u32 rt = fx_get(dev, 38, 1, 0, 0, 0), ds = fx_get(dev, 40, 0, 0, 0, 0); GFX1(mad2_fx.block, 4);
@@ -38,7 +38,7 @@ static void mad2_fx_run(u32 dev)
         for (u32 z = 0; z < 2; z++) { GFX4(dev, 69, z, 1, 3); GFX4(dev, 69, z, 2, 3); GFX4(dev, 69, z, 5, 2); GFX4(dev, 69, z, 6, 2); GFX4(dev, 69, z, 7, 0); GFX4(dev, 69, z, 11, 0); }
         GFX2(dev, 89, 0x102); GFX2(dev, 92, mad2_fx.vs); GFX2(dev, 39, 0); fx_copy(dev, bb, mad2_fx.t[0].surf); if (!mad2_fx.have_old) fx_copy(dev, bb, mad2_fx.old.surf); s[16] = (float)fmod(mad2_game_clock, 1000);
         for (i = 0; i <= last; i++) {
-            if (mad2_fx.l[i].id == FX_HOLD) continue; memcpy(s + 8, mad2_fx.l[i].p, 32); GFX3(dev, 37, 0, i == last ? bb : mad2_fx.t[!k].surf); GFX3(dev, 65, 0, mad2_fx.t[k].tex); GFX3(dev, 65, 1, mad2_fx.old.tex);
+            if (mad2_fx.l[i].id == FX_HOLD || !mad2_fx.ps[mad2_fx.l[i].id]) continue; memcpy(s + 8, mad2_fx.l[i].p, 32); GFX3(dev, 37, 0, i == last ? bb : mad2_fx.t[!k].surf); GFX3(dev, 65, 0, mad2_fx.t[k].tex); GFX3(dev, 65, 1, mad2_fx.old.tex);
             GFX2(dev, 107, mad2_fx.ps[mad2_fx.l[i].id]); GFX4(dev, 94, 1, GP(s + 4), 1); GFX4(dev, 109, 0, GP(s), 5); gfx_call(dev, 83, 5, 5, 2, GP(q), 20, 0, 0, 0, 0); k = !k; }
         GFX3(dev, 65, 0, 0); GFX3(dev, 65, 1, 0); GFX3(dev, 37, 0, rt); GFX2(dev, 39, ds); GFX1(mad2_fx.block, 5); gfx_release(&rt); gfx_release(&ds);
     }

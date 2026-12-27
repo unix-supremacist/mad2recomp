@@ -30,7 +30,7 @@ static struct {
     int day_cur; double day_from, day_last;         /* see GFX_DAY */
     int msaa, fxaa, taa, look, want_msaa; float scale, sharpen, la[7], want_scale;
     u32 dev, bb, bbds; int w, h, rw, rh;             /* back buffer size, world size */
-    u32 msrt, ds, dstex, fmt, block, vs, ps[GFX_NPS];
+    u32 msrt, ds, dstex, fmt, block, made, vs, ps[GFX_NPS];      /* made: the device the programs belong to */
     GfxRT color, tmp[2], hist[2], q[3], day[2], out;
     /* what the game believes */
     u32 g_rt, g_ds; u32 vp[6]; s32 sc[4]; int have_sc;
@@ -105,8 +105,15 @@ static int gfx_arrived(void) {      /* of 256 points; -1 = cannot tell */
     for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) n += (*(u32 *)(G2H(l.bits) + y * l.pitch + 4 * x) & 0xffffffu) != 0xff00ffu;
     GFX1(gfx_st.mem, 14); return n;
 }
+static void co_say(void) {
+    double *m = mad2_cost.ms, n = mad2_cost.pics ? mad2_cost.pics : 1; mad2_cost.state = 0;
+    fprintf(stderr, "mad2-cost: the graphics card needs %.1f ms for a picture: shadows %.1f, world %.1f, effects %.1f, displays %.1f (world %dx%d, multisampling %d, shadow map %u)\n", (m[0] + m[1] + m[2] + m[3]) / n, m[CO_SHADOW] / n, m[CO_WORLD] / n,
+            m[CO_EFFECTS] / n, m[CO_FLAT] / n, mad2_gfx.rw, mad2_gfx.rh, mad2_gfx.msaa, mad2_shadow_res());
+}
+/* the graphics card, for the log: right after the device is made, so also when nothing else works */
 static void gfx_card(u32 dev) {
-    static u32 id[300]; u32 d3d = 0; if (GFX2(dev, 6, GP(&d3d)) || !d3d) return;
+    static u32 id[300], caps[80]; u32 d3d = 0; if (!GFX2(dev, 7, GP(caps))) fprintf(stderr, "mad2-gfx: shader model %u.%u, programs up to %u slots (vertex %u), textures up to %u\n", caps[51] >> 8 & 255, caps[51] & 255, caps[75], caps[74], caps[22]);
+    if (GFX2(dev, 6, GP(&d3d)) || !d3d) return;
     if (!gfx_call(d3d, 5, 4, 0, 0, GP(id), 0, 0, 0, 0, 0)) fprintf(stderr, "mad2-gfx: graphics card %.200s (%04x:%04x), driver %u.%u.%u.%u\n", (const char *)id + 512, id[266], id[267], id[265] >> 16, id[265] & 0xffff, id[264] >> 16, id[264] & 0xffff);
     GFX1(d3d, 2);
 }
@@ -120,11 +127,24 @@ static void gfx_drop(void) {
     mad2_gfx.bb = 0; mad2_gfx.redirected = mad2_gfx.world = 0; mad2_gfx.have_hist = 0;
 }
 
+/* The programs, once for a device. One the driver refuses costs only the effect that needs it (up to rc7 the first refused one took all later ones with it, and the world stayed black on Windows). */
+static void gfx_programs(u32 dev) {
+    static const struct { const char *name; const unsigned *code; } p[GFX_NPS] = { { "copy", mad2_gfx_ps_copy }, { "fxaa", mad2_gfx_ps_fxaa }, { "taa", mad2_gfx_ps_taa }, { "easu", mad2_gfx_ps_easu }, { "rcas", mad2_gfx_ps_rcas },
+        { "bright", mad2_gfx_ps_bright }, { "blur", mad2_gfx_ps_blur }, { "look", mad2_gfx_ps_look }, { "day", mad2_gfx_ps_day } };
+    if (mad2_gfx.made == dev) return;
+    mad2_gfx.made = dev; mad2_gfx.vs = sm3_make(dev, mad2_gfx_vs_main, "vs"); const u32 *ps = mad2_gfx.ps;
+    for (int i = 0; i < GFX_NPS; i++) mad2_gfx.ps[i] = mad2_gfx.vs ? sm3_make(dev, p[i].code, p[i].name) : 0;
+    if (!ps[GFX_COPY]) { gfx_st.plain = 1; mad2_gfx.fxaa = mad2_gfx.taa = mad2_gfx.look = 0; mad2_gfx.sharpen = 0; fprintf(stderr, "mad2-gfx: no picture effects with this graphics driver\n"); }
+    if (mad2_gfx.look && !(ps[GFX_BRIGHT] && ps[GFX_BLUR] && ps[GFX_LOOK] && ps[GFX_DAY])) { mad2_gfx.look = 0; fprintf(stderr, "mad2-gfx: Shaders are off with this graphics driver\n"); }
+    if (mad2_gfx.taa && !ps[GFX_TAA]) { mad2_gfx.taa = 0; mad2_gfx.fxaa = 1; fprintf(stderr, "mad2-gfx: FXAA instead of TAA with this graphics driver\n"); }
+    if (mad2_gfx.fxaa && !ps[GFX_FXAA]) mad2_gfx.fxaa = 0;
+    if (!ps[GFX_RCAS]) mad2_gfx.sharpen = 0;
+}
 static u32 *gfx_descbuf(u32 surf) { static u32 d[16]; return GFX2(surf, 12, GP(d)) ? NULL : d; }
 
 static int gfx_create(u32 dev) {
     u32 bb = 0, ds = 0, *d;
-    mad2_gfx.dev = dev;
+    mad2_gfx.dev = dev; gfx_programs(dev);
     if (gfx_call(dev, 18, 5, 0, 0, 0, GP(&bb), 0, 0, 0, 0) || !bb) return -1;
     GFX1(bb, 2); mad2_gfx.bb = bb;                    /* the swap chain keeps it alive */
     if (!(d = gfx_descbuf(bb))) return -1;
@@ -152,13 +172,8 @@ static int gfx_create(u32 dev) {
     if (mad2_gfx.look) for (int i = 0; i < 3; i++) if (gfx_make_rt(&mad2_gfx.q[i], (rw + 3) / 4, (rh + 3) / 4)) return -1;
     if (mad2_gfx.look && (gfx_make_rt_as(&mad2_gfx.day[0], 1, 1, 113 /* A16B16G16R16F */) || gfx_make_rt_as(&mad2_gfx.day[1], 1, 1, 113))) return -1;
     if (mad2_gfx.scale != 1 && gfx_make_rt(&mad2_gfx.out, mad2_gfx.w, mad2_gfx.h)) return -1;
-    if (!mad2_gfx.vs) {
-        const unsigned *code[GFX_NPS] = { mad2_gfx_ps_copy, mad2_gfx_ps_fxaa, mad2_gfx_ps_taa, mad2_gfx_ps_easu, mad2_gfx_ps_rcas, mad2_gfx_ps_bright, mad2_gfx_ps_blur, mad2_gfx_ps_look, mad2_gfx_ps_day };
-        if (GFX3(dev, 91, GP(mad2_gfx_vs_main), GP(&mad2_gfx.vs))) return -1;
-        for (int i = 0; i < GFX_NPS; i++) if (GFX3(dev, 106, GP(code[i]), GP(&mad2_gfx.ps[i]))) return -1;
-    }
     if (GFX3(dev, 59, 1 /* D3DSBT_ALL */, GP(&mad2_gfx.block))) return -1;
-    fprintf(stderr, "mad2-gfx: world %dx%d -> %dx%d\n", rw, rh, mad2_gfx.w, mad2_gfx.h); gfx_card(dev); { const char *e = getenv("MAD2_GFX_TESTDROP"); gfx_st.drop = e && *e == '1'; }
+    fprintf(stderr, "mad2-gfx: world %dx%d -> %dx%d\n", rw, rh, mad2_gfx.w, mad2_gfx.h); { const char *e = getenv("MAD2_GFX_TESTDROP"); gfx_st.drop = e && *e == '1'; }
     return 0;
 }
 
@@ -260,7 +275,7 @@ static void gfx_resolve(int effects) {
         gfx_ps_const(2, mad2_gfx.la, 1); float k1[4] = { mad2_gfx.la[4], mad2_gfx.la[5], mad2_gfx.la[6], 0 }; gfx_ps_const(3, k1, 1);
         GFX3(d, 65, 1, q[0].tex); NEXT(GFX_LOOK, rw, rh, 0); GFX3(d, 65, 1, 0); GFX3(d, 65, 2, 0);
     }
-    if (up) NEXT(GFX_EASU, rw, rh, 1); else if (down) NEXT(GFX_COPY, rw, rh, 1);
+    if (up) NEXT(mad2_gfx.ps[GFX_EASU] ? GFX_EASU : GFX_COPY, rw, rh, 1); else if (down) NEXT(GFX_COPY, rw, rh, 1);
     if (sharp) { float k[4] = { mad2_gfx.sharpen, 0, 0, 0 }; gfx_ps_const(2, k, 1); NEXT(GFX_RCAS, up || down ? mad2_gfx.w : rw, up || down ? mad2_gfx.h : rh, 0); }
 #undef NEXT
     GFX3(d, 65, 0, 0);
@@ -314,7 +329,7 @@ static void gfx_finish(int effects) {
     mad2_fxt.fx |= effects;
     u32 d = mad2_gfx.dev; int held = mad2_gfx.held_clear, was = mad2_gfx.redirected;
     mad2_gfx.world = 0; mad2_gfx.held_clear = 0;
-    gfx_show(effects);
+    co_mark(CO_EFFECTS); gfx_show(effects); co_mark(CO_FLAT);
     if (!was) { GFX3(d, 37, 0, mad2_gfx.g_rt); GFX2(d, 39, mad2_gfx.g_ds); gfx_set_vp(0); return; }
     gfx_bind(0);
     if (mad2_gfx.g_ds) { u32 v[6]; memcpy(v, mad2_gfx.vp, sizeof v); gfx_default_vp(); gfx_set_vp(0); memcpy(mad2_gfx.vp, v, sizeof v);
@@ -373,7 +388,7 @@ static int mad2_gfx_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *args) 
     mad2_cave_hook(kind, slot, self, args);
     if (!mad2_gfx.on) return 0;
     if (kind == 1 && slot == 16) {                    /* Reset: nothing of ours may be left, and the player's own settings get a new chance */
-        gfx_drop(); mad2_gfx.msaa = mad2_gfx.want_msaa; mad2_gfx.scale = mad2_gfx.want_scale; mad2_gfx.failed = 0; if (gfx_testfail < 0) gfx_testfail = -gfx_testfail; return 0;
+        gfx_drop(); co_forget(); mad2_gfx.msaa = mad2_gfx.want_msaa; mad2_gfx.scale = mad2_gfx.want_scale; mad2_gfx.failed = 0; if (gfx_testfail < 0) gfx_testfail = -gfx_testfail; return 0;
     }
     if (mad2_gfx.failed) return 0;
     if (kind == 2 && (slot == 13 || slot == 15) && self == mad2_gfx.bb && mad2_gfx.world && mad2_gfx.redirected) { gfx_resolve(0); return 0; }  /* back buffer read directly */

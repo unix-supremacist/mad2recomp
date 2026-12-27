@@ -153,11 +153,13 @@ static int ch_eye(float *o) {      /* the picture's camera, also the debug free 
     u32 v = call_guest(mad2_eng.viewport, 0, 0, 0, 0, ch_sp), vt = ch_rd(v), f = vt ? ch_rd(vt + 0x80) : 0; if (!f || !translation_of(f)) return 0;
     u32 m = CH_CALL(f, v, 0, 0); if (!m || !t60_ok(m, 64)) return 0; memcpy(o, xrc_mem + m + 0x30, 12); return 1;
 }
+static int dr_place(const float *eye, const float *want, float *o, float *ground);      /* native_camdrop.h */
 static void ch_respawn(void) {
     float e[3], m[16]; if (!ch_eye(e)) { ch_say("no camera"); return; }
     u32 who = ch_player(); if (!who) who = mad2_ch.last; for (int i = 0; !who && i < mad2_ch.n; i++) if (mad2_ch.c[i].kind != CH_OTHER && !mad2_ch.c[i].failed) who = mad2_ch.c[i].a;
     if (!who) { ch_say("nobody to play in this level"); return; }
     if (ch_state(who) < 2) memcpy(m, xrc_mem + who + CH_WORLD, 64); else if (mad2_ch.have_good) memcpy(m, mad2_ch.good, 64); else memcpy(m, xrc_mem + who + CH_ORIGIN, 64);
+    { float o[3], g; if (dr_place(e, e, o, &g) > 0) memcpy(e, o, 12); }      /* nothing under the camera: the nearest ground */
     memcpy(m + 12, e, 12); float b[16]; int hb = mad2_ch.have_good; if (hb) memcpy(b, mad2_ch.good, 64);
     ch_switch(who, m, 1, 3, who, hb ? b : 0);
 }

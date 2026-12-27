@@ -1,0 +1,9 @@
+# For a test build only (copy it to source/patches of that build): which lines a script runs through. MAD2_TRACE_LINES="Flyaround Cam Controller" (names of actors, ";" between them)
+# writes the numbers of the lines, as tools/test/script_text.py counts them, whenever they differ from the last time the script ran.
+file page_4a00.c
+<<<<
+    /* 4a00ee6e call call eax */
+====
+    { extern void mad2_trace_line(u32, u32); mad2_trace_line(r_esi, MX32(0x4a0a25b8u) - 1u); }
+    /* 4a00ee6e call call eax */
+>>>>

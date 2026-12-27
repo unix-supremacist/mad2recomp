@@ -1995,7 +1995,12 @@ static void mad2_lua_call_hud(lua_State *L, Mad2LuaMod *m) {
     g_lua.current_mod_index = prev;
 }
 
+static void lua_on_frame(u32 dev, u32 w, u32 h, double dt);
 static void mad2_lua_on_frame(u32 dev, u32 w, u32 h, double dt) {
+    double wh = wh_in(), d3d = mad2_where.d3d; lua_on_frame(dev, w, h, dt);
+    wh_out(WH_MODS, wh); mad2_where.t[WH_MODS] -= mad2_where.d3d - d3d;   /* (their drawing counts as Direct3D's) */
+}
+static void lua_on_frame(u32 dev, u32 w, u32 h, double dt) {
     if (!g_lua.loaded || !g_lua.L) return;
     lua_State *L = g_lua.L;
     if (dev) { g_lua.dev = dev; if (w && h) { g_lua.dev_w = (int)w; g_lua.dev_h = (int)h; } }

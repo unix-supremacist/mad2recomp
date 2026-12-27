@@ -9,11 +9,17 @@
 #endif
 #include <stdbool.h>
 #include "d3d9_abi_generated.h"
+#define mad2_native_invoke mad2_native_invoke_plain
 #if __SIZEOF_POINTER__ == 8
 #include "native_d3d9_64.h"
 #else
 #include "native_d3d9_calls_generated.h"
 #endif
+#undef mad2_native_invoke
+static u32 mad2_native_invoke_timed(u32 target, const u32 *a, unsigned n) { double t = wh_in(); u32 rv = mad2_native_invoke_plain(target, a, n); wh_call(target, t); return rv; }
+static u32 mad2_native_invoke(u32 target, const u32 *a, unsigned n) { return __builtin_expect(mad2_where.on, 0) ? mad2_native_invoke_timed(target, a, n) : mad2_native_invoke_plain(target, a, n); }
+#include "native_sm3.h"
+#include "native_cost.h"
 static int mad2_ph_on(void);                                                    /* native_photos.h */
 static int mad2_ph_frame(u8 *bits, s32 pitch, u32 w, u32 h, int put);
 void mad2_scan_key_obj(void);
@@ -74,7 +80,7 @@ static void mad2_sdl_pump_throttled(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     long long now = t.tv_sec * 1000000000LL + t.tv_nsec;
     if (now - last_ns < gap_ns) return;
-    last_ns = now; mad2_sdl_pump();
+    last_ns = now; double wh = wh_in(); mad2_sdl_pump(); wh_out(WH_EVENTS, wh);
 }
 static const char *(*mad2_sdl_error)(void);
 static unsigned mad2_native_presents;
@@ -664,16 +670,9 @@ static inline void mad2_shadowfix(XCtx *c, int kind, unsigned slot, u32 *args) {
         fprintf(stderr, "mad2-shadowfix: alpha-test fix %s, depth remap %s\n",
                 mad2_sf.alpha_on ? "on" : "off", mad2_sf.remap_on ? "on" : "off");
     }
-    if (slot == mad2_sf.s_cps || slot == mad2_sf.s_cvs) {      /* MAD2_DUMP_SHADERS=dir: every shader's bytecode (tools/gfx/shaderdis.py reads it) */
-        static const char *dir; static int known; static unsigned n;
-        if (!known) { known = 1; dir = getenv("MAD2_DUMP_SHADERS"); }
-        if (dir && *dir && args[1] > 0x10000u) {
-            u32 p = args[1], q = p + 4; char path[512];
-            for (; rd32(q) != 0x0000ffffu && q - p < 65536; q += 4) if ((rd32(q) & 0xffffu) == 0xfffeu) q += 4 * ((rd32(q) >> 16) & 0x7fffu);
-            snprintf(path, sizeof path, "%s/%s%03u.bin", dir, slot == mad2_sf.s_cps ? "ps" : "vs", n++);
-            FILE *f = fopen(path, "wb"); if (f) { fwrite(xrc_mem + p, 1, q + 4 - p, f); fclose(f); }
-        }
+    if (slot == mad2_sf.s_cps || slot == mad2_sf.s_cvs) {      /* (MAD2_DUMP_SHADERS: native_sm3.h) */
         if (slot == mad2_sf.s_cps) args[1] = mad2_shadow_shader(args[1]);
+        if (args[1] > 0x10000u) sm3_seen((const u32 *)G2H(args[1]));
         return;
     }
     if (slot == mad2_sf.s_rs) {                       /* SetRenderState(self, State, Value) - the hot one */
@@ -694,8 +693,9 @@ static inline void mad2_shadowfix(XCtx *c, int kind, unsigned slot, u32 *args) {
         }
         if (shadow && !mad2_sf.in_pass) {
             if (mad2_sf.n_passes++ == 0) fprintf(stderr, "mad2-shadowfix: shadow pass detected (RT %ux%u R32F)\n", mad2_shadow_res(), mad2_shadow_res());
-            mad2_sf.in_pass = 1;
+            mad2_sf.in_pass = 1; co_mark(CO_SHADOW);
         } else if (!shadow) {
+            if (mad2_sf.in_pass) co_mark(CO_WORLD);
             mad2_sf.in_pass = 0;
         }
     } else if (slot == mad2_sf.s_vp) {
@@ -774,7 +774,7 @@ static inline __attribute__((always_inline)) void mad2_dq_call(XCtx *c, unsigned
         if (cell) { const u64 nv = (1ull << 32) | val; if (*cell == nv) { c->eax = 0; c->eip = rd32(e); c->esp = e + 4 + 4 * argc; return; } *cell = nv; }
     }
     if (!mad2_dq_seen(slot, g)) {
-        u32 ra = rd32(e), rv; MAD2_INLINE_CALL rv = mad2_native_invoke(mad2_dq.t[slot], g, argc);
+        u32 ra = rd32(e), rv; if (__builtin_expect(mad2_where.on, 0)) rv = mad2_native_invoke_timed(mad2_dq.t[slot], g, argc); else MAD2_INLINE_CALL rv = mad2_native_invoke_plain(mad2_dq.t[slot], g, argc);
         if ((s32)rv < 0) mad2_dq_failed(slot, rv);
         c->eax = rv; c->eip = ra; c->esp = e + 4 + 4 * argc; return;
     }
@@ -822,6 +822,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
     }
     const Mad2D3DMethod *m = &iface->methods[slot];
     if (kind == 1 && slot < 128) mad2_native_slot_count[slot]++;
+    wh_name(target, iface->name, m->name);
     u32 args[16] = {0};
     for (unsigned i = 0; i < m->argc; ++i) args[i] = stack_arg(c, i);
     u32 ra = rd32(c->esp), esp = c->esp;
@@ -895,10 +896,11 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
             }
         }
     }
-    if (kind == 1 && slot == 17) { if (mad2_native_presents == 1500) mad2_check_bind(); mad2_framelog(0); mad2_postrace(); mad2_cm_frame(); mad2_mad1_moves(); mad2_mad1_golf(); mad2_mad1_level(); mad2_fps_limit(); }      /* the wait counts as "present" in the log */
+    if (kind == 1 && slot == 77) { static u32 was; static int n; if (args[1] != was && n++ < 6) fprintf(stderr, "mad2-native-d3d: vertex work by the %s\n", args[1] ? "PROCESSOR (slow)" : "graphics card"); was = args[1]; }       /* SetSoftwareVertexProcessing */
+    if (kind == 1 && slot == 17) { if (mad2_native_presents == 1500) mad2_check_bind(); mad2_framelog(0); mad2_postrace(); mad2_cm_frame(); mad2_mad1_moves(); mad2_mad1_golf(); mad2_mad1_level(); mad2_cost_step(0, self); mad2_fps_limit(); mad2_cost_step(1, self); }      /* the wait counts as "present" in the log */
     if (kind == 1 && slot == 17) {
         if (args[3]) args[3] = mad2_native_hwnd;
-        if (mad2_sdl_pump) mad2_sdl_pump();   /* once per Present: always pump */
+        if (mad2_sdl_pump) { double wh = wh_in(); mad2_sdl_pump(); wh_out(WH_EVENTS, wh); }   /* once per Present: always pump */
     }
     if (kind == 1 && slot == 16 && args[1]) { /* Reset */
         wr32(args[1] + 28, mad2_native_hwnd);
@@ -1828,14 +1830,14 @@ after_invoke:
         }
     }
     if (kind == 0 && slot == 16)
-        fprintf(stderr, "mad2-native-d3d: real CreateDevice HRESULT=%08x\n", rv);
+        { fprintf(stderr, "mad2-native-d3d: real CreateDevice HRESULT=%08x\n", rv); if (!rv && args[6]) gfx_card(rd32(args[6])); }
     if ((s32)rv < 0)
         fprintf(stderr, "mad2-native-d3d: %s::%s HRESULT=%08x\n", iface->name, m->name, rv);
     if (kind == 1 && slot == 17 && rv == 0) {
         ++mad2_native_presents;
         mad2_dq_watch();
         mad2_framelog(1);
-        mad2_gfx_presented();
+        mad2_gfx_presented(); mad2_cost_step(2, self);
         mad2_icons_presented();
         /* Sample input every frame. The engine stops calling PeekMessage once
          * it is past the front end, so a pump tied to that handler delivered
@@ -1866,8 +1868,8 @@ after_invoke:
             else {
                 double dt = (double)(tn.tv_sec - t0.tv_sec) + (tn.tv_nsec - t0.tv_nsec) / 1e9;
                 if (dt >= 5.0) {
-                    fprintf(stderr, "mad2-native-d3d: fps=%.1f (%u frames in %.1fs) sched_yield/s=%.0f\n",
-                            (mad2_native_presents - f0) / dt, mad2_native_presents - f0, dt, g_yield_calls / dt); g_yield_calls = 0;
+                    fprintf(stderr, "mad2-native-d3d: fps=%.1f (%u frames in %.1fs) sched_yield/s=%.0f%s\n",
+                            (mad2_native_presents - f0) / dt, mad2_native_presents - f0, dt, g_yield_calls / dt, mad2_cost_line((mad2_native_presents - f0) / dt)); g_yield_calls = 0;
                     if (getenv("MAD2_IMPORT_HIST")) {
                         static unsigned prev[MAX_STUBS]; unsigned best[8] = {0}, bi[8] = {0};
                         for (unsigned q = 0; q < nstubs; q++) { unsigned d = g_stub_calls[q] - prev[q]; prev[q] = g_stub_calls[q];
