@@ -4,6 +4,7 @@
 
 - **Debug camera: Drop Player and Reset were missing in every level except the first one after starting the game** (after Restart, from the title menu, from the map). The camera did not know that there was a player
 - First game's story: every touch between two figures counts, not only the player's (tank shells, claws, traps)
+- First game's story: cameras fade and close like an iris, scripts wait for it, and the warps in Jungle Banquet no longer send the player straight back.
 
 ## 1.0 beta 2 rc8
 

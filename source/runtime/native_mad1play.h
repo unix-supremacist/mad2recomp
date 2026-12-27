@@ -218,11 +218,16 @@ static float mvh_button(int pad, int p)
     if (p > 0 && p < 15) return mp_bits & bit[p] ? 1 : 0;
     float x = mp_stick[0], y = mp_stick[1]; switch (p) { case 15: return x < 0 ? -x * 100 : 0; case 16: return x > 0 ? x * 100 : 0; case 17: return y > 0 ? y * 100 : 0; case 18: return y < 0 ? -y * 100 : 0; case 23: return atan2f(x, y) * 57.29578f; case 24: return sqrtf(x * x + y * y); case 25: return atan2f(mp_stick[2], mp_stick[3]) * 57.29578f; case 26: return sqrtf(mp_stick[2] * mp_stick[2] + mp_stick[3] * mp_stick[3]); } return 0;
 }
-static float mp_cut, mp_cutn;
+/* A change of the camera (rules: 0x41d4c0, 0x41e260, 0x420810 of the original): in = 0 glide, 1 fade in, 2 iris in, for so many seconds; then out = 0 stay, 1 fade out, 2 iris out. Every "use camera"
+ * starts it anew. "time left" counts both parts; after a fade out it stays black until the next change. The scripts wait for this, e.g. a warp for its iris. */
+static struct { double t0; float in, out, n; int ti, to, fresh; } mp_ch;
+static float mp_chleft(void) { float l = mp_ch.in + mp_ch.out - (float)((g_mv.now - mp_ch.t0) * .001); return l > 0 ? l : 0; }
+static float mp_ease(float x) { const float a = .15f, m = 1 / (2 - 2 * a); if (x <= 0) return 0; if (x >= 1) return 1; return x < a ? m * x * x / a : x < 1 - a ? m * (2 * x - a) : 1 - m * (1 - x) * (1 - x) / a; }
+static float mp_black(int *type) { float e = mp_ch.n, l = mp_ch.in + mp_ch.out - e; *type = 0; if (e < mp_ch.in) { *type = mp_ch.ti; return mp_ch.ti ? 1 - mp_ease(e / mp_ch.in) : 0; } if (mp_ch.out > 0) { *type = mp_ch.to; return mp_ease(1 - (l > 0 ? l : 0) / mp_ch.out); } return 0; }
 static float mp_head, mp_co[2][3], mp_hand; static M1Obj *mp_cown; static int mp_carry;          /* where the camera faces, kept from one camera to the next; how this game's camera stood to the player when the script took over */
-static void mvh_camera(M1Obj *c, int in, float t, int out, float u) { (void)out; (void)u; mp_cown = NULL; mp_carry = 0; if (mp_trace() > 1 && c && c->kind == M1_CAMERA) for (int k = 0; k < 2; k++) if (c->rp[k]) fprintf(stderr, "mad1play: camera %s %s %s at %.0f %.0f %.0f face %.0f, far %.1f high %.1f turn %.0f with it %.0f\n", c->name, k ? "looks at" : "from", c->rp[k]->name, c->rp[k]->pos[0], c->rp[k]->pos[1], c->rp[k]->pos[2], c->rp[k]->face, mv_num(c->p[2 + 5 * k]), mv_num(c->p[3 + 5 * k]), mv_num(c->p[4 + 5 * k]), mv_num(c->p[5 + 5 * k])); if (!c || c->kind != M1_CAMERA) return; if (mp.camera != c) { mp_cut = in == 0 ? t : 0; mp_cutn = 0; } mp.camera = c; if (mp_trace() > 1) mv_log("camera %s, %d %.2f", c->name, in, t); mv_global(M1_VAR, "camera")->ref = c; }
+static void mvh_camera(M1Obj *c, int in, float t, int out, float u) { mp_cown = NULL; mp_carry = 0; if (mp_trace() > 1 && c && c->kind == M1_CAMERA) for (int k = 0; k < 2; k++) if (c->rp[k]) fprintf(stderr, "mad1play: camera %s %s %s at %.0f %.0f %.0f face %.0f, far %.1f high %.1f turn %.0f with it %.0f\n", c->name, k ? "looks at" : "from", c->rp[k]->name, c->rp[k]->pos[0], c->rp[k]->pos[1], c->rp[k]->pos[2], c->rp[k]->face, mv_num(c->p[2 + 5 * k]), mv_num(c->p[3 + 5 * k]), mv_num(c->p[4 + 5 * k]), mv_num(c->p[5 + 5 * k])); if (!c || c->kind != M1_CAMERA) return; mp_ch.t0 = g_mv.now; mp_ch.in = t > 0 ? t : 0; mp_ch.ti = in; mp_ch.out = out && u > 0 ? u : 0; mp_ch.to = out; mp_ch.n = 0; mp_ch.fresh = 1; mp.camera = c; if (mp_trace() > 1) mv_log("camera %s, in %d %.2f, out %d %.2f", c->name, in, t, out, u); mv_global(M1_VAR, "camera")->ref = c; }
 static float mp_turnto; static int mp_turned;          /* the scripts turned the camera there (camera:camera.facing = ...); */
-static float mvh_camera_value(M1Obj *c, int p) { (void)c; if (p == 13) return mp_cut > 0 ? (mp_cutn < mp_cut ? 100 * mp_cutn / mp_cut : 100) : 100; if (p == 14) return mp_cut > mp_cutn ? mp_cut - mp_cutn : 0; return mv_wrap(mp_head); }
+static float mvh_camera_value(M1Obj *c, int p) { if (p == 17) return mv_wrap(mp_head); if (c && c != mp.camera) return 0; float l = mp_chleft(), t = mp_ch.in + mp_ch.out; return p == 14 ? l : t > 0 ? floorf(100 * (1 - l / t)) : 0; }
 static void mvh_player(M1Obj *a) { (void)a; }
 static void mvh_changed(M1Obj *o, int p) { if (o->kind == M1_CAMERA && p == 17 && (o == mp.camera || !mp.camera)) { mp_turnto = mv_num(o->p[17]); mp_turned = 3; } }
 static int mvh_seen(M1Obj *a, M1Obj *b) { (void)a; (void)b; return 1; }
@@ -292,7 +297,8 @@ static void mp_camera(float dt)
     if (mp_turned) mp_carry = 0;
     if (mp_carry && mp_cown) { for (j = 0; j < 3; j++) e[j] = mp_cown->pos[j] + mp_co[0][j], l[j] = mp_cown->pos[j] + mp_co[1][j]; mp_head = atan2f(l[0] - e[0], l[2] - e[2]) * 57.29578f; }          /* a move of the player's the script does itself (Marty's kick): this game's camera goes along as it stood */
     mp_turned = 0;
-    if (mp.from != c) { mp.from = c; memcpy(fe, mp.eye, 12); memcpy(fl, mp.look, 12); ff = mp.fov; } mp_cutn += dt; k = mp_cut > 0 && mp_cutn < mp_cut ? mp_cutn / mp_cut : 1; k = k * k * (3 - 2 * k);
+    if (mp.from != c || mp_ch.fresh) { mp.from = c; mp_ch.fresh = 0; memcpy(fe, mp.eye, 12); memcpy(fl, mp.look, 12); ff = mp.fov; }
+    k = mp_ch.ti == 0 && mp_ch.n < mp_ch.in ? mp_ease(mp_ch.n / mp_ch.in) : 1;
     if (!isfinite(e[0] + e[1] + e[2] + l[0] + l[1] + l[2] + f)) { if (mp_trace()) fprintf(stderr, "mad1play: camera %s without a place: %g %g %g -> %g %g %g, %g; %s at %g %g %g, %s at %g %g %g\n", c->name, e[0], e[1], e[2], l[0], l[1], l[2], f, c->rp[0] ? c->rp[0]->name : "-", c->rp[0] ? c->rp[0]->pos[0] : 0, c->rp[0] ? c->rp[0]->pos[1] : 0, c->rp[0] ? c->rp[0]->pos[2] : 0, c->rp[1] ? c->rp[1]->name : "-", c->rp[1] ? c->rp[1]->pos[0] : 0, c->rp[1] ? c->rp[1]->pos[1] : 0, c->rp[1] ? c->rp[1]->pos[2] : 0); return; }
     if (!isfinite(mp.eye[0] + mp.eye[1] + mp.eye[2] + mp.look[0] + mp.look[1] + mp.look[2] + mp.fov + fe[0] + fe[1] + fe[2] + fl[0] + fl[1] + fl[2] + ff)) { if (mp_trace()) fprintf(stderr, "mad1play: camera %s was nowhere: %g %g, %g %g, %g %g\n", c->name, mp.eye[0], mp.look[0], fe[0], fl[0], mp.fov, ff); memcpy(mp.eye, e, 12); memcpy(mp.look, l, 12); memcpy(fe, e, 12); memcpy(fl, l, 12); mp.fov = ff = f; }
     for (j = 0; j < 3; j++) { mp.eye[j] = fe[j] + (e[j] - fe[j]) * k; mp.look[j] = fl[j] + (l[j] - fl[j]) * k; } mp.fov = ff + (f - ff) * k; mad2_mp_fov = mp.fov;
@@ -499,6 +505,11 @@ static void mad2_mp_hud(u32 dev, u32 w, u32 h)
         float bar = (h - w / 1.905f) / 2; GFX2(dev, 87, 0); GFX2(dev, 89, 0x44); GFX3(dev, 65, 0, 0);
         if (bar >= 1) for (int b = 0; b < 2; b++) { struct mp_v2 q[4]; memset(q, 0, sizeof q); for (int k = 0; k < 4; k++) { q[k].p[0] = (k & 1 ? w : 0) - .5f; q[k].p[1] = (b ? (k & 2 ? h : h - bar) : (k & 2 ? bar : 0)) - .5f; q[k].p[3] = 1; q[k].c = 0xff000000u; } GFX5(dev, 83, 5, 2, GP(q), sizeof *q); }
     }
+    { int type; float b = mp_black(&type); static double since; static float was; if (b < 1 || was < 1 || g_mv.mode[g_mv.level] < 2 || g_mv.now < since) since = g_mv.now; was = b; if (g_mv.now > since + 6000) b = 0;          /* (black for 6 seconds in the middle of play: something went by here) */
+      if (b > 0 && type) { GFX2(dev, 87, 0); GFX2(dev, 89, 0x44); GFX3(dev, 65, 0, 0); MP_RS(7, 0); MP_RS(14, 0); MP_RS(27, 1); MP_RS(19, 5); MP_RS(20, 6); GFX4(dev, 67, 0, 1, 2); GFX4(dev, 67, 0, 2, 0); GFX4(dev, 67, 0, 4, 2); GFX4(dev, 67, 0, 5, 0);
+        struct mp_v2 q[130]; memset(q, 0, sizeof q); float R = sqrtf((float)w * w + (float)h * h) / 2 + 2; u32 col = type == 1 ? (u32)(b * 255 + .5f) << 24 : 0xff000000u;
+        if (type == 1) { for (int k = 0; k < 4; k++) { q[k].p[0] = (k & 1 ? w : 0) - .5f; q[k].p[1] = (k & 2 ? h : 0) - .5f; q[k].p[3] = 1; q[k].c = col; } GFX5(dev, 83, 5, 2, GP(q), sizeof *q); }
+        else { for (int k = 0; k < 130; k++) { float a = (k >> 1) * 6.2831853f / 64, r = k & 1 ? 2 * R : (1 - b) * R; q[k].p[0] = w * .5f + sinf(a) * r; q[k].p[1] = h * .5f - cosf(a) * r; q[k].p[3] = 1; q[k].c = col; } MP_RS(22, 1); GFX5(dev, 83, 5, 128, GP(q), sizeof *q); } } }
     if (mp_scene && !mp_ff) mp_hint(dev, "* Skip"); else if (mp_songmenu()) mp_hint(dev, mp_page ? "@ Madagascar Songs" : "@ Madagascar 2 Songs");
     GFX1(mp.blk, 5);
 }
@@ -564,6 +575,7 @@ static int mad2_mad1_play(void)
     }
     if (mp_ff) { mp_ff++; u32 q = 0; while (q++ < 60 && g_mv.mode[g_mv.level] < 2) mv_tick(g_mv.now % 50 == 33 ? 17 : g_mv.now % 50 == 16 ? 17 : 16); mp.acc = 0; }
     mp.acc += dt; int n = 0; while (mp.acc >= .0165 && n++ < 6) { mp.acc -= .01667; mv_tick(g_mv.now % 50 == 33 ? 17 : g_mv.now % 50 == 16 ? 17 : 16); } if (n >= 6) mp.acc = 0;
+    { float el = (float)((g_mv.now - mp_ch.t0) * .001); mp_ch.n += dt; if (mp_ch.n < el) mp_ch.n = el; if (mp_ch.n > el + .017f) mp_ch.n = el + .017f; }          /* the camera's change, smooth between two ticks */
     if (mp.own && mp_pl.on) { u32 who, b, h, ph; if (mp_body(&who, &b, &h, &ph)) mp_pl_out(mp.own, b, h); }
     for (int i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->kind == M1_ACTOR && o->state < 2) mp_advance(o, mp_vis(o), dt); } { M1Obj *a = mv_global(M1_SET, "active"); for (int i = 0; i < a->nit; i++) if (mv_num(a->it[i]->p[7])) mp_advance(a->it[i], mp_vis(a->it[i]), dt); }
     {   /* the scripts ask for another level by its number (14 = the map): out of a minigame that is the way back to the title */

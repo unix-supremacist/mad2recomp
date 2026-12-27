@@ -28,8 +28,9 @@ static void solid(M1Obj *p, const float *was)
 }
 static void key(const char *a) { char n[64]; int k; if (sscanf(a, "%f:%63[^\n]", &way[nway].at, n) == 2 && (*n == '>' || *n == '=' || *n == '~')) { way[nway].jump = *n == '=' ? 1 : *n == '~' ? 2 : 0; snprintf(way[nway++].n, 48, "%s", n + 1); return; } if (nkeys == 256) { memmove(keys, keys + 128, 128 * sizeof *keys); nkeys = 128; } if ( sscanf(a, "%f:%31s", &keys[nkeys].at, n) != 2) return; for (k = 1; mv_pad[k]; k++) if (!strcmp(mv_pad[k], n)) { keys[nkeys++].p = k; return; } printf("no button %s\n", n); }
 static void mvh_size(M1Obj *o, float *wh) { (void)o; wh[0] = 100; wh[1] = 30; }
-static void mvh_camera(M1Obj *c, int in, float t, int out, float u) { static M1Obj *was; (void)in; (void)out; (void)u; if (c != was) mv_log("camera %s in %.2f s (%s)", c ? c->name : "-", t, g_mv.me->name); was = c; }
-static float mvh_camera_value(M1Obj *c, int p) { (void)c; return p == 13 ? 100 : 0; }
+static M1Obj *cam_is; static float cam_t0, cam_t;
+static void mvh_camera(M1Obj *c, int in, float t, int out, float u) { static M1Obj *was; (void)in; if (c && c->kind == M1_CAMERA) { cam_is = c; cam_t0 = now(); cam_t = (t > 0 ? t : 0) + (out && u > 0 ? u : 0); mv_global(M1_VAR, "camera")->ref = c; } if (c != was) mv_log("camera %s in %.2f s (%s)", c ? c->name : "-", t, g_mv.me->name); was = c; }
+static float mvh_camera_value(M1Obj *c, int p) { float l; if (p == 17 || (c && c != cam_is)) return 0; l = cam_t - (now() - cam_t0); if (l < 0) l = 0; return p == 14 ? l : cam_t > 0 ? floorf(100 * (1 - l / cam_t)) : 0; }
 static void mvh_player(M1Obj *a) { (void)a; }
 static void mvh_changed(M1Obj *o, int p) { (void)o; (void)p; }
 static int mvh_seen(M1Obj *a, M1Obj *b) { (void)a; (void)b; return 1; }

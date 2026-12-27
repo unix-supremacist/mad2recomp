@@ -26,6 +26,7 @@ struct M1Obj {
     uint32_t stopped, lost;          /* the figure's own clock for its slides: stands still while it is frozen or waits (0x435ac0, 0x429c37) */
     int host2, pad;          /* a player: 1 = with a controller, 0 = "no controller" */
     int body, air; float coast, vwas, bat[3];          /* body: it has a model, so it falls, runs and bumps (mv_body); air: not on the ground; coast: seconds it still goes up; bat: where the body step left it */
+    const uint8_t *mat; float was[3];          /* the level file's matrix (a box without a model stands like this); place at the last look for touches */
     int areq; float arate, tdiff; uint32_t left; const uint8_t *gait; M1Val *amap;          /* animation: what a script asked for in this tick (0 nothing, else number + 1), its pace, the turn under way in degrees, when it left the ground or landed, the figure's own table animation -> animation */
     int cur;          /* a variable: the engine's name "behavior" = the behaviour the running script is in */
     int id, follows, wait, frozen; uint32_t frozenat; uint32_t gt0, gms; float gfrom[3], gto[3]; void *host;          /* g*: a teleport that takes time */          /* wait: somebody else directs this one, its own script leaves out its next turn */
@@ -501,35 +502,45 @@ static void mv_run(M1Obj *o)
     if (go && o->beh >= 0 && o->state < 2 && sc->behpc[o->beh]) { g_mv.pc = sc->behpc[o->beh]; mv_exec(); }
     (void)n; (void)now; mv_forget(o);
 }
-/* boxes that meet: both get "hit actor" with value 0, once a tick (0x42f660). Box x y z = middle from the place, w l h = size, feet, both in the figure's own directions: a box turns with its figure (0x451480) */
-static int mv_meet(const M1Obj *a, const M1Obj *b)
+/* Boxes that meet: both figures get "hit actor" with value 0, once a tick (0x42f660). Box x y z = middle from the place, w l h = size, feet, both in the figure's own directions. A figure with a model turns its
+ * box with it; without one the box stands as it was placed in the level, whatever way a script lets the figure face (0x42b930 sets the heading only, 0x4477d0 takes the matrix of the level file): many doors and
+ * triggers are turned towards something by their script. Boxes that moved are looked at all along the way (0x451480). */
+typedef struct { M1Obj *o; float r, c[3], v[3], h[3], m[3][3]; } M1Box;
+static int mv_box(M1Obj *o, M1Box *b)
 {
-    float s[2][2], h[2][2], d[2] = {b->pos[0] - a->pos[0], b->pos[2] - a->pos[2]}, y[2][2]; int i, k; const M1Obj *o[2] = {a, b}; static const uint8_t half[2] = {36, 37};
-    for (i = 0; i < 2; i++) {
-        float w = o[i]->face * .01745329f, x = mv_num(o[i]->p[33]) * 12, z = mv_num(o[i]->p[34]) * 12, t = mv_num(o[i]->p[38]) * 6; s[i][0] = sinf(w); s[i][1] = cosf(w); y[i][0] = o[i]->pos[1] + mv_num(o[i]->p[35]) * 12 - t; y[i][1] = y[i][0] + 2 * t;
-        for (k = 0; k < 2; k++) if ((h[i][k] = mv_num(o[i]->p[half[k]]) * 6) <= 0) return 0; if (t <= 0) return 0;
-        w = i ? 1 : -1; d[0] += w * (x * s[i][1] + z * s[i][0]); d[1] += w * (z * s[i][1] - x * s[i][0]);
-    }
-    if (y[0][0] > y[1][1] || y[1][0] > y[0][1]) return 0;
-    for (i = 0; i < 2; i++) for (k = 0; k < 2; k++) {          /* the four directions of the two boxes */
-        float X = k ? s[i][0] : s[i][1], Z = k ? s[i][1] : -s[i][0], q = 0; for (int j = 0; j < 2; j++) q += h[j][0] * fabsf(s[j][1] * X - s[j][0] * Z) + h[j][1] * fabsf(s[j][0] * X + s[j][1] * Z); if (fabsf(d[0] * X + d[1] * Z) > q) return 0; }
+    int i, k; float s, c, q[3]; b->o = o; b->h[0] = mv_num(o->p[36]) * 6; b->h[1] = mv_num(o->p[38]) * 6; b->h[2] = mv_num(o->p[37]) * 6; if (b->h[0] <= 0 || b->h[1] <= 0 || b->h[2] <= 0) return 0;
+    if (o->mat && !o->body) for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) b->m[i][k] = mv_f32(o->mat + 16 * i + 4 * k);
+    else { s = sinf(o->face * .01745329f); c = cosf(o->face * .01745329f); memset(b->m, 0, sizeof b->m); b->m[0][0] = b->m[2][2] = c; b->m[0][2] = -s; b->m[2][0] = s; b->m[1][1] = 1; }
+    q[0] = mv_num(o->p[33]) * 12; q[1] = mv_num(o->p[35]) * 12; q[2] = mv_num(o->p[34]) * 12; b->r = mv_len(b->h[0], b->h[1], b->h[2]);
+    for (k = 0; k < 3; k++) { b->c[k] = o->pos[k] + q[0] * b->m[0][k] + q[1] * b->m[1][k] + q[2] * b->m[2][k]; b->v[k] = o->pos[k] - o->was[k]; }
+    s = mv_len(b->v[0], b->v[1], b->v[2]); if (s > 72) b->v[0] = b->v[1] = b->v[2] = 0; else b->r += s; return 1;          /* further than 6 ft in a tick: put somewhere else */
+}
+static int mv_apart(const M1Box *a, const M1Box *b, const float *d, const float *v, float x, float y, float z)          /* a direction that keeps the two apart all the time */
+{
+    float r = 0, p = d[0] * x + d[1] * y + d[2] * z, q = p + v[0] * x + v[1] * y + v[2] * z; int i;
+    for (i = 0; i < 3; i++) r += a->h[i] * fabsf(a->m[i][0] * x + a->m[i][1] * y + a->m[i][2] * z) + b->h[i] * fabsf(b->m[i][0] * x + b->m[i][1] * y + b->m[i][2] * z);
+    return (p > r && q > r) || (p < -r && q < -r);
+}
+static int mv_boxes(const M1Box *a, const M1Box *b)
+{
+    float d[3], v[3]; int i, k; for (i = 0; i < 3; i++) { v[i] = b->v[i] - a->v[i]; d[i] = b->c[i] - a->c[i] - v[i]; }
+    for (i = 0; i < 3; i++) if (mv_apart(a, b, d, v, a->m[i][0], a->m[i][1], a->m[i][2]) || mv_apart(a, b, d, v, b->m[i][0], b->m[i][1], b->m[i][2])) return 0;
+    for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) { const float *p = a->m[i], *q = b->m[k]; float x = p[1] * q[2] - p[2] * q[1], y = p[2] * q[0] - p[0] * q[2], z = p[0] * q[1] - p[1] * q[0]; if (x * x + y * y + z * z > 1e-4f && mv_apart(a, b, d, v, x, y, z)) return 0; }
     return 1;
 }
+static int mv_meet(M1Obj *a, M1Obj *b) { M1Box x, y; if (!mv_box(a, &x) || !mv_box(b, &y)) return 0; memset(x.v, 0, 12); memset(y.v, 0, 12); return mv_boxes(&x, &y); }          /* where they are now */
 /* Every pair of figures whose boxes meet hears of it (0x448800), not only the player's: shells and tanks, the claw swipe (a figure of its own whose messages Alex's script reads) and foosas. */
 static void mv_touch(void)
 {
-    static struct { M1Obj *o; float r; } *l; static int room; int i, j, n = 0; M1Obj *msg = mv_global(M1_MESSAGE, "hit actor");
+    static M1Box *l; static int room; int i, j, n = 0; M1Obj *msg = mv_global(M1_MESSAGE, "hit actor");
     if (room < g_mv.actors->nit) { room = g_mv.actors->nit + 256; l = realloc(l, room * sizeof *l); }
-    for (i = 0; i < g_mv.actors->nit; i++) {
-        M1Obj *o = g_mv.actors->it[i]; float w, d, x, z; if (o->kind != M1_ACTOR || o->frozen || o->state >= 2) continue;
-        w = mv_num(o->p[36]) * 6; d = mv_num(o->p[37]) * 6; if (w <= 0 || d <= 0 || mv_num(o->p[38]) <= 0) continue; x = mv_num(o->p[33]) * 12; z = mv_num(o->p[34]) * 12;
-        l[n].o = o; l[n++].r = sqrtf(w * w + d * d) + sqrtf(x * x + z * z);
-    }
+    for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->kind == M1_ACTOR && !o->frozen && o->state < 2 && mv_box(o, &l[n])) n++; }
     for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
-        M1Obj *a = l[i].o, *b = l[j].o; float x = a->pos[0] - b->pos[0], z = a->pos[2] - b->pos[2], r = l[i].r + l[j].r; if (x * x + z * z > r * r) continue;
+        M1Obj *a = l[i].o, *b = l[j].o; float x = l[i].c[0] - l[j].c[0], z = l[i].c[2] - l[j].c[2], r = l[i].r + l[j].r; if (x * x + z * z > r * r) continue;
         if (a->state && b->state && mv_num(a->p[44]) && mv_num(b->p[44]) && fabsf(a->p[7].v[0]) + fabsf(a->p[7].v[2]) + fabsf(b->p[7].v[0]) + fabsf(b->p[7].v[2]) < .1f) continue;          /* two solid ones that stand: there one of them would have stopped */
-        if (mv_meet(a, b)) { mv_send(b, msg, a, 0); mv_send(a, msg, b, 0); }
+        if (mv_boxes(&l[i], &l[j])) { mv_send(b, msg, a, 0); mv_send(a, msg, b, 0); }
     }
+    for (i = 0; i < g_mv.actors->nit; i++) memcpy(g_mv.actors->it[i]->was, g_mv.actors->it[i]->pos, 12);
 }
 /* The body of a figure: it turns, gets going, slows down, falls, lands and is stopped by walls. Simpler than the first game's (no pushing, no slopes, a figure is a point with a width), but with its numbers and its
  * order: 0x4243d0 (which way), 0x426920 (speeds), 0x425bc5 (contacts). All speeds are units a second, 12 units = 1 foot. */
@@ -731,7 +742,7 @@ static int mv_load(uint8_t *d, int n, int level)
                 x->p[14] = mv_flt(mv_f32(w + 0x14)); x->p[15] = mv_flt(mv_f32(w + 0x18)); x->p[11] = mv_flt(mv_f32(q + 8)); x->p[12] = mv_flt(mv_f32(q + 12)); x->p[10] = mv_int((int)mv_u32(q + 0x1c)); fl = mv_u32(q + 4);
                 x->p[44] = mv_int(fl & 1); x->p[45] = mv_int(fl >> 2 & 1); x->p[46] = mv_int(fl >> 4 & 1); x->p[47] = mv_int(fl >> 1 & 1); x->p[48] = mv_int(fl >> 5 & 1); x->p[49] = mv_int(fl >> 6 & 1); x->p[50] = mv_int(fl >> 7 & 1); x->p[51] = mv_int(fl >> 3 & 1); x->p[53] = mv_int(fl >> 8 & 1); x->p[54] = mv_int(fl >> 9 & 1);
                 x->gait = w + 0x78; x->p[30] = mv_flt(1); x->p[55].t = 0x20; memset(x->p[55].c, 128, 3); x->p[55].c[3] = 255;
-                x->body = (m = mv_set(b, s, "CProtoActor", 2, 0, &l)) && l > 44 && m[4] == '{'; if ((m = mv_set(b, s, "CSystemCommands", 1, 0, &l)) && l >= 64) { x->face = atan2f(mv_f32(m + 32), mv_f32(m + 40)) * 57.29578f; for (i = 0; i < 3; i++) x->pos[i] = mv_f32(m + 48 + 4 * i); }
+                x->body = (m = mv_set(b, s, "CProtoActor", 2, 0, &l)) && l > 44 && m[4] == '{'; if ((m = mv_set(b, s, "CSystemCommands", 1, 0, &l)) && l >= 64) { x->face = atan2f(mv_f32(m + 32), mv_f32(m + 40)) * 57.29578f; for (i = 0; i < 3; i++) x->pos[i] = mv_f32(m + 48 + 4 * i); x->mat = m; }
                 for (i = 0; (m = mv_set(b, s, "CProtoActor", 5, i, &l)) && l >= 16; i++) { M1Obj *p = mv_new(M1_ACTOR, "waypoint"); int k; p->state = 2; p->stale = 1; p->p[1] = mv_int((int)mv_u32(m)); for (k = 0; k < 3; k++) p->pos[k] = mv_f32(m + 4 + 4 * k); mv_add(mv_propset(x, 2), p); }
                 mv_add(g_mv.actors, x);
             }
