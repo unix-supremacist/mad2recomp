@@ -52,7 +52,7 @@ physical data are identical, only these lines differ or depend on the frame time
 The level reads four globals (`Mort_Push`, `Mort_Brake`, `Mort_Brake2`, `Mort_Platform`; `build_framerate.py`), `native_cheatvars.h` block 3b1 sets them. Measured over the boosters (top speed): normal 16/s, cheat 23/s at 60 fps
 and 24/s at 25 fps, original PC script at 25 fps 24..25/s. Without the hop change the cheat at 25 fps follows the original's path at 25 fps to 0.1. No PAL disc was looked at: 25 fps is put into the US disc's script.
 
-## 3c. Cutscenes: 30 steps a second at any frame rate (2026-12-27)
+## 3b. Cutscenes: 30 steps a second at any frame rate (2026-12-27)
 Two causes, both gone in the ordinary way of running (nothing to do with a fixed logic rate):
 
 - **No blending.** Scene figures and scene cameras use a streamed format of their own: whole poses (`hkQsTransform`, 48 bytes a bone), 30 a second, loaded in chunks. `TfbHavokLibrary` 0x5a22af50 rounds the time down to a pose and copies it.

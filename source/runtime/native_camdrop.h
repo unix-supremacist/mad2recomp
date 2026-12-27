@@ -65,7 +65,9 @@ static void dr_put(u32 a, const float *p) {
     memcpy(xrc_mem + mad2_dr.vec, p, 12); CH_CALL(f, a, mad2_dr.vec, 0);
 }
 static float dr_far(const float *a, const float *b) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return sqrtf(x * x + y * y + z * z); }
+static int mad2_put_on; static u32 mad2_put_who; static float mad2_put_at[3];
 static void mad2_drop_service(XCtx *c) {      /* before every handleEvents of the main loop */
+    if (mad2_put_on) { ch_init(); if (mad2_ch.ready && t60_ok(mad2_put_who, 0x170) && ch_isactor(mad2_put_who)) { ch_sp = (c->esp - 0x800) & ~15u; dr_put(mad2_put_who, mad2_put_at); } mad2_put_on = 0; }          /* native_mad1play.h: the game's own "set position", a body at rest does not notice a place written into it */
     static int on = -1; if (on < 0) on = !getenv("MAD2_DROP") || *getenv("MAD2_DROP") != '0'; if (!on) return;
     static unsigned tick, seen; if (seen == t60_ticks) return; seen = t60_ticks; tick++;
     if (mad2_dr.loads != (unsigned)mad2_cv_loads || mad2_dr.mgr != mad2_place_mgr) { u32 v = mad2_dr.vec; memset(&mad2_dr, 0, sizeof mad2_dr); mad2_dr.vec = v; mad2_dr.loads = (unsigned)mad2_cv_loads; mad2_dr.mgr = mad2_place_mgr; tick = 1; return; }      /* another level */

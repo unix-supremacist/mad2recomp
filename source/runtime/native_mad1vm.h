@@ -455,10 +455,11 @@ static int mv_exec(void)
             memcpy(o->dest, s.v && s.v->t == 0x40 ? s.v->v : b->pos, 12); if (op == O_MOVEFROM) for (k = 0; k < 3; k++) o->dest[k] = 2 * o->pos[k] - o->dest[k]; o->moving = 1; return mv_skip(r); }
         case O_TURN: o = g_mv.self; f = mv_angle(d, r->len > 6, 1, &ok); if (!o || o->kind != M1_ACTOR || !ok) return mv_skip(r); h = mv_wrap(f - o->face); if (d[r->len - 1]) { k = d[r->len - 1]; if (o->amap && k <= 64) k = o->amap[k - 1].i + 1; if (mvh_anim_ms(o, k)) { o->areq = k; mv_anim(o, k); } } o->tdiff = h; if (fabsf(h) < 1) { o->face = f; return mv_block(r); }
             f = (mv_num(o->p[15]) > 0 ? mv_num(o->p[15]) : 360) * (g_mv.now - g_mv.last) * .001f; o->face = mv_wrap(o->face + (h > f ? f : h < -f ? -f : h)); return mv_skip(r);
-        case O_TELEPORT: o = g_mv.self; if (!o || !mv_resolve(mv_u32(d), &s)) return r->flags & 7; b = mv_deref(s.o); mv_rhss(d + 5, e, 2, 0, 1, v, &ok); if (!b && !s.v) return r->flags & 7;
+        case O_TELEPORT: o = g_mv.self; if (!o || !mv_resolve(mv_u32(d), &s)) return r->flags & 7; b = mv_deref(s.o); if (!b && !s.v) return r->flags & 7;
             if (b && b->kind == M1_SET) { b = d[4] == 2 ? mv_pick(b, 3) : d[4] == 1 ? mv_pick(b, 2) : mv_pick(b, 1); if (!b) return r->flags & 7; }
             if (g_mv.trace > 1 && strstr(o->name, " Actor")) mv_log("%s teleports to %s (%s, record %d)", o->name, b ? b->name : "a place", g_mv.me->name, g_mv.pc - 1);
-            { float *q = s.v && s.v->t == 0x40 ? s.v->v : b ? b->pos : o->pos; f = ok ? mv_num(v[1]) : 0; h = !ok ? o->face : mv_num(v[0]);
+            { float q[3], here[3]; memcpy(q, s.v && s.v->t == 0x40 ? s.v->v : b ? b->pos : o->pos, 12); memcpy(here, o->pos, 12); memcpy(o->pos, q, 12); mv_rhss(d + 5, e, 2, 0, 1, v, &ok); memcpy(o->pos, here, 12);          /* "facing X" is the direction from there, not from where it stood ("to my first waypoint, facing me"; the warps: "facing my receiver + 180" = away from it) */
+              f = ok ? mv_num(v[1]) : 0; h = !ok ? o->face : mv_num(v[0]);
               if (f > 0) { o->gt0 = g_mv.now; o->gms = (uint32_t)(f * 1000); memcpy(o->gfrom, o->pos, 12); memcpy(o->gto, q, 12); } else { o->gms = 0; memcpy(o->pos, q, 12); } o->face = h; mvh_changed(o, 0); } return r->flags & 7;
         case O_CAMERA: o = mv_deref(mv_obj(mv_u32(d))); if (o && o->kind == M1_CAMERA) mv_curcam(o); mvh_camera(o, d[4], mv_f32(d + 5), d[9], d[9] ? mv_f32(d + 10) : 0); return r->flags & 7;
         case O_RESET: o = mv_obj(mv_u32(d)); if (o && o->kind == M1_ACTOR && o->state >= 2 && !o->proto) o->stale = 0; if (o && o->kind == M1_ACTOR) { M1Obj *w = o->proto ? o->proto : 0; if (w) memcpy(o->p, w->p, sizeof o->p); else mvh_changed(o, -2); } return r->flags & 7;
