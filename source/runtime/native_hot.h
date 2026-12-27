@@ -11,6 +11,11 @@ extern unsigned mad2_hot_checked, mad2_hot_wrong;
 #define MAD2_HOT_NATIVE 1
 #include <emmintrin.h>
 typedef u32 (XRC_CC *XtFn)(XCtx *c, XEA_T e, u32 x_c, u32 x_d);
+#pragma push_macro("XM")
+#if defined(XRC_PAGE) && !defined(XRC_FIXED_BASE)      /* 64 bits: the translated functions have a copy of the base, these do not */
+#undef XM
+#define XM xrc_mem
+#endif
 #define HN_P(a) ((float *)(xrc_mem + (u32)(a)))
 #define HN_LO(v) _mm_cvtps_pd(v)
 #define HN_HI(v) _mm_cvtps_pd(_mm_movehl_ps(v, v))
@@ -124,6 +129,7 @@ static u32 xk_56023120(XCtx *c, XEA_T e, u32 x_c, u32 x_d, XtFn org) {
     const u32 i = (u32)_mm_cvtsi128_si32(_mm_castps_si128(_mm_set_ss(a))), j = (u32)_mm_cvtsi128_si32(_mm_castps_si128(_mm_set_ss(b))); if (i != j) mad2_hot_differs(0x56023120u, i, j);
     return r;
 }
+#pragma pop_macro("XM")
 #define HOT_NATIVE(a) { return __builtin_expect(mad2_hot_native == 1, 1) ? xn_##a(c, e, x_c, x_d) : mad2_hot_native ? xk_##a(c, e, x_c, x_d, xt_##a) : xt_##a(c, e, x_c, x_d); }
 #endif
 #endif

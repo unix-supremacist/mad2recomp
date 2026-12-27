@@ -2,6 +2,9 @@
 
 ## 1.0 beta 2 rc6 (not out yet)
 
+- Much faster: about 60 % more pictures a second than rc5 in The Watering Hole, and now ahead of the PC version, also with "Game logic 60 a second" on both sides
+- Text and Sound Shuffle: the song that was playing when Music was switched on could never be ended by the game again; it changes at once now. Every song can become any song of the game (Convoy
+  Chase and Marty's race only have one of their own and never changed). Sound effects crashed Convoy Chase; fixed
 - Windows: the game did not start on a real Windows PC ("not a valid Win32 application"). It had only been tried in Wine, which is less strict
 - Launcher: the version no longer runs into the title, long messages are not cut off
 

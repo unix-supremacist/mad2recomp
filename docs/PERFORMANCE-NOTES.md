@@ -1,7 +1,8 @@
-# Performance notes (2026-12-25)
+# Performance notes (2026-12-27)
 
-How to measure: `tools/perf/ab.py ROUNDS BUILD,BUILD LEVEL,LEVEL` (what it needs stands at its top). Fps alone jump by 10-15 % between two runs of the same program;
-instructions per frame repeat to about 1 %, cycles to 2-5 %. Hitches: `MAD2_FRAMELOG` + `tools/test/framelog.py`. Nothing else may run meanwhile.
+How to measure: `tools/perf/bench.py` (`MAD2_BENCH`, native_bench.h). The game loads a level, plays it to an exact step, then shows that one picture for a few seconds (drawing alone) and plays on
+(everything). It prints cycles, instructions and cache misses for each picture; the best of three rounds repeats to about 1 %, a run takes 8 seconds. Frame rates of ordinary play
+(`tools/perf/ab.py ROUNDS BUILD,BUILD LEVEL,LEVEL`) jump by 10-15 % between two runs of the same program. Hitches: `MAD2_FRAMELOG` + `tools/test/framelog.py`. Nothing else may run meanwhile.
 
 Where the time goes: `tools/perf/stacks.py run fin Waterhole`, then `top` and `calls` (call stacks with the engine's own function names; perf cannot follow 32-bit stacks).
 
@@ -52,11 +53,57 @@ Median ms a frame, same settings as above, 2 runs each in turns (the machine was
 Instruction-cache misses: 32-52 % fewer. Checked old against new: pictures of 20 levels and the title, Mirror Mode, Wii caves with TAA, three levels at 2560x1080 with scale 2 and msaa8, pause and debug menu, Restart, Alex's path over 5 s
 (at most 3 cm apart), Shuffleboard, first-game golf, Lemur Rave (same score at the same time); the Windows build in Wine (one level).
 
+## Third round (2026-12-26 and 27): drawing
+Measured against the PC game (without dxwrapper, which had held it on one core): our game logic was cheaper, but everything done once a picture cost half more than the original.
+Now both are cheaper. The Watering Hole at 1920x1080, High, no limit, the graphics card the same; "60 steps" = setlore's fix / our port of it on both sides:
+
+| | PC game | rc5 | now |
+|---|---|---|---|
+| normal, fps (slowest 1 %) | 191 (121) | 204 (145) | 331 (217) |
+| 60 steps | 353 (133) | 257 (159) | 430 (221) |
+| Fix the Plane, 60 steps | 438 (149) | | 503 (256) |
+
+(rc5 was measured a day earlier; the PC game made 190 and 355 then.)
+
+Million cycles a picture in The Watering Hole, the picture held / playing on, each step on top of the ones before:
+
+| | held | playing |
+|---|---|---|
+| rc5 | 11.8 | 15.6 |
+| 1.-3. | 9.3 | 13.4 |
+| 4. short calls | 9.1 | 13.0 |
+| 5. hot file, more direct calls | 8.8 | 12.3 |
+| 6. profile | 8.0 | 11.2 |
+| 7. by hand | 7.1 | 10.7 |
+
+1. **Registers** (`launcher/keep.go`). A machine function saves ebx, esi, edi and ebp and gives them back; the translation did that in memory, at every call. Now the caller knows which of them the
+   function really leaves changed (nearly always none) and keeps its own in the processor. `MAD2_KEEP=check` when building makes a program that compares all of them at every return
+   and logs `mad2-keep:` (22 levels, minigames and first-game scenes: never); `MAD2_KEEP=0` leaves it out.
+2. **No rounding for the FPU's sake**: the game never asks for 24 bits, so the translated code no longer looks at the control word.
+3. **Device calls** (`native_quiet.h`): the hooks that look at every Direct3D call are asked first whether they want anything now. `MAD2_NO_QUIET=1` asks them always.
+4. **Short calls** (`launcher/short.go`): a function whose arguments are only used by itself gets a second entry with the stack pointer in a register; nothing of the call goes through the
+   context. `MAD2_SHORT=0`.
+5. **The hot functions** (`launcher/hot.go`, `source/profile/hot.txt`: 2 471 of 66 535) are cut out of their files into one, `build/gen/hot/hot.c`, compiled with `-O2`: the compiler sees them together.
+   **Usual targets** (`source/profile/calls.txt`, `bind.go`): for 513 calls through a register or a table that nearly always go to the same place, the place is asked first and called directly.
+   `MAD2_CHECK_BIND` knows these too. It found one that went past a hook (the out-of-bounds warp's ground callback, which the runtime only learns while running: such an address has to stand in the
+   runtime's source, see native_oobwarp.h).
+6. **Compiler profile** (`source/profile/mad2.profdata`): how often every branch was taken while playing, for the hot file and the runtime. Both lists and the profile are made by
+   `tools/perf/profile.py` (5 minutes, see its top), to be repeated when much has changed; without a fitting one the compiler ignores what it does not know. `MAD2_PROFILE=0` leaves all of it out.
+   Rites of Passage, which is not among the levels it was made with, gains the same (-27 %).
+7. **Four functions written by hand** (`native_hot.h`): box against view, matrix inverse and transpose, distance from the camera. The same results bit for bit: `MAD2_HOT_NATIVE=check` compares every call with
+   the original (45 million in 8 levels: no difference), `MAD2_HOT_NATIVE=0` turns them off.
+
+After that no function takes more than 1.5 %; DXVK is a fifth of a picture. The program is as large as before; hot.c alone takes half a minute and 1 GB of memory to compile.
+
+Checked old against new: pictures of 16 levels, 9 with the launcher's default settings, first-game story, Mirror Mode, Wii caves; movement in three levels (no further apart than two runs of the same
+program); 28 299 direct calls, none past a hook; the Windows build in Wine; the 64-bit build.
+
 ## Tried and left out
 - `-march=native`: within 2 %.
-- A faster matrix inverse for the bones (`igMatrix44f::invert`): 2.5-3.5 % in two levels, of which about half could be won; nothing in Waterhole.
-- `-O2` for the translated code: 3-6 % alone, but only about 1 % on top of the above, and it could change physics. `-Os`: nothing.
-- Hot functions side by side in the program (lld, symbol order): within the noise.
+- `-O2` for all of the translated code: nothing on top of the hot file. `-Os`: nothing.
+- ThinLTO: 5-11 %, but the linker in the launcher's toolchain cannot do it, and the profile brings more. lld, symbol order: within the noise.
+- 64 bits on the PC: 13 % slower.
+- The processor's return stack for translated calls (`XRC_STACK_SPEC`), more forwarding (`XRC_FWD_ALL`): nothing.
 
 ## Not looked into yet
 - `drawClippedScene`: 18 % in Mort's level. Is that pass needed there?

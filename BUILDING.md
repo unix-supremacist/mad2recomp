@@ -9,8 +9,10 @@ From this tree: install Go and what the README lists, run `./launcher/build.sh`,
    at start-up, go to `input/recomp-retail/`.
 2. **Translation.** `source/XRC/xrc` writes C for every function (`build/gen/`, 3 seconds). The function lists in `source/maps/` came from Ghidra;
    `source/overrides/*/xrc.cfg` says how floating-point values cross calls. `source/patches/` has the two changes to FMOD and one to igCore (a rare crash of the original while loading).
-   Then the launcher (`launcher/bind.go`) makes the 27 900 calls from one DLL to another direct ones, except where the runtime has a hook. `build/gen/*/bound.txt` lists them;
-   start the game with `MAD2_CHECK_BIND=build/gen` after adding a hook: the log says how many of them would miss one (it must be 0).
+   Then the launcher makes the result faster (docs/PERFORMANCE-NOTES.md, third round): registers stay in the processor across calls (`keep.go`), short calls (`short.go`), the 28 300 calls from one DLL to
+   another become direct ones, except where the runtime has a hook (`bind.go`), and the functions that run all the time move into one file (`hot.go`, with the lists in `source/profile/`).
+   `build/gen/*/bound.txt` lists the direct calls; start the game with `MAD2_CHECK_BIND=build/gen` after adding a hook: the log says how many of them would miss one (it must be 0).
+   When building: `MAD2_KEEP=check` makes a program that checks the registers, `MAD2_KEEP=0`, `MAD2_SHORT=0`, `MAD2_PROFILE=0` leave a step out.
    `Mad2.exe` itself is copy-protected, so its small start-up code is in the tree already translated (`source/demo-exe`, from the demo).
 3. **Compiling.** clang builds that and `source/runtime/` (Windows API, Direct3D through DXVK, sound, input, mods) as one 32-bit program.
 

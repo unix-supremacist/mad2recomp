@@ -12,6 +12,8 @@ for d in $P/build/gen/* $S/demo-exe; do
   for c in $d/src/*.c; do o=$O/$n/$(basename $c .c).o; [ $o -nt $c ] && [ $o -nt $S/XRC/include/xrc.h ] || J+=("clang $G -O1 -c $c -o $o"); done
   o=$O/$n/xrc_table.o; [ $o -nt $d/xrc_table.c ] || J+=("clang $G $D -O1 -c $d/xrc_table.c -o $o")
 done
+# the functions that run all the time are not in the pages (launcher/hot.go)
+H=$P/build/gen/hot/hot.c; [ ! -f $H ] || J+=("clang $G -I $S/runtime -O2 -c $H -o $O/hot.o")
 mkdir -p $O/lua; L=$S/runtime/third_party/lua
 for c in $L/*.c; do n=$(basename $c .c); case $n in lua|luac|onelua|ltests) continue;; esac; [ $O/lua/$n.o -nt $c ] || J+=("clang $F -O2 -I $L -DLUA_USE_LINUX -c $c -o $O/lua/$n.o"); done
 fi

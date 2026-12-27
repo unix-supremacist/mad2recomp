@@ -15,6 +15,13 @@
 -- place of a sound in memory, or +0x1c = the name's hash in the level's .arc;
 -- +0x2c/+0x30 = how the mouth moves. The .arc has every voice in all languages.
 -- Loops are only swapped with loops, or a script may wait for ever.
+-- Songs: all of the game's songs are in global.arc, so any level can play any of
+-- them. A song gets a SoundDataInfo of our own with the name of another song.
+-- What is playing hangs on its SoundDataInfo (+0x28): exchanged under it, a song
+-- could never be ended again, and a script that asks how long an effect still
+-- lasts would crash the game (Convoy Chase). So a song or an effect that repeats
+-- is ended and starts again as the other one; a voice line or a short effect is
+-- left alone until it is over.
 --
 -- No file is changed. Everything is off until it is switched on in the menu.
 
@@ -23,6 +30,9 @@ local level = require("level")
 
 local CONFIG = modloader.data_path("text_sound_shuffle.cfg")
 local STRING_VT, SOUND_VT, DATA_VT = 0x4a037748, 0x4c005838, 0x4c0053f8
+-- the sound manager (SoundRTLib), its function that starts a sound, and what closes a stream
+local MANAGER_VT, PLAY, APPEND, SET_STREAM, RESOLVER = 0x62406fe8, 0x624021a0, 0x2005fd30, 0x4c001230, 0x4c00f0d8
+local STOP_CHANNEL = 0x32003100
 local LANGS = { "ENGLISH", "FRENCH", "GERMAN", "ITALIAN", "SPANISH", "DUTCH", "SWEDISH" }
 local CODES = { fr = "FRENCH", de = "GERMAN", it = "ITALIAN", es = "SPANISH", nl = "DUTCH", sv = "SWEDISH",
                 pl = "POLISH", cs = "CZECH", ru = "RUSSIAN" }
@@ -51,6 +61,10 @@ local g = {
     voice_level = nil, -- the level the voices below belong to
     donors = nil, voice_ids = nil,
     ring = nil, ring_at = 0,
+    common = nil,      -- what is in global.arc
+    deck = {},         -- songs not dealt yet
+    song_data = {},    -- sound data of a song -> ours for it
+    ours = {},         -- the same the other way round
 }
 
 local own = CODES[os.getenv("MAD2_LANGUAGE") or ""] or "ENGLISH"
@@ -306,67 +320,187 @@ local function voice_data(like, v)
     g.ring_at = g.ring_at + n
     local refs = u32(head, 4) + 0x100      -- nobody gives it back
     mem.write_bytes(p, head:sub(1, 4) .. string.pack("<I4", refs) .. head:sub(9, 0x1c) .. string.pack("<I4", v[1])
-        .. head:sub(0x21, 0x2c) .. string.pack("<I4I4", #v[2] | 0x80000000, #v[2] > 0 and p + 0x40 or 0) .. string.rep("\0", 12) .. v[2])
+        .. head:sub(0x21, 0x28) .. string.pack("<I4I4I4", 0, #v[2] | 0x80000000, #v[2] > 0 and p + 0x40 or 0) .. string.rep("\0", 12) .. v[2])
     return p
 end
 
-local function mix(t)
-    for i = #t, 2, -1 do local j = math.random(i); t[i], t[j] = t[j], t[i] end
+-- the streams that are playing or about to: a set of SoundInfos
+local function streams()
+    local t, r = {}, mem.read_u32(RESOLVER)
+    local list = r and r ~= 0 and mem.read_u32(r + 0x34) or 0
+    if list == 0 then return t end
+    local n, at = mem.read_u32(list + 8) or 0, mem.read_u32(list + 0x14) or 0
+    for i = 0, math.min(n, 256) - 1 do
+        local s = mem.read_u32(at + 4 * i)
+        if s and s ~= 0 then t[s] = true end
+    end
     return t
+end
+
+local manager, answer
+local function sound_manager()
+    -- the one that has its list of streams to close and the two locks
+    local function real(m)
+        if mem.read_u32(m) ~= MANAGER_VT then return false end
+        for o = 0x10, 0x18, 4 do
+            local p = mem.read_u32(m + o)
+            if not p or p < 0x10000 or not mem.read_u32(p) then return false end
+        end
+        return true
+    end
+    if not manager or not real(manager) then
+        manager = nil
+        for _, m in ipairs(mem.scan_u32(MANAGER_VT) or {}) do if real(m) then manager = m; break end end
+    end
+    answer = answer or mem.alloc(16)
+    return answer and manager
+end
+
+local function call_method(obj, slot, ...) return modloader.call_this(obj, mem.read_u32(mem.read_u32(obj) + slot), answer, ...) end
+
+-- Close a stream like the game does when it ends one (0x624027d0), but the sound stays in the game's lists.
+local function close_stream(obj)
+    local m, sd = sound_manager(), mem.read_u32(obj + 0x60)
+    local stream = m and sd and mem.read_u32(sd + 0x28) or 0
+    if stream == 0 then return false end
+    local list, lock, count = mem.read_u32(m + 0x10), mem.read_u32(m + 0x14), mem.read_u32(m + 0x18)
+    call_method(lock, 0x70, 1)
+    modloader.call_this(list, APPEND, stream)      -- a thread of the game closes what is in this list
+    modloader.call_this(sd, SET_STREAM, 0)
+    call_method(lock, 0x6c)
+    call_method(count, 0x6c)
+    mem.write_u32(obj + 0x24, mem.read_u32(obj + 0x24) & ~0x80)
+    mem.write_u32(obj + 0x64, 0)
+    return true
+end
+
+-- end what is playing, to start it again with other data
+local function hold(obj, stream)
+    if stream then return close_stream(obj) end
+    local channel = mem.read_u32(obj + 0x64)
+    if not channel or channel == 0 or not sound_manager() then return false end
+    modloader.call_this(channel, STOP_CHANNEL)
+    mem.write_u32(obj + 0x64, 0)
+    return true
+end
+
+local function start_again(t) for _, obj in ipairs(t) do modloader.call_this(manager, PLAY, obj) end end
+
+-- everything somewhere else than before
+local function mix(t)
+    for i = #t, 2, -1 do local j = math.random(i - 1); t[i], t[j] = t[j], t[i] end
+    return t
+end
+
+-- our sound data for a song: another song of the list, each of them once before one comes again
+local function song_data(sd, id, songs)
+    if #songs < 2 then return nil end
+    local new
+    repeat
+        if #g.deck == 0 then g.deck = mix({ table.unpack(songs) }) end
+        new = table.remove(g.deck)
+    until new ~= id
+    local p, head = g.song_data[sd] or mem.alloc(0x40), mem.read_bytes(sd, 0x34)
+    if not p or not head then return nil end
+    g.song_data[sd], g.ours[p] = p, sd
+    mem.write_bytes(p, head:sub(1, 4) .. string.pack("<I4", u32(head, 4) + 0x100) .. head:sub(9, 0x1c) .. string.pack("<I4", new) .. head:sub(0x21, 0x28) .. string.rep("\0", 12))
+    return p
 end
 
 local function shuffle_sounds()
     local name = level.current()
     if g.voices and name then read_voices(name) end
-    local groups, n = {}, { voices = 0, effects = 0, music = 0 }
-    local songs = SONG_LEVELS[(name or ""):lower()]
-    local donors = {}
+    local groups, n, playing, given = {}, { voices = 0, effects = 0, music = 0 }, streams(), {}
+    local music = g.music and not SONG_LEVELS[(name or ""):lower()]
+    local donors, later, loops, songs, seen, again = {}, false, {}, {}, {}, {}
     for _, v in ipairs(g.voices and g.donors or {}) do if g.languages or v[3] == own then donors[#donors + 1] = v end end
+    if music and not g.common then g.common = modloader.pack_ids("global.arc") or {} end
+    -- the game makes a copy of a sound to play it: a copy of one that was changed has what was put there
+    for obj, o in pairs(g.old) do
+        if o[1] == 0x60 then
+            if mem.read_u32(obj) == SOUND_VT and mem.read_u32(obj + 0x60) == o[3] then given[o[3]] = o[2] else g.old[obj] = nil end
+        end
+    end
+    for obj in pairs(playing) do
+        local sd = mem.read_u32(obj + 0x60)
+        if g.ours[sd] then given[sd] = g.ours[sd] end
+    end
     for _, obj in ipairs(mem.scan_u32(SOUND_VT) or {}) do
-        local flags, sd, was = mem.read_u32(obj + 0x24), mem.read_u32(obj + 0x60), g.old[obj]
-        if flags and sd and sd > 0x10000 and not (was and was[3] == sd) and mem.read_u32(sd) == DATA_VT then
-            local size, id, tag = mem.read_u32(sd + 0x14), mem.read_u32(sd + 0x1c), mem.read_u32(obj + 4) >> 23
-            if flags & 0x500 ~= 0 then      -- the controller's rumble and speaker
+        local flags, sd = mem.read_u32(obj + 0x24), mem.read_u32(obj + 0x60)
+        local was = sd and given[sd] or sd
+        if flags and was and was > 0x10000 and mem.read_u32(was) == DATA_VT then
+            local size, id = mem.read_u32(was + 0x14), mem.read_u32(was + 0x1c)
+            local song = music and flags & 1 ~= 0 and flags & 0x202 ~= 0 and id ~= 0 and (mem.read_string(mem.read_u32(obj + 8) or 0, 60) or ""):lower():find("music", 1, true)
+            if song and g.common[id] and not seen[id] then seen[id] = true; songs[#songs + 1] = id end
+            if was ~= sd then g.old[obj] = g.old[obj] or { 0x60, was, sd }
+            elseif flags & 0x500 ~= 0 then      -- the controller's rumble and speaker
             elseif flags & 2 ~= 0 and id ~= 0 and g.voices and g.voice_ids[id] and flags & 1 == 0 then
-                if #donors > 0 and put(obj, 0x60, voice_data(sd, donors[math.random(#donors)]), sd) then n.voices = n.voices + 1 end
-            else
-                local k = flags & 2 == 0 and size ~= 0 and g.effects and "effects"
-                    or flags & 3 == 3 and id ~= 0 and g.music and not songs and "music"
-                if k then
-                    -- only within one pack: the other one may go first
-                    local key = k .. (flags & 1) .. "/" .. tag
-                    groups[key] = groups[key] or { k = k }
-                    table.insert(groups[key], { obj, sd })
-                end
+                if playing[obj] then later = true
+                elseif #donors > 0 and put(obj, 0x60, voice_data(sd, donors[math.random(#donors)]), sd) then n.voices = n.voices + 1 end
+            elseif song then loops[#loops + 1] = { obj, sd, id }
+            elseif flags & 0x202 == 0 and size ~= 0 and g.effects and (flags & 1 ~= 0 or mem.read_u32(obj + 0x64) == 0) then
+                -- only within one pack: the other one may go first. All sounds with the same data get the same
+                local key = (flags & 1) .. "/" .. (mem.read_u32(sd + 4) >> 23)
+                groups[key] = groups[key] or { from = {}, seen = {} }
+                local t = groups[key]
+                t[#t + 1] = { obj, sd }
+                if not t.seen[sd] then t.seen[sd] = true; t.from[#t.from + 1] = sd end
             end
         end
     end
     for _, t in pairs(groups) do
         local to = {}
-        for i, s in ipairs(t) do to[i] = s[2] end
-        mix(to)
-        for i, s in ipairs(t) do
-            if to[i] ~= s[2] and mem.write_u32(to[i] + 4, mem.read_u32(to[i] + 4) + 1) and put(s[1], 0x60, to[i], s[2]) then n[t.k] = n[t.k] + 1 end
+        for i, p in ipairs(mix({ table.unpack(t.from) })) do to[t.from[i]] = p end
+        for _, s in ipairs(t) do
+            local p = to[s[2]]
+            if p ~= s[2] then
+                if hold(s[1]) then again[#again + 1] = s[1] end
+                if mem.write_u32(p + 4, mem.read_u32(p + 4) + 1) and put(s[1], 0x60, p, s[2]) then n.effects = n.effects + 1 end
+            end
         end
     end
-    return n
+    local to = {}
+    for _, s in ipairs(loops) do
+        local p = g.song_data[s[2]]
+        if to[s[2]] == nil then to[s[2]] = p and given[p] and p or song_data(s[2], s[3], songs) or false end
+    end
+    for _, s in ipairs(loops) do
+        if to[s[2]] then
+            if playing[s[1]] and hold(s[1], true) then again[#again + 1] = s[1] end
+            if put(s[1], 0x60, to[s[2]], s[2]) then n.music = n.music + 1 end
+        end
+    end
+    start_again(again)
+    return n, later
 end
 
 -- ---- when ----
 
 -- everything back as it was, as far as it is still there
 local function restore()
+    local playing, again = streams(), {}
+    local function back(obj, word, value)
+        if word == 0x60 and hold(obj, playing[obj]) then again[#again + 1] = obj end
+        mem.write_u32(obj + word, value)
+    end
     for obj, o in pairs(g.old) do
         local vt = mem.read_u32(obj)
-        if (vt == STRING_VT or vt == SOUND_VT) and mem.read_u32(obj + o[1]) == o[3] then mem.write_u32(obj + o[1], o[2]) end
+        if (vt == STRING_VT or vt == SOUND_VT) and mem.read_u32(obj + o[1]) == o[3] then back(obj, o[1], o[2]) end
+    end
+    -- and the copies the game has made of a changed song since the last look
+    for obj in pairs(playing) do
+        local was = g.ours[mem.read_u32(obj + 0x60)]
+        if was then back(obj, 0x60, was) end
     end
     g.old = {}
+    start_again(again)
 end
 
 local function apply()
-    local t, all, s = 0, 0, nil
+    local t, all, s, later = 0, 0, nil, nil
     if g.text and g.packs_left == false then t, all = shuffle_texts() end
-    if g.voices or g.effects or g.music then s = shuffle_sounds() end
+    if g.voices or g.effects or g.music then s, later = shuffle_sounds() end
+    if later and #g.times == 0 then g.times = { modloader.time_ms() + 4000 } end      -- a voice line was being said
     if t > 0 or s and s.voices + s.effects + s.music > 0 then
         g.status = string.format("%s: %d texts, %d voices, %d effects, %d songs", level.current() or "?", t, s and s.voices or 0, s and s.effects or 0, s and s.music or 0)
         log("%s (%d texts known)", g.status, all)
