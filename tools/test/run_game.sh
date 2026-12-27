@@ -6,6 +6,11 @@
 # KEYS/PADS/MOUSE: see MAD2_KEY_SCRIPT / MAD2_PAD_SCRIPT / MAD2_MOUSE_SCRIPT in source/runtime. OV may hold Content/... (e.g. what `--prepare` wrote).
 N=$1 LV=$2 T=$3; R=$(cd "$(dirname "$0")/../.." && pwd); O=${OUT:-/dev/shm/mad2-test}/$N
 mkdir -p "$O/shots" "$O/ov" "$O/saves" "$O/nomods"
+# never a window on the desktop: the game runs in an invisible gamescope, unless SHOW=1 or it already is in one
+if [ -z "$SHOW" ] && [ -z "$GAMESCOPE_WAYLAND_DISPLAY" ]; then
+    command -v gamescope > /dev/null || { echo "[$N] needs gamescope to run without a window (SHOW=1: with one)"; exit 1; }
+    S=${SIZE:-1280x720}; exec gamescope --backend headless -W "${S%x*}" -H "${S#*x}" -r 240 -- bash "$0" "$@" 2> "$O/gamescope.log" < /dev/null
+fi
 [ -n "$SAVES" ] && cp "$SAVES"/* "$O/saves/" 2>/dev/null
 [ -n "$OV" ] && ln -sfn "$OV/Content" "$O/ov/Content" && cp "$OV/redirects.txt" "$O/ov/" 2>/dev/null
 # VARS="Minigame Launch Mode=1;Cheat_X=2": game variables kept at a value (MAD2_TEST_VARS).

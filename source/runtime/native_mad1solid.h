@@ -1,15 +1,17 @@
 /* Solid figures of the first game's levels (kickable bridges ...): the launcher put their faces into the level's ground, once for every pose that counts, all at their real places, because the search tree of the ground
  * (Havok's MOPP) is made for these (launcher/solids.go). Here the set that fits what the figure shows stays, the others lie 1000 m further down. Lines of Waterhole.area:
  *     G  first  nine numbers      the three points from number `first` on as they stand in the level file (bits, hexadecimal): by them the list is found in memory
- *     S  first  count  clip  name      the points of figure `name` while its animation number `clip` runs; clip -1: any that has no set of its own; count 0: nothing is there
+ *     S  first  count  clip  name      the points of figure `name` while its animation number `clip` runs; clip + 1000: once that has ended; clip -1: any other; count 0: nothing is there. Lines of one figure
+ *                                         stand together and may name the same points
+ * A figure that is not at its place in the level (a crate on the crane, a door that slid away) is not in the way at all: the faces cannot go with it.
  * MAD2_MP_TRACE=1 tells what is found and changed. */
 #ifndef MAD2_NATIVE_MAD1SOLID_H
 #define MAD2_NATIVE_MAD1SOLID_H
-#define MP_SOLIDS 1024
+#define MP_SOLIDS 4096
 #define MP_SOLID_DOWN 1000.f
 static struct {
     int n, g, nv, ncopy; u32 key[9], at[4]; float *y; double seek;          /* y = the heights as they are in the file; at = the list, and copies of it */
-    struct { int first, n, clip, shown; char name[48]; M1Obj *o; float pos[3]; } s[MP_SOLIDS];
+    struct { int first, n, clip, shown; char name[48]; M1Obj *o; } s[MP_SOLIDS];          /* shown counts for the first set with these points */
 } mp_so;
 static void mp_solid_open(const char *area)
 {
@@ -38,17 +40,29 @@ static void mp_solid_check(void)
         int i = mp_so.s[k].first - mp_so.g; if (!mp_so.s[k].n) continue; float y = mp_solid_y(i, mp_so.s[k].shown); if (!memcmp(&y, xrc_mem + mp_so.at[c] + 12 * i + 4, 4)) continue;
         if (mp_trace()) fprintf(stderr, "mad1play: solid figures: the list at %x is gone\n", mp_so.at[c]); mp_so.at[c--] = mp_so.at[--mp_so.ncopy]; break; }
 }
+/* which set of the figure o there should be, of the sets from a to b */
+static int mp_solid_pick(M1Obj *o, int a, int b)
+{
+    int k, any = -1, now = -1, end = -1, c = o->anim - 1; if (o->state > 2 || (o->state == 2 && (o->stale || mv_num(o->p[11]) <= 0)) || mv_num(o->p[44]) == 0) return -1;
+    if (o->home && (mv_dist(o->pos, o->home->pos) > 6 || fabsf(mv_wrap(o->face - o->home->face)) > 3)) return -1;
+    for (k = a; k < b; k++) { if (mp_so.s[k].clip < 0) any = k; else if (mp_so.s[k].clip == c) now = k; else if (mp_so.s[k].clip == c + 1000) end = k; }
+    return end >= 0 && g_mv.now - o->animt >= mvh_anim_ms(o, o->anim) ? end : now >= 0 ? now : any;
+}
 /* once a frame, after the scripts */
 static void mp_solids(double now)
 {
-    int k, j; if (!mp_so.n) return; if (!mp_so.ncopy) { if (now < mp_so.seek && now > mp_so.seek - 1) return; mp_so.seek = now + .5; for (k = 0; k < mp_so.n; k++) mp_so.s[k].shown = 1; if (!mp_solid_find()) return; }
-    for (k = 0; k < mp_so.n; k++) {
-        M1Obj *o = mp_so.s[k].o; int want, own = 0; if (!o) { if (!(o = mp_so.s[k].o = mv_get(M1_ACTOR, mp_so.s[k].name))) continue; memcpy(mp_so.s[k].pos, o->home ? o->home->pos : o->pos, 12); }
-        for (j = 0; j < mp_so.n; j++) if (mp_so.s[j].clip == o->anim - 1 && !strcmp(mp_so.s[j].name, mp_so.s[k].name)) own = 1;          /* one set for just this animation */
-        want = mp_so.s[k].n && (mp_so.s[k].clip == o->anim - 1 || (mp_so.s[k].clip < 0 && !own)) && o->state < 3 && (o->state == 2 || mv_num(o->p[44]) != 0) && mv_dist(o->pos, mp_so.s[k].pos) < 6;
-        if (!mp_so.s[k].n || want == mp_so.s[k].shown) continue; mp_solid_check(); if (!mp_so.ncopy) return;
-        mp_so.s[k].shown = want; for (int c = 0; c < mp_so.ncopy; c++) for (int i = mp_so.s[k].first - mp_so.g; i < mp_so.s[k].first - mp_so.g + mp_so.s[k].n; i++) { float y = mp_solid_y(i, want); memcpy(xrc_mem + mp_so.at[c] + 12 * i + 4, &y, 4); }
-        if (mp_trace()) fprintf(stderr, "mad1play %8.3f [picture %u] solid %s, faces for animation %d: %s\n", g_mv.now * .001f, mad2_native_presents, mp_so.s[k].name, mp_so.s[k].clip, want ? "there" : "gone");
+    int a, b, k, j; if (!mp_so.n) return; if (!mp_so.ncopy) { if (now < mp_so.seek && now > mp_so.seek - 1) return; mp_so.seek = now + .5; for (k = 0; k < mp_so.n; k++) mp_so.s[k].shown = 1; if (!mp_solid_find()) return; }
+    for (a = 0; a < mp_so.n; a = b) {
+        for (b = a + 1; b < mp_so.n && !strcmp(mp_so.s[b].name, mp_so.s[a].name) && mp_so.s[b].clip >= 0; b++) ;
+        M1Obj *o = mp_so.s[a].o; if (!o && !(o = mp_so.s[a].o = mv_get(M1_ACTOR, mp_so.s[a].name))) continue;
+        int pick = mp_solid_pick(o, a, b), at = pick >= 0 && mp_so.s[pick].n ? mp_so.s[pick].first : -1;
+        for (k = a; k < b; k++) {
+            if (!mp_so.s[k].n) continue; for (j = a; j < k && !(mp_so.s[j].n && mp_so.s[j].first == mp_so.s[k].first); j++) ; if (j < k) continue;
+            int want = mp_so.s[k].first == at; if (want == mp_so.s[k].shown) continue; mp_solid_check(); if (!mp_so.ncopy) return;
+            for (int c = 0; c < mp_so.ncopy; c++) for (int i = mp_so.s[k].first - mp_so.g; i < mp_so.s[k].first - mp_so.g + mp_so.s[k].n; i++) { float y = mp_solid_y(i, want); memcpy(xrc_mem + mp_so.at[c] + 12 * i + 4, &y, 4); }
+            for (j = k; j < b; j++) if (mp_so.s[j].n && mp_so.s[j].first == mp_so.s[k].first) mp_so.s[j].shown = want;
+            if (mp_trace()) fprintf(stderr, "mad1play %8.3f [picture %u] solid %s, faces for animation %d: %s\n", g_mv.now * .001f, mad2_native_presents, mp_so.s[k].name, mp_so.s[k].clip, want ? "there" : "gone");
+        }
     }
 }
 #endif

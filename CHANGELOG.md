@@ -14,6 +14,8 @@
 - **First game's story: rigid things move.** Doors, manholes, the elevator, carts, totems, clams, durians, signs, tanks, the arcade's ships and every other figure without a skin stood still, whatever their animation: their joints were counted
   wrongly. An animation a script asked for now stays on until the next one, as in the original
 - **Save the Lemurs: the bridges.** Marty's kick brings them down, they carry him, and as long as they stand they are in his way
+- **First game's story: gates, doors, stalagmites, platforms, webs and parked cars are solid.** One could walk through all of them, and fall through the mushrooms and shelves one has to stand on. Gates let you through once they are open.
+- **Marty to the Rescue: crawling and sliding under things.** Marty's body stayed as high as when he stands, so low vines and branches stopped him.
 
 ## 1.0 beta 2 rc8
 

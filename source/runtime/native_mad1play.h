@@ -54,7 +54,7 @@ static void mp_walker(M1Obj *o)
     {   /* no way forward for half a second: jump */
         static float at[3]; static double t; double c = mad2_game_clock; if (c < t || mv_dist(at, o->pos) > 12) { memcpy(at, o->pos, 12); t = c; } if (c > t + .5) { if (mp_trace() > 0 && mad2_mp_walk == 1) { float u[3], v[3], N[3]; mp_at(o->pos); fprintf(stderr, "mad1play stuck, free way ahead in m:"); for (i = 0; i < 9; i++) { u[0] = o->pos[0] * mp.scale + mp.org[0]; u[1] = o->pos[1] * mp.scale + mp.org[1] + .15f + i * .5f; u[2] = o->pos[2] * mp.scale + mp.org[2]; v[0] = u[0] + 4 * dx / l; v[1] = u[1]; v[2] = u[2] + 4 * dz / l; fprintf(stderr, " %.2f", 4 * m1_ray(u, v, N)); } fprintf(stderr, "\n");
         static int once; if (!once && g_mv.now > 47000) { once = 1; for (int hy = 0; hy < 5; hy++) { static const float H[5] = {.6f, 6, 15, 40, 90}; fprintf(stderr, "mad1play wall at height %.1f:", H[hy]); for (i = -14; i <= 14; i++) { u[0] = o->pos[0] * mp.scale + mp.org[0] - 1; u[1] = v[1] = o->pos[1] * mp.scale + mp.org[1] + H[hy]; u[2] = v[2] = o->pos[2] * mp.scale + mp.org[2] + i * 2; v[0] = u[0] + 5; N[0] = N[1] = N[2] = 0; float fr = m1_ray(u, v, N); fprintf(stderr, " %.2f/%.1f", u[0] + 5 * fr, N[0]); } fprintf(stderr, "\n"); } } }
-        mad2_mp_walk = 2; if (c > t + .8) t = c; }
+        if (!getenv("MAD2_MP_NOJUMP")) mad2_mp_walk = 2; if (c > t + .8) t = c; }
     }
 }
 /* The player's character. The converter left one of Waterhole's totems awake deep below; its script Switcher.ai (230 steps in retail; the content packs put a few more in, all before step 97: mp_ss) waits in state 23 = step 24 and changes the character
@@ -572,6 +572,18 @@ static void mp_free(void)
     for (i = 0; i < 3; i++) { free(mp_file[i]); mp_file[i] = NULL; }
 }
 #include "native_mad1solid.h"
+/* A script that makes its player's box flat (Marty crawls or slides: a third of the height) makes the body of this game flat as well: it is a capsule (hkpCapsuleShape: radius +0x10, ends +0x20 and +0x30) moved up by
+ * its middle (hkpConvexTransformShape: radius +0x10, capsule +0x18, place +0x50), 1.65 m high, 0.56 m then. It gets up again where there is room above. Without this no vine or grate could be passed. */
+static void mp_crouch(M1Obj *o)
+{
+    static u32 at; static float keep[3]; static int low; u32 who, b, h, ph, s, c; const float R = .27f, H = .01f; if (!o || !o->home || !mp_body(&who, &b, &h, &ph)) return;
+    s = rd32(ph + 0x10); if (s < 0x80000000u || s >= g_heap_top || rd32(s) != 0x5a2fe344u || (c = rd32(s + 0x18)) < 0x80000000u || c >= g_heap_top || rd32(c) != 0x5a2fe6c4u) return;
+    float *S = (float *)(xrc_mem + s), *C = (float *)(xrc_mem + c); if (at != s) { at = s; low = 0; } if (low && C[4] != R) low = 0;          /* a new body in the same place */
+    int want = mv_num(o->p[38]) < .7f * mv_num(o->home->p[38]); if (want == low) return;
+    if (want) { keep[0] = C[4]; keep[1] = C[9]; keep[2] = S[21]; } else { float a[3], e[3]; memcpy(a, xrc_mem + ph + 0xd0, 12); memcpy(e, a, 12); a[1] += .3f; e[1] += keep[2] + keep[1] + keep[0]; if (m1_ray(a, e, NULL) < 1) return; }
+    float bottom = keep[2] - keep[1] - keep[0], r = want ? R : keep[0], l = want ? H : keep[1]; C[4] = S[4] = r; C[9] = l; C[13] = -l; C[11] = C[15] = r; S[21] = bottom + l + r; low = want;
+    if (mp_trace()) fprintf(stderr, "mad1play %8.3f [picture %u] the body is %.2f m high\n", g_mv.now * .001f, mad2_native_presents, 2 * (l + r));
+}
 static void mp_open(const char *dir, const float *v, int n)
 {   /* v = the lines "V" of the area file: shift, scale, box in the first game's units */
     memset(mp_song, 0, sizeof mp_song); mp_free(); memset(&mp, 0, sizeof mp); mad2_mp_fov = 0; if (n < 1 || !(v[3] > 0)) return; memcpy(mp.area, v, n * sizeof mp.area[0]); mp.nar = n; memcpy(mp.org, v, 12); mp.scale = v[3]; mad2_sb_level = 1; snprintf(mp.dir, sizeof mp.dir, "%s", dir); mp.on = 1; { static u32 no; mp.serial = ++no; } { char b[1200]; snprintf(b, sizeof b, "%s/Waterhole.area", dir); mp_solid_open(b); }
@@ -628,6 +640,7 @@ static int mad2_mad1_play(void)
         if (mp.leaving) { mad2_sb_own = 0; return 1; }
     }
     mp_solids(now);
+    mp_crouch(mp.own);
     if (mp.own) { sb_hide = 0; mad2_pose_for = 0; if (mp_figure()) { u32 who, b, h, ph; if (mp_body(&who, &b, &h, &ph)) sb_hide = h >= 0x80000000u ? rd32(h + 0x6c) : 0; mp_our[0].comb = 0; struct mp_vis *v = mp_vis(mp.own);
             (void)v; mp_dress(mp.own, dt, 1);
             if (sb_hide || mp_our[0].comb) mad2_pose_for = 1; } else mp_our[0].comb = 0; if (!mp_ownview()) { mp_camera(dt); return 1; }

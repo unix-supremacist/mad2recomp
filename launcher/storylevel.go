@@ -117,6 +117,7 @@ type m1Actor struct {
 	set         []byte // block 1: the settings of its script
 	name, model string
 	m           [16]float64
+	clips       map[int]string // the model's animations
 }
 
 func (o m1Actor) at() vec3 { return vec3{o.m[12], o.m[13], o.m[14]} }
@@ -140,7 +141,7 @@ func m1Placed(d []byte) (out []m1Actor) {
 		}
 		return string(r)
 	}
-	file, model := map[string]string{}, map[string]string{}
+	file, model, clips := map[string]string{}, map[string][]string{}, map[string]map[int]string{}
 	type prop struct {
 		class string
 		key   int
@@ -172,7 +173,8 @@ func m1Placed(d []byte) (out []m1Actor) {
 		props := map[prop][]byte{}
 		var c, class, id string
 		var x raw
-		has := false
+		has, moves := false, map[int]string{}
+		var refs []string // the files it names: model and animations in any order
 		for i := 4; i+8 <= len(b); {
 			z, k := gu32(b, i), gu32(b, i+4)
 			if z < 8 || i+z > len(b) {
@@ -192,21 +194,35 @@ func m1Placed(d []byte) (out []m1Actor) {
 				for j := range x.a.m {
 					x.a.m[j] = gf32(v, 4*j)
 				}
+			case c == "CTFBModel" && k == 3 && len(v) > 44:
+				moves[gu32(v, 0)] = guid(v[4:])
 			default:
+				if c == "CSystemCommands" && k == 0 && len(v) >= 16 {
+					refs = append(refs, string(v[:16]))
+				}
 				if _, ok := props[prop{c, k}]; !ok {
 					props[prop{c, k}] = v
 				}
 			}
 		}
 		if class == "CTFBModel" {
-			model[id] = string(props[prop{"CSystemCommands", 0}])
+			model[id], clips[id] = refs, moves
 		} else if class == "CProtoActor" && has {
 			x.a.name, x.a.set, x.model = cString(props[prop{"CProtoActor", 0}]), props[prop{"CProtoActor", 1}], props[prop{"CProtoActor", 2}]
 			acts = append(acts, x)
 		}
 	}
 	for _, x := range acts {
-		x.a.model = file[model[guid(x.model)]]
+		id := guid(x.model)
+		x.a.clips = map[int]string{}
+		for _, g := range model[id] {
+			if x.a.model == "" || !strings.HasSuffix(strings.ToLower(x.a.model), ".dff") && strings.HasSuffix(strings.ToLower(file[g]), ".dff") {
+				x.a.model = file[g]
+			}
+		}
+		for k, g := range clips[id] {
+			x.a.clips[k] = file[g]
+		}
 		out = append(out, x.a)
 	}
 	return
