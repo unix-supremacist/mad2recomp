@@ -9,6 +9,7 @@
 - **First game's story: you play Madagascar 2's animals**, with their own way of standing, running and jumping, and the first game's moves (kick, slide, roll, roar, head smash, spin) carried over to them
 - First game's story: Melman's spin up a slope no longer ends below the ground
 - First game's story: "reset" in the scripts really starts things over (peppers and minigames that come back, figures left over from scenes)
+- First game's story: after a switch at a totem (Jungle Banquet) the new character can jump, steers the right way round, and the totem works again and again
 - First game's story: cameras fade and close like an iris, scripts wait for it, and the warps in Jungle Banquet no longer send the player straight back: they arrive facing away from the warp, and the body really goes along
 
 ## 1.0 beta 2 rc8

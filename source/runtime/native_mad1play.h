@@ -591,7 +591,7 @@ static void mp_dress(M1Obj *o, float dt, int mine)
 static int mad2_mad1_play(void)
 {   /* 1 = this level is played by the first game's scripts */
     if (!mp.on || !mad2_ml.on) { if (mp.run > 0) { mp_pl_off(); memset(mp_our, 0, sizeof mp_our); mad2_sb_silence(); mad2_sb_own = 0; mp.run = 0; mad2_mp_fov = 0; } return 0; }
-    if (mp_trace() > 1) { static double t; if (mad2_game_clock > t + 2 || mad2_game_clock < t) { t = mad2_game_clock; fprintf(stderr, "mad1play: clock %.1f, ground checks %lu, run %d, paused %d\n", t, mad2_oob.n_calls, mp.run, mad2_paused()); } }
+    if (mp_trace() > 1) { static double t; if (mad2_game_clock > t + 2 || mad2_game_clock < t) { t = mad2_game_clock; fprintf(stderr, "mad1play: clock %.1f, ground checks %lu, run %d, paused %d\n", t, mad2_oob.n_calls, mp.run, mad2_paused()); for (int i = 0; g_mv.players && i < g_mv.players->nit; i++) { M1Obj *o = g_mv.players->it[i]; fprintf(stderr, "mad1play: player %d %s state %d pad %d frozen %d gms %u mode %d swno %d is <%s>\n", i, o->name, o->state, o->pad, o->frozen, o->gms, g_mv.mode[g_mv.level], mp_swno, mp_char()); } } }
     if (!mp.run) { u32 who, b, h, ph; static double t0; if (!mad2_sb_player(&who, &b, &h, &ph) || mad2_game_clock < t0) { t0 = mad2_game_clock; return 1; } if (mad2_game_clock < t0 + 1.5) return 1; t0 = 0; mp_start(); } if (mp.run < 0) return 1; mad2_sb_volumes(); double now = mad2_game_clock; float dt = (float)(now - mp.last); mp.last = now; if (dt < 0) dt = 0;
     if (mad2_paused()) { mad2_mp_own = 0; mad2_sb_own = 0; mp.was = 0xffff; sb_pause = 2; return 1; }
     if (dt <= 0) return 1; if (dt > .1f) dt = .1f; sb_hush = 1; sb_pause = 0; g_sink_extra = 1; mad2_sb_own = 1;

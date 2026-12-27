@@ -484,7 +484,8 @@ static int mv_exec(void)
             if (o) { o->who[o->whon++ & 7] = g_mv.self; o->who[o->whon++ & 7] = g_mv.me; mvh_play_sound(o); } return r->flags & 7;
         case O_STOP: o = mv_resolve(mv_u32(d), &s) ? mv_deref(s.o) : 0; if (o && o->kind == M1_SET) { for (i = 0; i < o->nit; i++) mvh_stop_sound(mv_deref(o->it[i])); } else mvh_stop_sound(o); return r->flags & 7;
         case O_CUT: return mv_cut(d[0]) ? mv_block(r) : mv_skip(r);
-        case O_PLAYER: if (g_mv.self && g_mv.self->kind == M1_ACTOR) { if (g_mv.self->state >= 2) mv_activate(g_mv.self); g_mv.self->state = 0; b = mv_resolve(mv_u32(d), &s) ? mv_deref(s.o) : 0; g_mv.self->pad = b && !strstr(b->name, "no controller"); mvh_player(g_mv.self); } return r->flags & 7;
+        case O_PLAYER: if (g_mv.self && g_mv.self->kind == M1_ACTOR) { if (g_mv.self->state >= 2) mv_activate(g_mv.self); g_mv.self->state = 0; b = mv_resolve(mv_u32(d), &s) ? mv_deref(s.o) : 0; g_mv.self->pad = b && !strstr(b->name, "no controller"); mv_add(g_mv.players, g_mv.self);          /* at once, also when somebody else gives the command (0x42e530): after a switch at a totem nobody was the player */
+            mvh_player(g_mv.self); } return r->flags & 7;
         case O_FOV: {
             int e1, e2, q = 0; o = g_mv.self; h = 0;
             for (e1 = 5; e1 <= 11 && !q; e1 += 6) for (e2 = 5; e2 <= 11 && !q; e2 += 6) { int w = e1 + e2 + 4, l = r->len - w - 2, x; if ((e1 == 11 && d[0] != 2) || (e2 == 11 && d[e1] != 2) || (l != 5 && l != 11) || d[w] > 5 || d[r->len - 1] > 1) continue; x = (int)(mv_u32(d + e1 + e2) >> 14); if (!(x < g_mv.sc->next || (x >= 0x3fc0d && x - 0x3fc0d < g_mv.sc->nloc) || x >= 0x3fffa)) continue; q = 1;
