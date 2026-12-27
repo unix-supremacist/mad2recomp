@@ -747,6 +747,7 @@ static int mad2_env_on(const char *name);
 #include "native_oobwarp.h"
 #include "native_tick60.h"
 #include "native_charswitch.h"
+#include "native_objects.h"
 static void mad2_mouse_apply_capture(void);
 #include "native_menu.h"
 

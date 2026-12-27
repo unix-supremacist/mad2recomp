@@ -70,7 +70,7 @@ typedef struct {
     char file[256];
     int ref_init;
     int ref_frame;
-    int ref_hud;
+    int ref_hud, ref_unload;
     int errors;
     int enabled;
     int loaded;
@@ -1722,11 +1722,16 @@ static void mad2_lua_unload_slot(lua_State *L, int mi) {
     if (mi < 0 || mi >= g_lua.nmods) return;
     Mad2LuaMod *m = &g_lua.mods[mi];
     if (L) {
+        if (m->ref_unload != LUA_NOREF) {          /* its last word: what it changed in the game's memory goes back */
+            int prev = g_lua.current_mod_index; g_lua.current_mod_index = mi; lua_rawgeti(L, LUA_REGISTRYINDEX, m->ref_unload);
+            if (lua_pcall(L, 0, 0, 0) != LUA_OK) mad2_lua_report(L, m->id, "on_unload");
+            g_lua.current_mod_index = prev; luaL_unref(L, LUA_REGISTRYINDEX, m->ref_unload);
+        }
         if (m->ref_init != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, m->ref_init);
         if (m->ref_frame != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, m->ref_frame);
         if (m->ref_hud != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, m->ref_hud);
     }
-    m->ref_init = m->ref_frame = m->ref_hud = LUA_NOREF;
+    m->ref_init = m->ref_frame = m->ref_hud = m->ref_unload = LUA_NOREF;
     mad2_lua_clear_pages_for_mod(L, mi);
     mad2_lua_clear_subs_for_mod(L, mi);
     mad2_lua_clear_overrides_for_mod(mi);
@@ -1759,7 +1764,7 @@ static void mad2_lua_install_def(lua_State *L, int def_ref, int mi, const char *
     Mad2LuaMod *m = &g_lua.mods[mi];
     if (m->loaded) mad2_lua_unload_slot(L, mi);
     memset(m, 0, sizeof *m);
-    m->ref_init = m->ref_frame = m->ref_hud = LUA_NOREF;
+    m->ref_init = m->ref_frame = m->ref_hud = m->ref_unload = LUA_NOREF;
 
     lua_rawgeti(L, LUA_REGISTRYINDEX, def_ref);
     int top = lua_gettop(L);
@@ -1777,6 +1782,8 @@ static void mad2_lua_install_def(lua_State *L, int def_ref, int mi, const char *
     if (lua_isfunction(L, -1)) m->ref_frame = luaL_ref(L, LUA_REGISTRYINDEX); else lua_pop(L, 1);
     lua_getfield(L, -1, "on_hud");
     if (lua_isfunction(L, -1)) m->ref_hud = luaL_ref(L, LUA_REGISTRYINDEX); else lua_pop(L, 1);
+    lua_getfield(L, -1, "on_unload");
+    if (lua_isfunction(L, -1)) m->ref_unload = luaL_ref(L, LUA_REGISTRYINDEX); else lua_pop(L, 1);
 
     lua_getfield(L, -1, "page");
     if (!lua_isnil(L, -1)) mad2_lua_add_page(L, -1, mi, m->name);
@@ -1859,7 +1866,7 @@ static void mad2_lua_load_file(lua_State *L, const char *path, const char *stem)
     snprintf(name, sizeof name, "%s", id); if (text) mad2_lua_text_field(text, "name", name, sizeof name);
     free(text);
     if (!mad2_lua_is_enabled_id(id)) {      /* only an entry in the list */
-        Mad2LuaMod *m = &g_lua.mods[g_lua.nmods++]; memset(m, 0, sizeof *m); m->ref_init = m->ref_frame = m->ref_hud = LUA_NOREF;
+        Mad2LuaMod *m = &g_lua.mods[g_lua.nmods++]; memset(m, 0, sizeof *m); m->ref_init = m->ref_frame = m->ref_hud = m->ref_unload = LUA_NOREF;
         snprintf(m->id, sizeof m->id, "%s", id); snprintf(m->name, sizeof m->name, "%s", name); snprintf(m->file, sizeof m->file, "%s.lua", stem);
         return;
     }
@@ -2101,13 +2108,7 @@ static int lua_fx_set(lua_State *L) {
 }
 static int lua_fx_names(lua_State *L) { lua_newtable(L); for (int i = 0; i < FX_N; i++) { lua_pushstring(L, mad2_fx_all[i].name); lua_rawseti(L, -2, i + 1); } lua_pushstring(L, "hold"); lua_rawseti(L, -2, FX_N + 1); return 1; }
 static const luaL_Reg mad2_lua_fx_funcs[] = { {"set", lua_fx_set}, {"names", lua_fx_names}, {NULL, NULL} };
-/* a level is being played: no title, no menu, not paused, no scene */
-static int lua_ml_in_play(lua_State *L) {
-    static u32 o, s; static double next; int scene = 0;
-    if (o && o < g_heap_top - 0x40u && rd32(o + 8) == s && s < g_heap_top - 16u && !memcmp(xrc_mem + s, "Cutscene State", 15)) scene = (s32)rd32(o + 0x24) > 0;
-    else { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); double now = t.tv_sec + t.tv_nsec / 1e9; if (now >= next) { next = now + 2; o = mad2_cv_find("Cutscene State", 0xffff, &s); if (o) scene = (s32)rd32(o + 0x24) > 0; } }
-    lua_pushboolean(L, g_mouse_capture_want && !scene && !mad2_paused()); return 1;
-}
+static int lua_ml_in_play(lua_State *L) { lua_pushboolean(L, mad2_in_play()); return 1; }
 /* modloader.time_scale(x): the game's time runs x times as fast (0.2 to 4), 1 = as always */
 static int lua_ml_time_scale(lua_State *L) { if (!lua_isnoneornil(L, 1)) { float x = (float)luaL_checknumber(L, 1); mad2_time_scale = x < .2f ? .2f : x > 4 ? 4 : x; mad2_fx.scale_mod = g_lua.current_mod_index; } lua_pushnumber(L, mad2_time_scale); return 1; }
 /* modloader.files(folder): the names in mods/data/folder; the folder is made when it is not there */

@@ -61,13 +61,16 @@ static void ch_consider(u32 a) {
     if ((kind == CH_OTHER && !mad2_ch.all) || mad2_ch.n >= CH_MAX) return;
     struct ch_one *c = &mad2_ch.c[mad2_ch.n++]; c->a = a; c->kind = kind; c->failed = ch_in(mad2_ch.failed, mad2_ch.nfailed, a); snprintf(c->name, sizeof c->name, "%s", *nm ? nm : "(unnamed)"); snprintf(c->script, sizeof c->script, "%s", sp);
 }
-static void ch_scan(void) {      /* all placements the engine manages (three passes, each a list by class of lists), and the lists of actors */
-    mad2_ch.gen++; mad2_ch.n = 0; mad2_ch.cam = 0; u32 r = ch_rd(mad2_ch.resolver);
-    if (r) for (u32 o = 0x1c; o <= 0x28; o += 4) { u32 l = ch_rd(r + o); int n = ch_count(l); for (int i = 0; i < n; i++) ch_consider(ch_get(l, i)); }
+static void ch_walk(void (*f)(u32)) {      /* all placements the engine manages (three passes, each a list by class of lists), and the lists of actors; one can come twice */
+    u32 r = ch_rd(mad2_ch.resolver);
+    if (r) for (u32 o = 0x1c; o <= 0x28; o += 4) { u32 l = ch_rd(r + o); int n = ch_count(l); for (int i = 0; i < n; i++) f(ch_get(l, i)); }
     if (mad2_place_mgr && t60_ok(mad2_place_mgr, 0x30)) for (int k = 0; k < 3; k++) {
         u32 out = ch_rd(mad2_place_mgr + 0x10 + 4 * k); int n = ch_count(out); if (n > 512) n = 512;
-        for (int i = 0; i < n; i++) { u32 sub = ch_get(out, i); int m = ch_count(sub); for (int j = 0; j < m; j++) ch_consider(ch_get(sub, j)); }
+        for (int i = 0; i < n; i++) { u32 sub = ch_get(out, i); int m = ch_count(sub); for (int j = 0; j < m; j++) f(ch_get(sub, j)); }
     }
+}
+static void ch_scan(void) {
+    mad2_ch.gen++; mad2_ch.n = 0; mad2_ch.cam = 0; ch_walk(ch_consider);
     qsort(mad2_ch.c, mad2_ch.n, sizeof *mad2_ch.c, ch_cmp);
     if (mad2_ch.last && !ch_known(mad2_ch.last)) mad2_ch.last = 0;
 }

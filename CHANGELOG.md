@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0 beta 2 rc8
+
+- New cheats **Coin, Monkey, Durian, Cub and Fruit Repulser**, the reverse of the magnets: the things run away from you, slower than you run and not for ever. Codes: the magnet's code backwards. Also in Duty Free and in pause > Extras;
+  of a magnet and its repulser the one switched on last works
+- Chaos Mode shuffles textures, texts and sounds for a while without the shuffle mods being switched on
+
 ## 1.0 beta 2 rc7
 
 - **Windows: "Game failed to start (code 2)"**, always on some PCs and now and then on others: Windows, or the program itself, already used memory that the game needs at fixed places. They are now claimed before anything

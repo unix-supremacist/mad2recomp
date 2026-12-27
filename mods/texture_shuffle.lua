@@ -46,7 +46,7 @@ end
 local function save_config()
     local f = io.open(CONFIG, "w")
     if not f then return end
-    for _, k in ipairs(OPTIONS) do f:write(k, "=", g[k] and 1 or 0, "\n") end
+    for _, k in ipairs(OPTIONS) do f:write(k, "=", (g.kept or g)[k] and 1 or 0, "\n") end
     f:close()
 end
 
@@ -139,7 +139,7 @@ end
 function mod.init()
     math.randomseed(os.time(), modloader.time_ms())
     load_config()
-    require("effects").dealers.textures = { ready = any, deal = function() restore(); g.total, g.times = 0, { modloader.time_ms() } end }
+    require("effects").dealers.textures = { mod = mod, ready = any, deal = function() restore(); g.total, g.times = 0, { modloader.time_ms() } end }
     if any() then g.times = { modloader.time_ms() } end
     -- a new level: its objects come a little later, on a slow disk much later
     modloader.on("file_open", function(path)
@@ -164,6 +164,32 @@ function mod.on_frame()
     end
 end
 
+-- For the Chaos Mode: everything shuffled for a while, whatever is set here; nothing is saved.
+function mod.for_a_while(on)
+    if on and not g.kept then
+        g.kept = {}
+        for _, k in ipairs(OPTIONS) do g.kept[k] = g[k] end
+        g.scenery, g.models = true, true
+    elseif not on and g.kept then
+        for k, v in pairs(g.kept) do g[k] = v end
+        g.kept = nil
+    end
+    restore()
+    g.total, g.times = 0, any() and { modloader.time_ms() } or {}
+end
+
+-- A copy that only the Chaos Mode uses: what is set for the mod itself is not meant for it.
+function mod.hosted()
+    for _, k in ipairs(OPTIONS) do g[k] = false end
+    g.times = {}
+end
+
+function mod.on_unload()
+    local d = require("effects").dealers
+    if d.textures and d.textures.mod == mod then d.textures = nil end
+    restore()
+end
+
 local LABELS = { scenery = "Scenery", models = "Characters and objects", mix = "Mix the two with each other" }
 function mod.page_render(ui)
     ui.section("Texture Shuffle")
@@ -172,6 +198,7 @@ function mod.page_render(ui)
         local v = ui.checkbox_row(LABELS[k], g[k])
         if v ~= g[k] then
             g[k] = v
+            if g.kept then g.kept[k] = v end
             save_config()
             restore()
             g.total, g.status = 0, any() and "waiting for a level" or "off"

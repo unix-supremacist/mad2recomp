@@ -126,13 +126,23 @@ add("world", "Teleport", "Teleported", { start = function() world.teleport() end
 add("world", "Mangoes", "Another Number of Mangoes", { start = function() world.mangoes() end, ready = world.mangoes_ready, show = 3000, weight = 6 })
 add("world", "Objects", "Things Changed Places", { start = function() world.objects() end, show = 3000, weight = 4 })
 
--- Shuffles: the shuffle mods deal anew, when they are on ------------------------------------------------------------------------------------
-local function shuffle(name, display, key)
-    local d = function() return Effects.dealers[key] end
-    add("shuffle", name, display, { start = function() if d() then d().deal() end end, ready = function() return d() and d().ready() end, show = 3000, weight = 6 })
+-- Shuffles: done by the shuffle mods. One that is switched on deals anew, for good; without it a copy of it works for the time of the effect ----
+local own = {}
+local function shuffle(name, display, key, file)
+    add("shuffle", name, display, { min_ms = 15000, max_ms = 30000, weight = 6, start = function(e)
+        local d = Effects.dealers[key]
+        if d and d.ready() then d.deal(); return end
+        if not d and own[key] == nil then
+            local ok, m = pcall(dofile, (modloader.data_path(""):gsub("data[/\\]*$", "")) .. file)
+            own[key] = ok and type(m) == "table" and m or false
+            if own[key] then m.init(); m.hosted() else log("Chaos Mode: " .. file .. " is not there") end
+            d = Effects.dealers[key]
+        end
+        if d then e.with = d.mod; d.mod.for_a_while(true) end
+    end, stop = function(e) if e.with then e.with.for_a_while(false); e.with = nil end end })
 end
-shuffle("Textures", "New Textures", "textures")
-shuffle("Texts", "New Texts and Sounds", "texts")
+shuffle("Textures", "New Textures", "textures", "texture_shuffle.lua")
+shuffle("Texts", "New Texts and Sounds", "texts", "text_sound_shuffle.lua")
 
 -- Jumpscares: pictures of your own from mods/data/jumpscares (.bmp) -------------------------------------------------------------------------
 add("scare", "Jumpscare", "!", { start = function(e) e.pic = one(S.pics) end, stop = function(e) e.pic = nil end, ready = function() return #S.pics > 0 end, min_ms = 500, max_ms = 1500, weight = 8 })
@@ -189,6 +199,7 @@ function mod.on_frame(dt)
     local play = modloader.in_play()
     if play then S.clock = S.clock + step end
     effects.tick(S.clock); world.tick(now)
+    for _, m in pairs(own) do if m then m.on_frame() end end
     if play and cfg.on then
         S.wait = (S.wait or pause_ms()) - step
         if S.wait <= 0 then S.wait = pause_ms(); if #effects.active() < cfg.most then local e = next_one(); if e then trigger(e) end end end
@@ -210,6 +221,8 @@ function mod.on_frame(dt)
     if scale ~= S.scaled then modloader.time_scale(scale); S.scaled = scale end
     S.play = play
 end
+
+function mod.on_unload() effects.clear_all() end
 
 local CORNERS = { "Top left", "Top right", "Bottom left", "Bottom right" }
 function mod.on_hud(hud, w, h)

@@ -43,13 +43,15 @@ half = e.value('Launch_Half', 0, src=u7); new['Launch_Half'] = 'Launch_Half'    
 STORY = {'Story_Island': 'Save Point Island Fever', 'Story_Launch': 'Save_Point_P2L', 'Story_Climb': 'Alex_Platforming_Pt'}
 story_own = {k: e.value(k, 0, src=e.one('ValueInfo', n)) for k, n in STORY.items()}; new.update({k: k for k in STORY}); story_here = e.value('Story_Here', 0, src=u7); new['Story_Here'] = 'Story_Here'
 more('Cub_Magnet', 'Cheat_CubMagnet'); more('Fruit_Magnet', 'Cheat_FruitMagnet')      # (build_pull.py)
+REPULSERS = ['Coin', 'Monkey', 'Durian', 'Cub', 'Fruit']
+for k in REPULSERS: more(k + '_Repulser', f'Cheat_{k}Repulser')      # (native_objects.h)
 album = e.one('ValueInfo', 'DF_Photo_Album')
 for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
 for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
     try: sc = e.script(u.name(si))
     except (Exception, SystemExit): continue
     pc = e.pcs(sc, 'OpChangeMembership', mirror)
-    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes', 'Cub_Magnet', 'Fruit_Magnet'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes', 'Cub_Magnet', 'Fruit_Magnet'] + [n + '_Repulser' for n in REPULSERS] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
 # pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
 item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
 one = None; done = 0
