@@ -86,6 +86,9 @@ static Mad2TexBind mad2_tex_ring[32];
 static unsigned mad2_tex_ring_pos;
 
 static void mad2_native_note_vtable(u32 obj, unsigned kind);
+static int mad2_bb_now;      /* save the next picture (MAD2_D3D_DUMP_BB) */
+static unsigned mad2_pad_or;      /* buttons held down by native_bench.h */
+static double mad2_clock_ahead;      /* seconds the clocks of the game are ahead of the real one (native_bench.h hurries it; 0 for players) */
 static int mad2_native_is_target(u32 t);
 static int mad2_native_kind(u32 obj) {
     for (unsigned h = mad2_native_hslot(obj), k; (k = __atomic_load_n(&mad2_native_hash[h], __ATOMIC_ACQUIRE)); h = (h + 1) & 262143u) {
@@ -1116,6 +1119,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
         static unsigned bb;
         const char *bat = getenv("MAD2_D3D_DUMP_BB_AT");   /* dump only the frame with this Present number */
         int hit = !bat && bb < 2;
+        if (mad2_bb_now) { mad2_bb_now = 0; hit = 1; }
         for (const char *q = bat; q && *q && !hit;) { char *e; if (strtoul(q, &e, 10) == mad2_native_presents) hit = 1; if (e == q) break; q = *e == ',' ? e + 1 : e; }   /* a comma list */
         if (hit) {
             u32 srf = 0;

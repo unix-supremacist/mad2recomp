@@ -3128,7 +3128,7 @@ static u64 mad2_qpc(void) {   /* QueryPerformanceCounter, 10 MHz: see imported()
     u64 raw = (u64)ts.tv_sec * 10000000ull + (u64)ts.tv_nsec / 100ull;
     u64 b = __atomic_load_n(&qpc_base, __ATOMIC_ACQUIRE);
     if (!b) { u64 want = raw - (raw > 10000000ull ? 10000000ull : 0); __atomic_compare_exchange_n(&qpc_base, &b, want, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); if (!b) b = want; }
-    return raw - b;
+    return raw - b + (u64)(mad2_clock_ahead * 1e7);
 }
 /* imported() tests s->name against ~300 literals with strcasecmp on every import call (was ~27% of CPU in
  * libc locale checks). Reject on the first character before falling back to libc. */
@@ -3993,7 +3993,7 @@ static void imported(XCtx *c, unsigned i) {
          * this. A frozen or synthetic value stalls every time-based path. */
         struct timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
-        c->eax = (u32)((u64)ts.tv_sec * 1000ull + (u64)ts.tv_nsec / 1000000ull);
+        c->eax = (u32)((u64)ts.tv_sec * 1000ull + (u64)ts.tv_nsec / 1000000ull + (u64)(mad2_clock_ahead * 1e3));
         pop_args(c, 0);
         return;
     }

@@ -470,7 +470,7 @@ static int mad2_winmm_import(XCtx *c, Import *s) {
 
     /* ============ WINMM: time services ============ */
     if (!strcasecmp(s->dll, "WINMM.dll") && !strcasecmp(n, "timeGetTime")) {
-        c->eax = (u32)mad2_now_ms();
+        c->eax = (u32)(mad2_now_ms() + (u64)(mad2_clock_ahead * 1e3));
         pop_args(c, 0);
         return 1;
     }

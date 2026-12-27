@@ -526,6 +526,7 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
             if (ev[i].m & 0x80000) mad2_xi_put16(state + 10, (u16)-32767);
         }
     }
+    if (mad2_pad_or && index == 0) { mad2_kb_used = 0; mask |= (u16)mad2_pad_or; mad2_xi_put16(state + 4, mask); }      /* native_bench.h */
     { extern int mad2_mg_hold; if (mad2_mg_hold && index == 0) { mask |= 0x2000; mad2_xi_put16(state + 4, mask); } }          /* test: B from the golf teleporter on (MAD2_GOLFHOLD) */
     { extern int mad2_mp_walk; extern s16 mad2_mp_walkto[2]; if (mad2_mp_walk && index == 0) { mad2_kb_used = 0; mad2_xi_put16(state + 8, (u16)mad2_mp_walkto[0]); mad2_xi_put16(state + 10, (u16)mad2_mp_walkto[1]); if (mad2_mp_walk == 2) { mask |= 0x1000; mad2_xi_put16(state + 4, mask); } } }          /* test walker (native_mad1play.h) */
     /* Diagnostic: force a pad direction from the environment, to prove whether
