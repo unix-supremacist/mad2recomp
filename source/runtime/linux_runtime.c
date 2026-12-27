@@ -8882,6 +8882,19 @@ void xrc_dump_ring(u32 target) {
     }
 }
 
+#ifdef MAD2_KEEP_CHECK /* launcher/keep.go: a register that a function only saves and gives back was used or changed after all */
+void mad2_keep_bad(XCtx *c, const char *fn, const char *what, u32 target, u32 is, u32 should) {
+    static struct { const char *fn, *what; u32 target; } seen[400];
+    static int n;
+    (void)c;
+    int k = 0;
+    while (k < n && (seen[k].fn != fn || seen[k].what != what || seen[k].target != target)) k++;
+    if (k < n || n >= 400) return;
+    seen[n].fn = fn; seen[n].what = what; seen[n++].target = target;
+    fprintf(stderr, "mad2-keep: %s: %s (%08x): %08x instead of %08x\n", fn, what, target, is, should);
+}
+#endif
+
 void xrc_bad_return(XCtx *c, u32 target) {
     fprintf(stderr, "mad2-runtime: bad return from %08x (eip %08x) esp=%08x\n", target, c->eip, c->esp);
     fprintf(stderr, "  ctx: eax=%08x ecx=%08x edx=%08x ebx=%08x si=%08x di=%08x bp=%08x\n",

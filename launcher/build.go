@@ -402,6 +402,7 @@ func translate(ctx context.Context, root string, names []string, images map[stri
 	sort.Ints(ns)
 	h := sha256.New()
 	fmt.Fprintln(h, bindVersion, bindTiny, ns, hooked)
+	fmt.Fprintln(h, keepVersion, keepMode())
 	for _, n := range names {
 		k, err := translateModule(ctx, root, n, images[n], "")
 		if err != nil {
@@ -429,6 +430,9 @@ func translate(ctx context.Context, root string, names []string, images map[stri
 	}
 	if len(old) == len(names) {
 		return nil
+	}
+	if _, err := keepRegisters(filepath.Join(root, "build", "gen"), images, not, func(n string) bool { return old[n] }, jobs); err != nil {
+		return err
 	}
 	if err := bindImports(root, images, func(n string) bool { return old[n] }, jobs); err != nil {
 		return err
@@ -594,6 +598,9 @@ func compileUnits(root string, t buildTarget, modules []string) ([]unit, error) 
 	}
 	base := append(cc, "-fno-strict-aliasing", "-fwrapv", "-w", "-ffunction-sections", "-fdata-sections")
 	game := append(append([]string{}, base...), "-ffp-contract=off", "-fno-delete-null-pointer-checks", "-DMAD2_NATIVE32=1", map[bool]string{true: "-DXRC_FIXED_BASE=0", false: "-DXRC_NO_FIXED_BASE"}[t.android == ""])
+	if keepMode() == "check" {
+		game = append(game, "-DMAD2_KEEP_CHECK")
+	}
 	for _, d := range []string{"XRC/include", "XRC/examples/linux-i386/runtime", "runtime", "third_party/include", "third_party/include/vkd3d"} {
 		game = append(game, "-I", filepath.Join(src, filepath.FromSlash(d)))
 	}

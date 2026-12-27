@@ -1381,6 +1381,29 @@ XRC_COLDFN void xrc_preempt_n(XCtx *c);
 XRC_COLDFN void xrc_bad_return(XCtx *c, u32 target);
 /* an import call the stack balance took to pop N (xrc_translator x_imp_n) left esp elsewhere: fatal */
 XRC_COLDFN void xrc_imp_bad(XCtx *c, u32 slot, u32 site);
+/* ebx ebp esi edi that a function only saves and gives back (launcher/keep.go): XCtx keeps the caller's value all the time (the function's
+ * x_sm_ and x_fm_ leave the register out), so the push only moves the stack pointer and the pop takes the value from XCtx.
+ * XRC_KESP: the stack pointer after a call, which the translation could work out.
+ * MAD2_KEEP_CHECK (MAD2_KEEP=check): marks instead of the values in XCtx during calls and in the saved place; a called function that uses or
+ * changes one, or code that looks at the saved value, is reported. */
+#ifdef MAD2_KEEP_CHECK
+XRC_COLDFN void mad2_keep_bad(XCtx *c, const char *fn, const char *what, u32 target, u32 is, u32 should);
+enum { x_kv_ = 0 };
+#define XRC_KMARK_(r) (0xbad00000u | (u32)(#r[2] == 'x' ? 1 : #r[1] == 'b' ? 2 : #r[1] == 's' ? 3 : 4))
+#define XRC_KSAVE(r) if (r_##r != c->r) mad2_keep_bad(c, __func__, "saves its own " #r, 0, (u32)r_##r, c->r); r_esp -= 4; MX32(r_esp) = XRC_KMARK_(r) + 16u;
+#define XRC_KREST(r) if (MX32(r_esp) != XRC_KMARK_(r) + 16u && MX32(r_esp) != c->r /* (somebody reads it there: it was written) */) mad2_keep_bad(c, __func__, "another saved " #r, 0, MX32(r_esp), XRC_KMARK_(r) + 16u); r_esp += 4; r_##r = c->r;
+#define XRC_KESP(n) if ((u32)r_esp != (u32)(x_s_ + (n))) mad2_keep_bad(c, __func__, "stack", x_ra_, (u32)r_esp, (u32)(x_s_ + (n))); r_esp = x_s_ + (n);
+#define XRC_KIN1_(b, r) u32 k##r##_ = c->r; if (x_kv_ & (b)) c->r = XRC_KMARK_(r);
+#define XRC_KOUT1_(b, r, t) if (x_kv_ & (b)) { if (c->r != XRC_KMARK_(r)) mad2_keep_bad(c, __func__, "called function changes " #r, (t), c->r, XRC_KMARK_(r)); c->r = k##r##_; }
+#define XRC_KEEP_IN_ XRC_KIN1_(8, ebx) XRC_KIN1_(0x10, ebp) XRC_KIN1_(0x20, esi) XRC_KIN1_(0x40, edi)
+#define XRC_KEEP_OUT_(t) XRC_KOUT1_(8, ebx, t) XRC_KOUT1_(0x10, ebp, t) XRC_KOUT1_(0x20, esi, t) XRC_KOUT1_(0x40, edi, t)
+#else
+#define XRC_KSAVE(r) r_esp -= 4;
+#define XRC_KREST(r) r_esp += 4; r_##r = c->r;
+#define XRC_KESP(n) r_esp = x_s_ + (n);
+#define XRC_KEEP_IN_
+#define XRC_KEEP_OUT_(t)
+#endif
 #define XRC_PREEMPT_N 64u
 #ifdef MAD2_NATIVE32 /* no GIL here: xrc_gil_waiters is never set (linux_runtime.c, win32_runtime.c), and the check stood at every call site (instruction cache) */
 #define XRC_PREEMPT() {}
@@ -1416,10 +1439,10 @@ void xrc_imp_enter(u32 slot);
 extern volatile int xrc_gil_waiters;
 void xrc_preempt(void);
 void xrc_bad_return(XCtx *c, u32 target);
-#define XCALL(tgt) { static XIc ic_ = {0xffffffffull}; u32 t_ = (tgt); r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL \
+#define XCALL(tgt) { static XIc ic_ = {0xffffffffull}; u32 t_ = (tgt); r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL XRC_KEEP_IN_ \
 	{ unsigned long long w_ = __atomic_load_n(&ic_.w, __ATOMIC_RELAXED); \
 	if (__builtin_expect((u32)w_ == t_, 1)) { XRC_PREEMPT() XRC_FN_OF(w_ >> 32)(c); } \
-	else xrc_dispatch_ic(c, t_, &ic_); } XRC_FILL }
+	else xrc_dispatch_ic(c, t_, &ic_); } XRC_KEEP_OUT_(t_) XRC_FILL }
 #endif
 #define XCALLX(tgt, kin_, kout_) { if ((kin_) >= 1) c->fa[0] = x_fa[0]; if ((kin_) >= 2) c->fa[1] = x_fa[1]; XCALL(tgt) if ((kout_) >= 1) x_fret = c->st0; }
 /* the guest xmm registers a function uses are its locals X[k] (registers to the C compiler: nothing aliases them),
@@ -1460,8 +1483,8 @@ void xrc_abi_violation(u32 target, u32 ra, unsigned mask);
 #else
 #define XRC_ABI_NOTE(tgt)
 #endif
-#define XCALLD(tgt, fn) { r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL XRC_PREEMPT() XRC_DS_PUSH(tgt) fn(c); XRC_DS_POP() \
-	if (XRC_UNL(c->eip != x_ra_)) xrc_bad_return(c, (tgt)); XRC_ABI_NOTE(tgt) XRC_FILL }
+#define XCALLD(tgt, fn) { r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL XRC_KEEP_IN_ XRC_PREEMPT() XRC_DS_PUSH(tgt) fn(c); XRC_DS_POP() \
+	if (XRC_UNL(c->eip != x_ra_)) xrc_bad_return(c, (tgt)); XRC_KEEP_OUT_(tgt) XRC_ABI_NOTE(tgt) XRC_FILL }
 /* the backward jump of a call-free loop with an atomic in it (xchg / lock / pause: a spin lock): the GIL to a waiting
  * thread, which may be the one holding the lock (without this the spinner keeps the GIL forever: a deadlock) */
 void xrc_spin_yield(void);
@@ -1498,8 +1521,8 @@ void xrc_spin_yield(void);
 #else
 #define XRC_ABI_NOTE_K(tgt, m_)
 #endif
-#define XCALLDK(tgt, fn, m_) { r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL if (!((m_) & 0x200)) XRC_PREEMPT() XRC_DS_PUSH(tgt) fn(c); XRC_DS_POP() \
-	if (!((m_) & 0x100) && XRC_UNL(c->eip != x_ra_)) xrc_bad_return(c, (tgt)); XRC_ABI_NOTE_K(tgt, m_) XRC_FILL_K(m_) }
+#define XCALLDK(tgt, fn, m_) { r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL XRC_KEEP_IN_ if (!((m_) & 0x200)) XRC_PREEMPT() XRC_DS_PUSH(tgt) fn(c); XRC_DS_POP() \
+	if (!((m_) & 0x100) && XRC_UNL(c->eip != x_ra_)) xrc_bad_return(c, (tgt)); XRC_KEEP_OUT_(tgt) XRC_ABI_NOTE_K(tgt, m_) XRC_FILL_K(m_) }
 #define XCALLXDK(tgt, kin_, kout_, fn, m_) { if ((kin_) >= 1) c->fa[0] = x_fa[0]; if ((kin_) >= 2) c->fa[1] = x_fa[1]; XCALLDK(tgt, fn, m_) if ((kout_) >= 1) x_fret = c->st0; }
 /* the direct-call entry (xrc_translator x_dabi_on): a stack-balanced function F is xd_F(c, esp) -> eax as well as xf_F(c),
  * its wrapper. XCALLRDK calls xd_F: esp goes in the argument, eax comes back as the result, and nothing stores esp,
@@ -1520,8 +1543,8 @@ void xrc_spin_yield(void);
  * its first sync point -- XCtx has them right after the call, whatever the callee did) */
 #define XRC_SPILL_REGS_R { if (XRC_SM_ & 1) c->eax = r_eax; \
 	if (XRC_SM_ & 8) c->ebx = r_ebx; if (XRC_SM_ & 0x10) c->ebp = r_ebp; if (XRC_SM_ & 0x20) c->esi = r_esi; if (XRC_SM_ & 0x40) c->edi = r_edi; }
-#define XCALLRDK(tgt, fn, m_) { r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL_REGS_R if (!((m_) & 0x200)) XRC_PREEMPT_D() XRC_DS_PUSH(tgt) \
-	r_eax = fn(c, r_esp, r_ecx, r_edx); XRC_DS_POP() XRC_ABI_NOTE_K(tgt, m_) XRC_FILL_KD(m_) }
+#define XCALLRDK(tgt, fn, m_) { r_esp -= 4; MX32(r_esp) = x_ra_; XRC_SPILL_REGS_R XRC_KEEP_IN_ if (!((m_) & 0x200)) XRC_PREEMPT_D() XRC_DS_PUSH(tgt) \
+	r_eax = fn(c, r_esp, r_ecx, r_edx); XRC_DS_POP() XRC_KEEP_OUT_(tgt) XRC_ABI_NOTE_K(tgt, m_) XRC_FILL_KD(m_) }
 #define XCALLMRDK(tgt, fn, m_) { XRC_XOUT_ XCALLRDK(tgt, fn, m_) XRC_XIN_ }
 #define XCRDK_ XCALLRDK
 #define XRC_PROLOGUE_D u8 *const xm_ = xrc_mem;
