@@ -269,7 +269,7 @@ static void mad2_mad1_shuffle(void) {
         }
         if (g->events & SBE_ROUND && !g->ntally) mad2_sb_say(-1, "No points");
         if (g->events & SBE_ADD) { mad2_sb_say(g->gainer, "%s +%d", sb_who[sb_u.who[g->gainer]], g->gain); sb_u.msgt = 1.1f; }
-        if (g->state == SBG_AIM && st != SBG_AIM && g->thrown == 7) mad2_sb_say(g->side, "Final puck!");
+        if (g->state == SBG_AIM && st != SBG_AIM && g->thrown == 7) mad2_sb_say(g->side, "The Hammer!");          /* the round's last puck, as the first game calls it */
         for (int i = 0; i < 8; i++) {
             const struct sb_puck seen = sbg_seen(g, g->p + i), *q = &seen; if (q->st == SBP_WAIT ? i != g->now : q->st == SBP_GONE) continue;
             float x = q->st == SBP_WAIT ? g->x : q->x, z = q->z, up = q->y, yaw = q->st == SBP_WAIT ? g->aim * .01745f : q->yaw;

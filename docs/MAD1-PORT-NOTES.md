@@ -287,6 +287,22 @@ Models used as pictures play animations like figures do (Instructions: Maurice's
 
 **Cutscene = the world stands still** (0x4383b0): `cut-scene start` (0/1) and `pause` (3) take everybody out of the running lists except the director (the script owner) and those with "cutscene ignore" (a pause: these too). `control X` lets X go on (0x42cfc0), `cut-scene end` all. While it lasts nobody falls asleep or wakes up by distance. A pause inside a cutscene is one level more. `Cut-scene Active` = mode is not 2 (play). A block under `cut-scene start` runs only when it really started.
 **`control X` wakes a sleeping X** (0x42d430); only a removed one is left out. A directed figure is not put to sleep in that tick (the "waits" test comes before the range test).
+### Bodies and animations of the figures (2026-12-27)
+
+What the first game's engine does for every figure that has a model (`mv_body`, `mv_pick_anim` in `native_mad1vm.h`; an own, simpler version with its numbers and its order: no pushing, no slopes, a figure is a point with a width):
+
+- **Way**: towards the target of `move to`, flat only (0x4243d0): nothing climbs or dives by itself, height comes from falling, jumping and speeds a script sets. The figure turns with its turn rate first; with move type 0 and 3 it speeds up only
+  when it looks at the target within 45 degrees; type 4 goes there without turning. Speeds: ground speed / accel / decel (properties 14, 16, 17), in the air 19, 21, 22; the deceleration is taken off in every tick, also while it speeds up (0x4272a7).
+- **Height**: everybody starts in the air and falls (down accel 29, never faster than down speed 28; 0 = it hangs there). Being put somewhere (`teleport`, a displaced place) means falling again from there (0x424950).
+  `my.altitude` (8) is 0 on the ground, else at least 0.25 / 12 feet, 9999 without ground below (0x42a1a0).
+- **Messages** the engine sends, readable for one tick, also by somebody else who directs the figure with `control`: `hit ground` (once, on landing), `left ground`, `hit wall`, `wall normal` and `bounce normal` (a place that lies in that direction from the figure),
+  `hit face trigger`, `jump started`. Walls stop only figures with wall collision (45).
+- **Animations**: a script asks for one in a tick, or nobody does and the engine picks it (0x4235b0): ambient when standing, slowest / slow / fast by the two speed limits in the figure's settings (0x78, 0x7c; paces in percent behind them), jump, fall, landings,
+  turning. The last one asked for does **not** stay on. **`move to` and `move from` count one further than `play`**: 1 = "what fits the speed", 2 = ambient, 4 = slow (0x4375c6); `turn to` counts like `play`.
+  At the target of a `move to` the figure keeps what the block below plays; the gait is asked for only while it is under way (0x4375c0).
+- `animation mapping:animation mapping.N = K`: the running figure plays animation K where N - 1 is asked for; read by itself it is the number of the animation that runs.
+- `behavior:behavior` is the behaviour the running script is in. Waypoints can be directed with `control` like figures.
+
 **Routes** (`move to X.[waypoints]`, 0x4373a0): the figure keeps group, next marker and direction; markers already reached are passed in one go, from the start only when the group is another one or was changed.
 **Found groups** (`subset`, `within .. of ..`) are in ascending order of what was compared: first = nearest (0x43ca30).
 **Sounds**: property 3 = percent complete, 100 when not playing; 4 = seconds left; both only for the figure that started the sound (0x418750, 0x418860). `play sound` while this figure's own is still running does nothing (0x418fb0), except when the sound has attribute 13 (may overlap) and not 7 (loop).

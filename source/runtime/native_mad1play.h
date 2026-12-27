@@ -38,7 +38,7 @@ static int mp_at(const float *p)
     int i, k, b = 0; float best = 1e30f; if (mp.nar < 2) return 0; for (i = 0; i < mp.nar; i++) { const float *a = mp.area[i]; float d = 0; for (k = 0; k < 3; k++) { float e = p[k] < a[4 + k] ? a[4 + k] - p[k] : p[k] > a[7 + k] ? p[k] - a[7 + k] : 0; d += e * e; } if (d < best) { best = d; b = i; } }
     memcpy(mp.org, mp.area[b], 12); return b;
 }
-/* Marty with a controller, in play, seen by the ordinary camera: this game's own Marty is he; else (cutscenes, his kick) the script moves its figure and the body is out of sight */
+/* Marty with a controller, in play: this game's own Marty is he; else (cutscenes, his kick) the script moves its figure and the body is out of sight */
 int mad2_mp_walk; s16 mad2_mp_walkto[2];
 static void mp_walker(M1Obj *o)
 {   /* test: MAD2_MP_WALK="33:Powerstone_Marty_00;40:..." = from this second of the script on the stick points to that actor (~Name: stop 6 feet before it) */
@@ -94,8 +94,9 @@ static M1Obj *mp_owner(void)
     static const char *const C[4] = {"Alex", "Gloria", "Marty", "Melman"}; static int asked = -1; static double at; int k = 0; while (k < 4 && !(strstr(o->name, " Actor") && !strncmp(o->name, C[k], strlen(C[k])) && !strcmp(o->name + strlen(C[k]), " Actor"))) k++; if (k == 4) return NULL;
     if (!mp_swno && strcmp(mp_char(), C[k])) { if (asked != k || mad2_game_clock > at + 5 || mad2_game_clock < at) { asked = k; at = mad2_game_clock; mp_switch(k); if (mp_trace()) fprintf(stderr, "mad1play %8.3f %s has to become %s\n", g_mv.now * .001f, mp_char(), C[k]); } else if (mad2_game_clock > at + .2) mp_switch(-1); return NULL; }
     if (asked >= 0) { asked = -1; mp_switch(-1); }
-    return mp.camera && strcmp(mp.camera->name, "DEFAULT") ? NULL : o;
+    return o;
 }
+static int mp_ownview(void) { return !mp.camera || !strcmp(mp.camera->name, "DEFAULT"); }          /* this game's camera follows the player; with any other one the picture is the script's, the player still walks (Tank_Game_Entrance) */
 static void mvh_log(const char *s) { if (mp_trace()) fprintf(stderr, "mad1play %8.3f %s\n", g_mv.now * .001f, s); }
 
 /* Mad2's songs for Lemur Rave (launcher/rave.go): a second page of the five places in its song menu. Each place's script, title and recording ("Mad2_Music_01" for
@@ -226,6 +227,18 @@ static float mp_ground(M1Obj *a)
     struct mp_vis *v = mp_vis(a); if (!v->look || !v->look->m) return a->pos[1]; if (v->known && !memcmp(v->at, a->pos, 12)) return v->ground;
     float up[3], lo[3], n[3], f; mp_at(a->pos); for (int i = 0; i < 3; i++) up[i] = lo[i] = a->pos[i] * mp.scale + mp.org[i]; up[1] += .3f; lo[1] -= 80; f = m1_ray(up, lo, n); memcpy(v->at, a->pos, 12); v->known = 1; return v->ground = f < 1 ? (up[1] + (lo[1] - up[1]) * f - mp.org[1]) / mp.scale : a->pos[1];
 }
+/* what the bodies of the figures ask for (mv_body in native_mad1vm.h) */
+static int mvh_own(M1Obj *o) { return o == mp.own; }
+static float mvh_ground(M1Obj *o, float up)
+{
+    float a[3], b[3], n[3], f; mp_at(o->pos); for (int i = 0; i < 3; i++) a[i] = b[i] = o->pos[i] * mp.scale + mp.org[i]; a[1] += up * mp.scale; b[1] -= 100; f = m1_ray(a, b, n); return f < 1 ? (a[1] + (b[1] - a[1]) * f - mp.org[1]) / mp.scale : -1e30f;
+}
+static float mvh_wall(M1Obj *o, const float *d, float *n)
+{   /* a ray from the middle of its box, half its width longer than the step */
+    float a[3], b[3], l = sqrtf(d[0] * d[0] + d[2] * d[2]), w = mv_num(o->p[36]), h = mv_num(o->p[35]) * 12, f; if (l < .001f) return 1; f = mv_num(o->p[37]); if (f < w) w = f; w *= 6; if (w < 3) w = 3; if (w > 36) w = 36; if (h < 14) h = 14;
+    mp_at(o->pos); for (int i = 0; i < 3; i++) { a[i] = (o->pos[i] + (i == 1 ? h : 0)) * mp.scale + mp.org[i]; b[i] = a[i] + (i == 1 ? 0 : d[i] / l * (l + w) * mp.scale); }
+    f = m1_ray(a, b, n); if (f >= 1 || fabsf(n[1]) > .7071f) return 1; n[1] = 0; h = sqrtf(n[0] * n[0] + n[2] * n[2]); if (h < .01f) return 1; n[0] /= h; n[2] /= h; if (n[0] * d[0] + n[2] * d[2] >= 0) return 1; f = (f * (l + w) - w) / l; return f < 0 ? 0 : f > 1 ? 1 : f;
+}
 static void mp_campoint(M1Obj *c, int k, float *q)
 {   /* so far behind the actor, so high, turned by so much (added to where the actor looks); without that a direction of the world, and the camera stands on that side (checked with the original: opening of King of New York, Lemur Rave) */
     M1Obj *a = c->rp[k]; if (!a) return; float h = mv_num(c->p[4 + 5 * k]) + (mv_num(c->p[5 + 5 * k]) ? a->face : 180), d = mv_num(c->p[2 + 5 * k]) * 12; h *= .01745329f; q[0] = a->pos[0] - sinf(h) * d; q[1] = mp_ground(a) + mv_num(c->p[3 + 5 * k]) * 12; q[2] = a->pos[2] - cosf(h) * d;
@@ -240,8 +253,9 @@ static void mp_camera(float dt)
 {
     static float fe[3], fl[3], ff; float e[3], l[3], k, f; M1Obj *c = mp.camera; int i, j; if (!c) return; memcpy(e, mp.eye, 12); memcpy(l, mp.look, 12); mp_campoint(c, 0, e); mp_campoint(c, 1, l); f = mv_num(c->p[11]); if (f < 5) f = 65;
     if (mp.from != c) { mp.from = c; memcpy(fe, mp.eye, 12); memcpy(fl, mp.look, 12); ff = mp.fov; } mp_cutn += dt; k = mp_cut > 0 && mp_cutn < mp_cut ? mp_cutn / mp_cut : 1; k = k * k * (3 - 2 * k);
-    float lazy = mv_num(c->p[12]); lazy = k < 1 || lazy <= 0 ? 1 : 1 - expf(-dt * 6 / lazy);
-    for (j = 0; j < 3; j++) { float a = fe[j] + (e[j] - fe[j]) * k, b = fl[j] + (l[j] - fl[j]) * k; mp.eye[j] += (a - mp.eye[j]) * lazy; mp.look[j] += (b - mp.look[j]) * lazy; } mp.fov = ff + (f - ff) * k; mad2_mp_fov = mp.fov;
+    if (!isfinite(e[0] + e[1] + e[2] + l[0] + l[1] + l[2] + f)) { if (mp_trace()) fprintf(stderr, "mad1play: camera %s without a place: %g %g %g -> %g %g %g, %g; %s at %g %g %g, %s at %g %g %g\n", c->name, e[0], e[1], e[2], l[0], l[1], l[2], f, c->rp[0] ? c->rp[0]->name : "-", c->rp[0] ? c->rp[0]->pos[0] : 0, c->rp[0] ? c->rp[0]->pos[1] : 0, c->rp[0] ? c->rp[0]->pos[2] : 0, c->rp[1] ? c->rp[1]->name : "-", c->rp[1] ? c->rp[1]->pos[0] : 0, c->rp[1] ? c->rp[1]->pos[1] : 0, c->rp[1] ? c->rp[1]->pos[2] : 0); return; }
+    if (!isfinite(mp.eye[0] + mp.eye[1] + mp.eye[2] + mp.look[0] + mp.look[1] + mp.look[2] + mp.fov + fe[0] + fe[1] + fe[2] + fl[0] + fl[1] + fl[2] + ff)) { if (mp_trace()) fprintf(stderr, "mad1play: camera %s was nowhere: %g %g, %g %g, %g %g\n", c->name, mp.eye[0], mp.look[0], fe[0], fl[0], mp.fov, ff); memcpy(mp.eye, e, 12); memcpy(mp.look, l, 12); memcpy(fe, e, 12); memcpy(fl, l, 12); mp.fov = ff = f; }
+    for (j = 0; j < 3; j++) { mp.eye[j] = fe[j] + (e[j] - fe[j]) * k; mp.look[j] = fl[j] + (l[j] - fl[j]) * k; } mp.fov = ff + (f - ff) * k; mad2_mp_fov = mp.fov;
     float E[3], L[3]; mp_at(mp.look); for (j = 0; j < 3; j++) E[j] = mp.eye[j] * mp.scale + mp.org[j], L[j] = mp.look[j] * mp.scale + mp.org[j];
     float z[3] = {E[0] - L[0], E[1] - L[1], E[2] - L[2]}, n = mv_len(z[0], z[1], z[2]), x[3], y[3]; if (n < .001f) z[2] = n = 1; for (j = 0; j < 3; j++) z[j] /= n; n = sqrtf(z[0] * z[0] + z[2] * z[2]); if (n < .001f) n = 1; x[0] = z[2] / n; x[1] = 0; x[2] = -z[0] / n; y[0] = z[1] * x[2]; y[1] = z[2] * x[0] - z[0] * x[2]; y[2] = -z[1] * x[0];
     for (j = 0; j < 3; j++) mad2_mp_view[4 * j] = x[j], mad2_mp_view[4 * j + 1] = y[j], mad2_mp_view[4 * j + 2] = z[j], mad2_mp_view[4 * j + 3] = 0; mad2_mp_view[12] = -(E[0] * x[0] + E[1] * x[1] + E[2] * x[2]); mad2_mp_view[13] = -(E[0] * y[0] + E[1] * y[1] + E[2] * y[2]); mad2_mp_view[14] = -(E[0] * z[0] + E[1] * z[1] + E[2] * z[2]); mad2_mp_view[15] = 1;
@@ -292,7 +306,8 @@ static void mp_pack(struct mp_mdl *m)
 {   /* the points in the order of the materials, those of two materials twice: drawing copies what a material uses, not all points for each; vb, vn = its first point and their number */
     int i, k, n = 0, tot = 0; m->vb = calloc((size_t)m->nm + 1, sizeof(int)); m->vn = calloc((size_t)m->nm + 1, sizeof(int)); 
     struct mp_pt *P = malloc(sizeof *P * ((size_t)3 * m->nt + 1)); u16 *T = malloc(6 * (size_t)m->nt + 2); int *at = malloc(sizeof(int) * ((size_t)m->np + 1)); memcpy(T, m->t, 6 * (size_t)m->nt);
-    for (i = 0; i < m->nm; i++) { memset(at, 0xff, sizeof(int) * (size_t)m->np); m->vb[i] = n; for (k = 3 * m->m[i].first; k < 3 * (int)(m->m[i].first + m->m[i].count) && k < 3 * m->nt; k++) { int o = m->t[k]; if (o >= m->np) { tot = 1 << 20; break; } if (at[o] < 0) { at[o] = n; P[n++] = m->p[o]; } T[k] = (u16)(at[o] - m->vb[i]); } m->vn[i] = n - m->vb[i]; }
+    for (i = 0; i < m->nm; i++) { memset(at, 0xff, sizeof(int) * (size_t)m->np); m->vb[i] = n; for (k = 3 * m->m[i].first; k < 3 * (int)(m->m[i].first + m->m[i].count) && k < 3 * m->nt; k++) { int o = m->t[k]; if (o >= m->np) { tot = 1 << 20; break; } if (at[o] < 0) { at[o] = n; P[n] = m->p[o]; for (int c = 0; c < 4; c++) P[n].c[c] = (u8)(P[n].c[c] * m->m[i].col[c] / 255); n++; }          /* times the material's color */
+            T[k] = (u16)(at[o] - m->vb[i]); } m->vn[i] = n - m->vb[i]; }
     free(at); if (tot + n > 65535) { free(P); free(T); for (i = 0; i < m->nm; i++) m->vb[i] = 0, m->vn[i] = m->np; return; }          /* as it was */
     m->p = P; m->t = T; m->np = n; m->own[0] = P; m->own[1] = T;
 }
@@ -316,14 +331,15 @@ static void mp_skin(struct mp_vis *v, const float *W, const u8 *col, float al, i
 }
 static void mp_parts(u32 dev, struct mp_mdl *m, int pass)
 {
-    for (int i = 0; i < m->nm; i++) { struct mp_tex *t = mp_t(m->m[i].tex); int clear = t && t->clear; if (!m->m[i].count || clear != pass) continue; u32 x = mp_texture(dev, t); GFX3(dev, 65, 0, x); GFX4(dev, 67, 0, 1, x ? 4 : 3); GFX4(dev, 67, 0, 2, x ? 2 : 0); GFX4(dev, 67, 0, 4, x ? 4 : 3); GFX4(dev, 67, 0, 5, x ? 2 : 0);
+    for (int i = 0; i < m->nm; i++) { struct mp_tex *t = mp_t(m->m[i].tex); int clear = (t && t->clear) || m->m[i].col[3] < 255; if (!m->m[i].count || clear != pass || !m->m[i].col[3]) continue;          /* opacity 0: walls and hulls nobody shall see */
+        u32 x = mp_texture(dev, t); GFX3(dev, 65, 0, x); GFX4(dev, 67, 0, 1, x ? 4 : 3); GFX4(dev, 67, 0, 2, x ? 2 : 0); GFX4(dev, 67, 0, 4, x ? 4 : 3); GFX4(dev, 67, 0, 5, x ? 2 : 0);
         if (m->vn[i]) gfx_call(dev, 84, 9, 4, 0, (u32)m->vn[i], (u32)m->m[i].count, GP(m->t + 3 * m->m[i].first), 101, GP(mp_buf + m->vb[i]), sizeof(struct mp_v)); }
 }
 static void mp_advance(M1Obj *o, struct mp_vis *v, float dt)
 {
     int a = o->anim > 0 && o->anim <= 80 ? o->anim - 1 : -1; if (!v->look) return; if (a < 0 || !v->look->a[a]) a = v->look->a[0] ? 0 : -1;
     if (a != v->anim || (o->anim > 0 && v->stamp != o->animt)) { v->wasanim = v->anim; v->wast = v->t; v->mix = v->anim < 0 || a < 0 || v->look->blend[a] <= 0 ? 1 : 0; v->anim = a; v->t = 0; v->stamp = o->animt; }
-    if (a < 0) return; float r = mv_num(o->p[30]); v->t += dt * (r > .01f ? r : 1); if (v->mix < 1) { v->mix += dt / v->look->blend[a]; if (v->mix > 1) v->mix = 1; } float len = v->look->a[a]->len; if (len > .01f && v->t > len) v->t = fmodf(v->t, len);
+    if (a < 0) return; float r = mv_num(o->p[30]); if (r < .01f) r = 1; if (o->kind == M1_ACTOR && o->body && o->arate > 0) r *= o->arate; v->t += dt * r; if (v->mix < 1) { v->mix += dt / v->look->blend[a]; if (v->mix > 1) v->mix = 1; } float len = v->look->a[a]->len; if (len > .01f && v->t > len) v->t = fmodf(v->t, len);
 }
 static void mp_world(u32 dev)
 {   /* the first game's figures, in this game's world picture and depth */
@@ -455,7 +471,8 @@ static void mp_start(void)
     mp_sw = 0; mp_swno = 0; mp_ff = 0; mp_scene = 0; if (mp.nar > 1) mp_switch(-1);
     memset(&g_mv, 0, sizeof g_mv); g_mvnf = 0; g_mv.trace = mp_trace(); mp.stream = t; mp.kit = k; if (g) mv_load(g, (int)ng, 0); g_mv.nfile = (int)m; if (!mv_load(t, (int)m, 1)) return; { int page = mp_page; mp_page = 0; mp_songpage(page); }
     for (int i = 1; i < 4; i++) { char b[40]; snprintf(b, sizeof b, "player_has_rave_song_%d?", i); M1Obj *o = mv_get(M1_VAR, b); if (o) o->val = mv_int(1); }          /* the first game's shop sold these three songs; there is none here */
-    mp.run = 1; mp.last = mad2_game_clock; mp.was = 0xffff; mp_nkey = 0; mp_keys(getenv("MAD2_MP_KEYS")); srand((unsigned)time(NULL)); fprintf(stderr, "mad1play: %d scripts, %d models, %d animations, %d pictures, %d sounds, %d texts\n", g_mv.nscripts, mp.nm, mp.na, mp.nt, mp.ns, mp.ntxt);
+    mp.run = 1; mp.last = mad2_game_clock; mp.was = 0xffff; mp_nkey = 0; mp_keys(getenv("MAD2_MP_KEYS")); for (const char *e = getenv("MAD2_MP_VARS"); e && *e; ) { char n[64]; float f; int c = 0; if (sscanf(e, "%63[^=]=%f%n", n, &f, &c) != 2) break; M1Obj *o = mv_get(M1_VAR, n); if (o) o->val = mv_flt(f); else fprintf(stderr, "mad1play: no variable <%s>\n", n); e += c; if (*e == ';') e++; }          /* test: "TG_Door_Open=1;..." */
+    srand((unsigned)time(NULL)); fprintf(stderr, "mad1play: %d scripts, %d models, %d animations, %d pictures, %d sounds, %d texts\n", g_mv.nscripts, mp.nm, mp.na, mp.nt, mp.ns, mp.ntxt);
 }
 static int mad2_mad1_play(void)
 {   /* 1 = this level is played by the first game's scripts */
@@ -492,7 +509,9 @@ static int mad2_mad1_play(void)
         int n = (int)mv_num(mv_global(M1_VAR, "Next Level Auto Load")->val); if (n > 0 && !mp.leaving && mad2_change_level("title")) { mp.leaving = n; fprintf(stderr, "mad1play: the scripts ask for level %d\n", n); mad2_sb_silence(); }
         if (mp.leaving) { mad2_sb_own = 0; return 1; }
     }
-    if (mp.own) { sb_hide = 0; mad2_pose_for = 0; mp.from = NULL; return 1; }
+    if (mp.own) { sb_hide = 0; mad2_pose_for = 0; if (!mp_ownview()) { mp_camera(dt); return 1; }
+        mp.from = NULL; if (mp.ncam && rd32(mp.cam[0]) == 0x6300d450u) { const float *q = (const float *)(xrc_mem + mp.cam[0]); mp_at(mp.own->pos); for (int i = 0; i < 3; i++) mp.eye[i] = (q[6 + i] - mp.org[i]) / mp.scale, mp.look[i] = (q[15 + i] - mp.org[i]) / mp.scale; mp.fov = 65; }          /* the next one starts from here */
+        return 1; }
     { u32 who, b, h, ph; if (mp_body(&who, &b, &h, &ph)) { float *P = (float *)(xrc_mem + ph + 0xd0), *V = (float *)(xrc_mem + h + 0x58), *A = (float *)(xrc_mem + b + 0x60), feet = A[13] - P[1]; if (fabsf(feet) > 3) feet = 0; { static float keep; static double t_keep = -9; double c = mad2_game_clock; if (c < t_keep || c > t_keep + .5) keep = feet; t_keep = c; feet = keep; }          /* measured when it is taken, not while it is held: it sank into the ground a little with every frame and the physics dug it out again, 2 ms each time */
         P[0] = mad2_ml.a[0][0]; P[1] = mad2_ml.a[0][1] + .5f - feet; P[2] = mad2_ml.a[0][2];
         M1Obj *me = mp.nar > 1 && g_mv.players && g_mv.players->nit ? g_mv.players->it[0] : NULL;

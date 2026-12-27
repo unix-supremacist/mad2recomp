@@ -4,6 +4,7 @@ import os, re, struct, sys
 
 GAME = os.environ.get('GAME1', os.path.expanduser('~/Downloads/Madagascar'))
 ANIM = '- ambient slowest slow fast jump fall youch slide attack1 attack2 tumble'.split() + ['extra%d' % i for i in range(1, 33)] + 'turnL turnR land-slow land-run land-hard stop-fast stop-slow turn180 player9 player10 player11 player12 player13 player14 leanL1 leanL2 leanL3 leanR1 leanR2 leanR3 idle1A idle1B idle1C idle1-2 idle1-3 idle2A idle2B idle2C idle2-3 idle2-1 idle3A idle3B idle3C idle3-1 idle3-2'.split()
+GAIT = ['-', 'its pace'] + ANIM[1:]          # move to / move from count one further: 1 = whatever fits the speed
 PROPS = {k: v.split('|') for k, v in {
     'actor': 'health|[waypoints]|origin|destination|heading(old)|facing(old)|speed|altitude|[attach points]|range fade|activation range|deactivation range|[clones]|ground speed|ground turn|ground accel|ground decel|move type|air speed|air turn|air accel|air decel|jump delay|jump velocity|jump coast|up speed|up accel|down speed|down accel|anim rate|weight|bounce|box x|box y|box z|box w|box l|box h|cone angle|cone length|cone sweep|blip color|cone color|solid|wall|on radar|climber|cutscene ignore|ignore ground color|tilts|no shadow|ID|mesh collider|triangles collide|tint|[turrets]',
     'camera': 'from|from horiz|from vert|from heading|from heading rel|at|at horiz|at vert|at heading|at heading rel|fov|laziness|percent done|time left|follow at V|follow H|facing|follow from V|pitch control|roll',
@@ -84,10 +85,10 @@ class Script:
         if op == 'send message': return 'send %s to %s value %s' % (R(0), R(4), T(9)[0])
         if op == 'check message': return 'when message ' + R(0) + (' from %s %s %s' % (R(4), REL[d[8]], T(9)[0]) if len(d) > 4 else '')
         if op == 'displace': (a, b, c), e = self.terms(d, 5, 3, 0); return 'displace %s %s heading %s pitch %s by %s' % (R(0), ('relative', 'absolute', 'local')[d[4]], a, b, c)
-        if op == 'move to': return 'move to %s %s with %s until within %s' % (R(0), ('', 'backwards', 'at random')[d[4]], ANIM[d[5]], T(6)[0])
+        if op == 'move to': return 'move to %s %s with %s until within %s' % (R(0), ('', 'backwards', 'at random')[d[4]], GAIT[d[5]], T(6)[0])
         if op == 'teleport to': (a, b), e = self.terms(d, 5, 2, 0); return 'teleport to %s %s facing %s over %s s' % (R(0), ('', 'backwards', 'at random')[d[4]], a, b)
         if op == 'turn to': a, e = T(0, len(d) > 6); return 'turn to %s with %s' % (a, ANIM[d[-1]])
-        if op == 'move from': return 'move from %s with %s until beyond %s' % (R(0), ANIM[d[4]], T(5)[0])
+        if op == 'move from': return 'move from %s with %s until beyond %s' % (R(0), GAIT[d[4]], T(5)[0])
         if op == 'cut-scene': return 'cut-scene ' + ('start (may be skipped)', 'start', 'end', 'pause')[d[0]]
         if op == 'use camera': return 'use camera %s %s %g s, %s%s' % (R(0), ('pan', 'fade in', 'iris in')[d[4]], struct.unpack_from('<f', d, 5)[0], ('then stay', 'fade out', 'iris out')[d[9]], ' %g s' % struct.unpack_from('<f', d, 10)[0] if d[9] else '')
         if op == 'check fov':

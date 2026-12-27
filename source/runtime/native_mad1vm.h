@@ -25,6 +25,9 @@ struct M1Obj {
     M1Obj *rset, *rnode; int rdir, rver;          /* the group of markers being walked along, the next one, the way round */
     uint32_t stopped, lost;          /* the figure's own clock for its slides: stands still while it is frozen or waits (0x435ac0, 0x429c37) */
     int host2, pad;          /* a player: 1 = with a controller, 0 = "no controller" */
+    int body, air; float coast, vwas, bat[3];          /* body: it has a model, so it falls, runs and bumps (mv_body); air: not on the ground; coast: seconds it still goes up; bat: where the body step left it */
+    int areq; float arate, tdiff; uint32_t left; const uint8_t *gait; M1Val *amap;          /* animation: what a script asked for in this tick (0 nothing, else number + 1), its pace, the turn under way in degrees, when it left the ground or landed, the figure's own table animation -> animation */
+    int cur;          /* a variable: the engine's name "behavior" = the behaviour the running script is in */
     int id, follows, wait, frozen; uint32_t frozenat; uint32_t gt0, gms; float gfrom[3], gto[3]; void *host;          /* g*: a teleport that takes time */          /* wait: somebody else directs this one, its own script leaves out its next turn */
              /* follows: a picture shown and hidden with its parent */
 };
@@ -45,6 +48,9 @@ static uint32_t mvh_anim_ms(M1Obj *actor, int anim);                      /* len
 static float mvh_button(int pad, int prop);                                /* pad 1 or 2; prop 1.. = M1_PAD; buttons 0/1, sticks 0..100, 27 = connected */
                                                                            static void mvh_size(M1Obj *sprite, float *wh); static void mvh_camera(M1Obj *cam, int in, float tin, int out, float tout); static float mvh_camera_value(M1Obj *cam, int prop);
 static void mvh_player(M1Obj *actor); static void mvh_changed(M1Obj *o, int prop); static void mvh_log(const char *s); static int mvh_seen(M1Obj *a, M1Obj *b);
+static int mvh_own(M1Obj *o);                                             /* the game itself moves this figure (the player's body) */
+static float mvh_ground(M1Obj *o, float up);                              /* height of the ground under the figure, looked for from `up` above its feet; under -1e29: none */
+static float mvh_wall(M1Obj *o, const float *d, float *n);                /* how much of the way d (flat) is free for its middle, 0..1, and which way the wall there faces */
 
 static const char *const mv_opn[] = {"comment", "set value", "check value", "inc value", "dec value", "set reference", "check reference", "change membership", "check membership", "create variable", "control", "spawn actor", "find variable",
     "for each", "loop value", "find subset", "play animation", "slide value", "send message", "check message", "displace", "move to", "move from", "turn to", "teleport to", "use camera", "reset", "remove", "set behavior", "if/else", "print",
@@ -130,6 +136,7 @@ static M1Val mv_read(M1Slot *s)
         if (o->kind == M1_SPRITE && s->p == 10) { v.t = 0x30; mvh_size(o, v.xy); return s->comp >= 0 ? mv_part(v, s->comp) : v; }
         if (o->kind == M1_CAMERA && (s->p == 13 || s->p == 14 || s->p == 17)) return mv_flt(mvh_camera_value(o, s->p));
         if (o->kind == M1_ACTOR && (s->p == 5 || s->p == 6)) return mv_flt(o->face);
+        if (o->kind == M1_ACTOR && s->p == 8) { float g; if (!o->body || o->state >= 2 || !o->air) return mv_flt(0); g = mvh_ground(o, 18); if (g < -1e29f) return mv_flt(9999); g = o->pos[1] - g; return mv_flt((g < .25f ? .25f : g) / 12); }          /* how high over the ground, 0x42a1a0 */
     }
     return s->comp >= 0 ? mv_part(*s->v, s->comp) : *s->v;
 }
@@ -183,6 +190,10 @@ static int mv_resolve(uint32_t r, M1Slot *s)
         case 0x3fffa: o = g_mv.found; break; case 0x3fffb: o = mv_msgobj(); break; case 0x3fffc: o = g_mv.subset; break; case 0x3fffd: o = g_mv.each; break; case 0x3fffe: o = g_mv.ctl; break; case 0x3ffff: o = g_mv.self; break;
         default: if (i < g_mv.sc->next) o = g_mv.sc->bind[i]; else if (i >= 0x3fc0d && i - 0x3fc0d < g_mv.sc->nloc && g_mv.me && g_mv.me->loc) o = g_mv.me->loc[i - 0x3fc0d]; else return 0;
     }
+    if (o && o->cur == 2) {          /* the figure's table: which animation is really played for one that is asked for; by itself = the one that runs */
+        static M1Val now; int p = m ? m : sub, k; M1Obj *me = mv_deref(g_mv.self); if (!me || me->kind != M1_ACTOR) return 0; s->o = o; if (!p || p > 64) { now = mv_int(me->anim > 0 ? me->anim - 1 : 0); s->v = &now; return 1; }
+        if (!me->amap) { me->amap = (M1Val *)calloc(64, sizeof *me->amap); for (k = 0; k < 64; k++) me->amap[k] = mv_int(k); } s->v = &me->amap[p - 1]; return 1; }
+    if (o && o->cur) { M1Obj *me = g_mv.me; int k; o = 0; if (me && me->loc) for (k = 0; k < me->script->nloc && !o; k++) if (me->loc[k] && me->loc[k]->kind == M1_BEHAVIOR && me->loc[k]->beh == me->beh) o = me->loc[k]; }
     if (!o) return 0;
     if (i == 0x3fffb && sub) { static M1Obj *w; if (!g_mv.msg) return 0; if (!w) { w = mv_new(M1_ACTOR, "message place"); w->place = w; } memcpy(w->pos, g_mv.msg->pos, 12); s->o = w; return mv_posprop(s, sub); }
     if (o->kind == M1_VAR && o->base == M1_VAR) {
@@ -244,7 +255,7 @@ static M1Obj *mv_local(M1Script *sc, int i)
 }
 static void mv_activate(M1Obj *o)
 {
-    int i, b = 0; o->rset = o->rnode = 0; o->state = 1; o->started = 0; o->beh = 0; o->nin = 0; o->anim = 0; o->animdone = 0; o->moving = 0;
+    int i, b = 0; o->rset = o->rnode = 0; o->air = 1; o->coast = 0; o->left = g_mv.now; o->areq = 0; o->arate = 1; o->tdiff = 0; if (!o->proto || o->amap != o->proto->amap) free(o->amap); o->amap = 0; o->state = 1; o->started = 0; o->beh = 0; o->nin = 0; o->anim = 0; o->animdone = 0; o->moving = 0;
     o->p[3].t = o->p[4].t = 0x40; memcpy(o->p[3].v, o->pos, 12); memcpy(o->p[4].v, o->pos, 12); o->p[7].t = 0x50; memset(o->p[7].v, 0, 12);
     if (o->script) { if (!o->loc) o->loc = (M1Obj **)calloc(o->script->nloc + 1, sizeof *o->loc); for (i = 0; i < o->script->nloc; i++) { mv_freevar(o->loc[i]); o->loc[i] = mv_local(o->script, i); if (o->loc[i] && o->loc[i]->kind == M1_BEHAVIOR) { o->loc[i]->beh = b++; } if (o->loc[i]) o->loc[i]->owner = o; } }
     mv_add(mv_global(M1_SET, "NPCs"), o); mvh_spawned(o);
@@ -259,7 +270,7 @@ static void mv_remove(M1Obj *o)
 }
 static M1Obj *mv_spawn(M1Obj *p, const float *pos, float face)
 {
-    M1Obj *o = (M1Obj *)malloc(sizeof *o); while (p->proto) p = p->proto; *o = *p; o->id = ++g_mv.nobj; o->proto = p; o->next = 0; o->frozen = 0; o->place = 0; o->stopped = o->lost = 0; memset(o->set, 0, sizeof o->set); o->loc = 0; o->in = 0; o->nin = o->incap = 0; o->host = 0; o->owner = g_mv.self; o->wait = 0; o->gms = 0; if (pos) memcpy(o->pos, pos, 12); o->face = face; o->stale = 0;
+    M1Obj *o = (M1Obj *)malloc(sizeof *o); while (p->proto) p = p->proto; *o = *p; o->id = ++g_mv.nobj; o->proto = p; o->next = 0; o->frozen = 0; o->place = 0; o->stopped = o->lost = 0; memset(o->set, 0, sizeof o->set); o->loc = 0; o->amap = 0; o->in = 0; o->nin = o->incap = 0; o->host = 0; o->owner = g_mv.self; o->wait = 0; o->gms = 0; if (pos) memcpy(o->pos, pos, 12); o->face = face; o->stale = 0;
     mv_add(mv_propset(p, p->kind == M1_ACTOR ? 13 : p->kind == M1_PARTICLE ? 5 : 8), o);
     if (p->kind == M1_ACTOR) { mv_add(g_mv.actors, o); mv_activate(o); } else { o->state = 1; if (o->kind == M1_SPRITE) { o->p[7] = mv_int(1); mv_add(mv_global(M1_SET, "active"), o); } mv_add(g_mv.actors, o); mvh_spawned(o); }
     return o;
@@ -294,6 +305,7 @@ static int mv_cut(int c)
 
 /* ---- running ---- */
 static int mv_exec(void); static void mv_activate(M1Obj *o);
+static void mv_anim(M1Obj *o, int k) { if (o->anim == k && o->animdone != 2) return; o->anim = k; o->animt = g_mv.now; o->animdone = 0; mvh_changed(o, -1); }          /* starts one, unless it runs */
 static int mv_skip(const M1Rec *r) { g_mv.pc += r->flags >> 11; return 1; }          /* a condition that is false */
 static int g_mv_done;                                                                  /* the "ran to its end" bit of the block that was run last */
 static int mv_block(const M1Rec *r)
@@ -363,7 +375,7 @@ static int mv_exec(void)
             else { for (n = 0, i = 0; i < b->nit; i++) n += !!mv_in(a, b->it[i]); n = d[4] == 0 || d[4] == 3 ? n == b->nit : d[4] == 1 ? n == 0 : n > 0; }
             return n ? mv_block(r) : mv_skip(r);
         case O_CONTROL:
-            o = 0; if (mv_resolve(mv_u32(d), &s) && !s.v) o = mv_deref(s.o); if (!o || (o->kind == M1_ACTOR && o->state >= 2 && o != g_mv.me && o->stale)) return mv_skip(r);
+            o = 0; if (mv_resolve(mv_u32(d), &s) && !s.v) o = mv_deref(s.o); if (!o || (o->kind == M1_ACTOR && o->state >= 2 && o != g_mv.me && o->stale && o->data)) return mv_skip(r);          /* a waypoint has no life of its own, but it can be directed */
             if (o->kind == M1_ACTOR && o->frozen) mv_thaw(o);
             if (o->kind == M1_ACTOR && o->state == 2 && !o->stale && !o->proto && o != g_mv.me) mv_activate(o);          /* a sleeping one wakes up: 0x42d430 */
             if (r->len > 4 && !d[4] && o != g_mv.self && o->kind == M1_ACTOR) o->wait = 1;          /* 0x4319b0, 0x42d440 */
@@ -398,8 +410,9 @@ static int mv_exec(void)
             g_mv.subset = sub; res = mv_block(r); k = g_mv_done; g_mv.subset = was; g_mv_done = k; free(sub->it); free(sub); return res; }
         case O_ANIM:
             o = g_mv.self; if (!o || (o->kind != M1_ACTOR && o->kind != M1_SPRITE)) return mv_skip(r);          /* models used as pictures move too */
-            if (o->anim != d[0] || o->animdone == 2) { o->anim = d[0]; o->animt = g_mv.now; o->animdone = 0; mvh_changed(o, -1); if (mvh_anim_ms(o, d[0])) return mv_skip(r); }
-            if (g_mv.now - o->animt < mvh_anim_ms(o, d[0])) return mv_skip(r);
+            k = d[0]; if (o->kind == M1_ACTOR) { if (!k) k = o->anim; else { if (o->amap && k <= 64) k = o->amap[k - 1].i + 1; if (!o->body || mvh_anim_ms(o, k)) o->areq = k; } }
+            if (o->anim != k || o->animdone == 2) { if (!mvh_anim_ms(o, k)) return mv_block(r); mv_anim(o, k); return mv_skip(r); }
+            if (g_mv.now - o->animt < mvh_anim_ms(o, k)) return mv_skip(r);
             o->animdone = 2; return mv_block(r);
         case O_SLIDE: {
             M1Slide *q, *w = 0; M1Val now; const uint8_t *z; if (!mv_resolve(mv_u32(d), &s)) return mv_skip(r); z = mv_rhss(d + 4, e, 2, 8, 0, v, &ok); if (!ok) return mv_skip(r); now = mv_read(&s); f = mv_num(v[1]); if (!s.v) return mv_skip(r);
@@ -425,7 +438,7 @@ static int mv_exec(void)
             v[0].t = 0x40; memcpy(v[0].v, x, 12); if (s.v && s.v->t < 0x40 && s.o && s.o->kind == M1_VAR) *s.v = v[0]; else mv_write(&s, v[0]); return r->flags & 7; }
         case O_MOVETO: case O_MOVEFROM: {
             const uint8_t *z = d + (op == O_MOVETO ? 6 : 5); o = g_mv.self; if (!o || o->kind != M1_ACTOR || !mv_resolve(mv_u32(d), &s)) return mv_skip(r); v[0] = mv_rhs(z, e - z > 5, &ok); b = mv_deref(s.o); if (!b) return mv_skip(r);
-            o->anim = d[op == O_MOVETO ? 5 : 4]; f = mv_num(v[0]) * 12;
+            f = mv_num(v[0]) * 12;
 #define MV_THERE(x) (op == O_MOVETO ? mv_dist(o->pos, x) <= f : mv_dist(o->pos, x) >= f)
 #define MV_NEXT(x) (i = mv_in(b, x) - 1, d[4] == 2 ? mv_pick(b, 3) : b->it[(i + (d[4] == 1 ? b->nit - 1 : 1)) % b->nit])
             if (b->kind == M1_SET) {          /* a route: 0x4373a0. It goes on with the next marker, from the start only when the group is another one or has changed */
@@ -436,8 +449,10 @@ static int mv_exec(void)
                 if (k) { o->moving = 0; return mv_block(r); }
                 b = o->rnode; }
             else if (MV_THERE(s.v && s.v->t == 0x40 ? s.v->v : b->pos)) { o->moving = 0; return mv_block(r); }
+            k = d[op == O_MOVETO ? 5 : 4] - 1;          /* 0 = what fits its speed, 1 = ambient ...: one less than in "play" (0x4375c6, 0x437847) */
+            if (k > 0) { if (o->amap && k <= 64) k = o->amap[k - 1].i + 1; if (!o->body) mv_anim(o, k); else if (mvh_anim_ms(o, k)) { o->areq = k; mv_anim(o, k); } }          /* only while under way: 0x4375c0. At the end a figure keeps what the block below plays, else "arrive, then wave" would start over in every tick */
             memcpy(o->dest, s.v && s.v->t == 0x40 ? s.v->v : b->pos, 12); if (op == O_MOVEFROM) for (k = 0; k < 3; k++) o->dest[k] = 2 * o->pos[k] - o->dest[k]; o->moving = 1; return mv_skip(r); }
-        case O_TURN: o = g_mv.self; f = mv_angle(d, r->len > 6, 1, &ok); if (!o || o->kind != M1_ACTOR || !ok) return mv_skip(r); h = mv_wrap(f - o->face); if (fabsf(h) < 1) { o->face = f; return mv_block(r); }
+        case O_TURN: o = g_mv.self; f = mv_angle(d, r->len > 6, 1, &ok); if (!o || o->kind != M1_ACTOR || !ok) return mv_skip(r); h = mv_wrap(f - o->face); if (d[r->len - 1]) { k = d[r->len - 1]; if (o->amap && k <= 64) k = o->amap[k - 1].i + 1; if (mvh_anim_ms(o, k)) { o->areq = k; mv_anim(o, k); } } o->tdiff = h; if (fabsf(h) < 1) { o->face = f; return mv_block(r); }
             f = (mv_num(o->p[15]) > 0 ? mv_num(o->p[15]) : 360) * (g_mv.now - g_mv.last) * .001f; o->face = mv_wrap(o->face + (h > f ? f : h < -f ? -f : h)); return mv_skip(r);
         case O_TELEPORT: o = g_mv.self; if (!o || !mv_resolve(mv_u32(d), &s)) return r->flags & 7; b = mv_deref(s.o); mv_rhss(d + 5, e, 2, 0, 1, v, &ok); if (!b && !s.v) return r->flags & 7;
             if (b && b->kind == M1_SET) { b = d[4] == 2 ? mv_pick(b, 3) : d[4] == 1 ? mv_pick(b, 2) : mv_pick(b, 1); if (!b) return r->flags & 7; }
@@ -468,6 +483,7 @@ static int mv_exec(void)
     g_mv.unknown++; return mv_skip(r);
 }
 
+static void mv_forget(M1Obj *o) { int i, k; for (i = k = 0; i < o->nin; i++) if (o->in[i].at >= g_mv.now) o->in[k++] = o->in[i]; o->nin = k; }          /* a message can be read for one tick, also by somebody else who directs the figure */
 static void mv_run(M1Obj *o)
 {   /* one tick of an actor: PRESCRIPT with STARTUP and SHUTDOWN in it, then the behaviour */
     M1Script *sc = o->script; int k, end, i, blocks = 0, go = 1, n = o->nin; uint32_t now = g_mv.now; if (!sc) return;
@@ -483,15 +499,80 @@ static void mv_run(M1Obj *o)
         if ((k = mv_exec()) != 1) { go = 0; break; }
     }
     if (go && o->beh >= 0 && o->state < 2 && sc->behpc[o->beh]) { g_mv.pc = sc->behpc[o->beh]; mv_exec(); }
-    if (o->in && n) { for (i = k = 0; i < o->nin; i++) if (o->in[i].at >= now) o->in[k++] = o->in[i]; o->nin = k; }
+    (void)n; (void)now; mv_forget(o);
 }
-/* boxes that meet: both get "hit actor" with value 0, once a tick (0x42f660). Box x y z = middle from the place, w l h = size, feet; turned boxes are taken as they are */
-static int mv_box(const M1Obj *o, float *lo, float *hi) { int k; static const uint8_t at[3] = {33, 35, 34}, size[3] = {36, 38, 37}; for (k = 0; k < 3; k++) { float c = o->pos[k] + mv_num(o->p[at[k]]) * 12, h = mv_num(o->p[size[k]]) * 6; if (h <= 0) return 0; lo[k] = c - h; hi[k] = c + h; } return 1; }
+/* boxes that meet: both get "hit actor" with value 0, once a tick (0x42f660). Box x y z = middle from the place, w l h = size, feet, both in the figure's own directions: a box turns with its figure (0x451480) */
+static int mv_meet(const M1Obj *a, const M1Obj *b)
+{
+    float s[2][2], h[2][2], d[2] = {b->pos[0] - a->pos[0], b->pos[2] - a->pos[2]}, y[2][2]; int i, k; const M1Obj *o[2] = {a, b}; static const uint8_t half[2] = {36, 37};
+    for (i = 0; i < 2; i++) {
+        float w = o[i]->face * .01745329f, x = mv_num(o[i]->p[33]) * 12, z = mv_num(o[i]->p[34]) * 12, t = mv_num(o[i]->p[38]) * 6; s[i][0] = sinf(w); s[i][1] = cosf(w); y[i][0] = o[i]->pos[1] + mv_num(o[i]->p[35]) * 12 - t; y[i][1] = y[i][0] + 2 * t;
+        for (k = 0; k < 2; k++) if ((h[i][k] = mv_num(o[i]->p[half[k]]) * 6) <= 0) return 0; if (t <= 0) return 0;
+        w = i ? 1 : -1; d[0] += w * (x * s[i][1] + z * s[i][0]); d[1] += w * (z * s[i][1] - x * s[i][0]);
+    }
+    if (y[0][0] > y[1][1] || y[1][0] > y[0][1]) return 0;
+    for (i = 0; i < 2; i++) for (k = 0; k < 2; k++) {          /* the four directions of the two boxes */
+        float X = k ? s[i][0] : s[i][1], Z = k ? s[i][1] : -s[i][0], q = 0; for (int j = 0; j < 2; j++) q += h[j][0] * fabsf(s[j][1] * X - s[j][0] * Z) + h[j][1] * fabsf(s[j][0] * X + s[j][1] * Z); if (fabsf(d[0] * X + d[1] * Z) > q) return 0; }
+    return 1;
+}
 static void mv_touch(void)
 {
-    static M1Obj *msg; int i, j, k; if (!msg) msg = mv_global(M1_MESSAGE, "hit actor");
-    for (i = 0; i < g_mv.players->nit; i++) { M1Obj *a = g_mv.players->it[i]; float l[3], h[3], L[3], H[3]; if (a->state >= 2 || !mv_box(a, l, h)) continue;
-        for (j = 0; j < g_mv.actors->nit; j++) { M1Obj *b = g_mv.actors->it[j]; if (b == a || b->kind != M1_ACTOR || b->frozen || b->state >= 2 || !mv_box(b, L, H)) continue; for (k = 0; k < 3 && l[k] <= H[k] && L[k] <= h[k];) k++; if (k == 3) { mv_send(b, msg, a, 0); mv_send(a, msg, b, 0); } } }
+    static M1Obj *msg; int i, j; if (!msg) msg = mv_global(M1_MESSAGE, "hit actor");
+    for (i = 0; i < g_mv.players->nit; i++) { M1Obj *a = g_mv.players->it[i]; if (a->state >= 2) continue;
+        for (j = 0; j < g_mv.actors->nit; j++) { M1Obj *b = g_mv.actors->it[j]; if (b != a && b->kind == M1_ACTOR && !b->frozen && b->state < 2 && mv_meet(a, b)) { mv_send(b, msg, a, 0); mv_send(a, msg, b, 0); } } }
+}
+/* The body of a figure: it turns, gets going, slows down, falls, lands and is stopped by walls. Simpler than the first game's (no pushing, no slopes, a figure is a point with a width), but with its numbers and its
+ * order: 0x4243d0 (which way), 0x426920 (speeds), 0x425bc5 (contacts). All speeds are units a second, 12 units = 1 foot. */
+static void mv_tell(M1Obj *o, const char *what, float x, float y, float z) { M1Obj *m = mv_get(M1_MESSAGE, what); if (g_mv.trace > 1) mv_log("%s: %s at %.0f %.0f %.0f%s", o->name, what, o->pos[0], o->pos[1], o->pos[2], m ? "" : " (nobody asks)"); if (m) { mv_send(o, m, 0, 0); if (o->nin) { float *q = o->in[o->nin - 1].pos; q[0] = o->pos[0] + x; q[1] = o->pos[1] + y; q[2] = o->pos[2] + z; } } }
+/* Which animation a figure shows when no script asks for one: by its speed, by turning, falling and landing (0x4235b0). The limits and paces are in its settings, 0x78 on. */
+static int mv_auto(M1Obj *o, int a, int b, int c) { int k = mvh_anim_ms(o, a + 1) ? a : mvh_anim_ms(o, b + 1) ? b : c; if (o->amap) k = o->amap[k].i; if (!mvh_anim_ms(o, k + 1)) return 0; mv_anim(o, k + 1); return 1; }
+static void mv_pick_anim(M1Obj *o)
+{
+    const float *v = o->p[7].v; int k = 0, cur = o->anim - 1, over = !o->anim || g_mv.now - o->animt >= mvh_anim_ms(o, o->anim), ask = o->areq; const uint8_t *w = o->gait; float sp = sqrtf(v[0] * v[0] + v[2] * v[2]) / 12, s, t[4], a = o->face * .01745329f;
+    o->areq = 0; o->arate = 1; if (ask || !w) return; if (over && o->animdone != 2) { o->animdone = 0; if (o->anim) o->animt = g_mv.now; }
+    s = o->moving && v[0] * sinf(a) + v[2] * cosf(a) >= 0 ? sp : 0; t[0] = .05f; t[1] = mv_f32(w); t[2] = mv_f32(w + 4); t[3] = mv_num(o->p[14]);
+    if (o->air && (g_mv.now - o->left > 1000 || cur == 4 || cur == 5 || (mv_num(o->p[28]) > 0 && o->pos[1] - mvh_ground(o, 18) > 24 && v[1] < -1))) { if (v[1] >= 0) mv_auto(o, 4, 4, 0); else if (cur != 4 || over) mv_auto(o, 5, 5, cur < 0 ? 0 : cur); return; }
+    if (!o->air && o->left == g_mv.now && (cur == 4 || cur == 5) && mv_auto(o, s > t[2] ? 0x2e : 0x2d, 0x2d, 0)) return;
+    if (cur == 0x32 && !over) return;
+    if (s > t[2]) { if (cur == 0x2e && !over) return; mv_auto(o, 3, 2, 1); k = 3; }
+    else if (s > t[1]) { if (cur == 3 && s > (t[1] + t[2]) / 2) return; mv_auto(o, 2, 1, 3); k = 2; }
+    else if (s > t[0]) { if (cur == 2 && s > t[1] / 2) return; mv_auto(o, 1, 2, 3); k = 1; }
+    if (k) { a = t[k] > t[k - 1] ? (s - t[k - 1]) / (t[k] - t[k - 1]) : 1; if (k == 3) a = t[3] > t[2] ? (s - t[2]) / (t[3] - t[2]) : 1; a = ((int)mv_u32(w + 8 * k) + (a > 1 ? 1 : a) * ((int)mv_u32(w + 4 + 8 * k) - (int)mv_u32(w + 8 * k))) * .01f; o->arate = a > 0 ? a : 0; return; }
+    if (fabsf(o->tdiff) > 1) { if (cur == 1 && !over) return; mv_auto(o, o->tdiff > 0 ? 0x2b : 0x2c, 1, 0); return; }
+    if ((cur == 0x2d || cur == 0x30 || cur == 0x31) && !over) return;
+    if (cur == 1 && sp > .05f) return;
+    if (cur == 3 && sp > t[3] * .75f && !o->moving && mv_auto(o, 0x30, 0x31, 0)) return;
+    mv_auto(o, 0, 0, 0);
+}
+static void mv_body(M1Obj *o, float dt)
+{
+    float *v = o->p[7].v, d[3] = {0, 0, 0}, n[3] = {0, 1, 0}, w[3], f = 0, l, sp, top, turn, acc, dec, g; int k, type = (int)mv_num(o->p[18]), slide = 0;
+    if (o->p[7].t != 0x50) return;
+    mv_pick_anim(o); o->tdiff = 0;
+    if (o->air || mv_dist(o->bat, o->pos) > .01f) o->air = 1; else if (v[1] > .1f) o->air = 1, o->left = g_mv.now; else v[1] = 0;          /* put somewhere by a script: it falls to the ground from there (0x424950) */
+    k = o->air ? 19 : 14; top = mv_num(o->p[k]) * 12; turn = mv_num(o->p[k + 1]) * dt; acc = mv_num(o->p[k + 2]) * 12 * dt; dec = mv_num(o->p[k + 3]) * 12 * dt;
+    if (o->moving) { d[0] = o->dest[0] - o->pos[0]; d[2] = o->dest[2] - o->pos[2]; f = sqrtf(d[0] * d[0] + d[2] * d[2]); if (f > .001f) { d[0] /= f; d[2] /= f; } else o->moving = 0; }
+    if (o->moving && type != 4) { l = mv_wrap(atan2f(d[0], d[2]) * 57.29578f - o->face); o->tdiff = l; o->face = mv_wrap(o->face + (l > turn ? turn : l < -turn ? -turn : l)); }
+    if (o->moving && acc > 0) {
+        float a = o->face * .01745329f, x = sinf(a), z = cosf(a); if (type == 0 || type == 3) if (x * d[0] + z * d[2] < .7071f) acc = 0;          /* it turns first, then it runs */
+        if (type != 4) { d[0] = x; d[2] = z; } slide = 1;
+    } else acc = 0;
+    sp = sqrtf(v[0] * v[0] + v[2] * v[2]); if (sp <= dec) v[0] = v[2] = 0; else { l = sp - dec; if (l > top + 1.2f) top = l; v[0] *= l / sp; v[2] *= l / sp; }          /* pushed faster than it can run: it only slows down */
+    v[0] += d[0] * acc; v[2] += d[2] * acc; sp = sqrtf(v[0] * v[0] + v[2] * v[2]); if (sp > top) { l = sp > 0 ? top / sp : 0; v[0] *= l; v[2] *= l; sp = top; }
+    if (o->air) { v[1] -= mv_num(o->p[29]) * 12 * dt; if (o->coast > 0) { l = v[1] + mv_num(o->p[27]) * 12 * dt; g = mv_num(o->p[26]) * 12; v[1] = l < g ? l : g; o->coast -= dt; } l = -mv_num(o->p[28]) * 12; if (v[1] < l) v[1] = l; }
+    memcpy(w, o->pos, 12); for (k = 0; k < 3; k++) d[k] = v[k] * dt;
+    if (slide && f > 0 && f <= sp * dt && !(o->air && type == 4)) { d[0] = o->dest[0] - o->pos[0]; d[2] = o->dest[2] - o->pos[2]; }          /* nobody runs past the mark */
+    if (mv_num(o->p[45]) && sp > .1f) {
+        l = mvh_wall(o, d, n); if (l < 1) { d[0] *= l; d[2] *= l; g = v[0] * n[0] + v[2] * n[2]; if (g < 0) { float b = 2 * g; mv_tell(o, "hit wall", -n[0] * 12, 0, -n[2] * 12); mv_tell(o, "wall normal", n[0] * 120, 0, n[2] * 120); mv_tell(o, "bounce normal", v[0] - b * n[0], v[1], v[2] - b * n[2]);
+            g *= 1 + mv_num(o->p[32]); v[0] -= g * n[0]; v[2] -= g * n[2]; } }
+    }
+    for (k = 0; k < 3; k++) o->pos[k] += d[k];
+    if (!o->air) { if (d[0] || d[2]) { g = mvh_ground(o, 18); if (g < -1e29f) g = o->pos[1]; if (g < o->pos[1] - 12) { o->air = 1; o->left = g_mv.now; v[1] = 0; mv_tell(o, "left ground", 0, 0, 0); } else o->pos[1] = g; } }
+    else if (v[1] <= 0 && mv_num(o->p[28]) > 0) { g = mvh_ground(o, 6 - d[1]); if (g < -1e29f) { v[1] = 0; o->pos[1] -= d[1]; }          /* nothing at all below: it stays up */
+        else if (o->pos[1] <= g + .3f) {
+        o->pos[1] = g; mv_tell(o, "hit ground", 0, 0, 0); if (v[1] < -12) mv_tell(o, "bounce normal", v[0], -v[1], v[2]);
+        v[1] *= -mv_num(o->p[32]); if (v[1] < 24) { v[1] = 0; o->air = 0; o->left = g_mv.now; } } }
+    memcpy(o->bat, o->pos, 12);
 }
 static float mv_near(M1Obj *o) { float b = 1e30f, f; int i; for (i = 0; i < g_mv.players->nit; i++) { f = mv_dist(g_mv.players->it[i]->pos, o->pos); if (f < b) b = f; } return b; }
 
@@ -514,7 +595,7 @@ static void mv_tick(uint32_t ms)
         else if (q->a.t == 0 && q->b.t == 0) v = mv_int((int)(q->a.i + (q->b.i - q->a.i) * u)); else v = mv_flt(mv_num(q->a) + (mv_num(q->b) - mv_num(q->a)) * u);
         mv_write(&q->s, v);
     }
-    for (i = 0; i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->frozen) continue; if (o->kind == M1_ACTOR && o->state < 2 && !o->moving && o->p[7].t == 0x50) for (k = 0; k < 3; k++) o->pos[k] += o->p[7].v[k] * ms * .001f; if (o->kind == M1_ACTOR && o->moving && o->state < 2) { float sp = mv_num(o->p[14]) * 12 * ms * .001f, l = mv_dist(o->pos, o->dest); if (l > .01f) { o->face = atan2f(o->dest[0] - o->pos[0], o->dest[2] - o->pos[2]) * 57.29578f; if (sp > l) sp = l; for (k = 0; k < 3; k++) o->pos[k] += (o->dest[k] - o->pos[k]) * sp / l; } o->moving = 0; } }
+    for (i = 0; i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->frozen) continue; if (o->kind == M1_ACTOR && o->state < 2 && mvh_own(o)) { o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && o->body) { mv_body(o, ms * .001f); o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && !o->moving && o->p[7].t == 0x50) for (k = 0; k < 3; k++) o->pos[k] += o->p[7].v[k] * ms * .001f; if (o->kind == M1_ACTOR && o->moving && o->state < 2) { float sp = mv_num(o->p[14]) * 12 * ms * .001f, l = mv_dist(o->pos, o->dest); if (l > .01f) { o->face = atan2f(o->dest[0] - o->pos[0], o->dest[2] - o->pos[2]) * 57.29578f; if (sp > l) sp = l; for (k = 0; k < 3; k++) o->pos[k] += (o->dest[k] - o->pos[k]) * sp / l; } o->moving = 0; } }
     mv_touch();
     n = g_mv.actors->nit;
     for (k = 0; k < 2; k++) for (i = 0; i < n; i++) {          /* players first */
@@ -525,6 +606,7 @@ static void mv_tick(uint32_t ms)
         if (o->state == 1 && g_mv.mode[g_mv.level] == 2) { float a = mv_num(o->p[11]), b = mv_num(o->p[12]); if (a + b > 0 && a + b < 1e30f && g_mv.players->nit && mv_near(o) > (a + b) * 12) o->state = o->proto ? 3 : 2; }
         if (o->state == 0) { o->state = 1; mv_run(o); if (o->state) mv_drop(g_mv.players, o); if (o->state == 1) o->wait = 1; /* not twice in one tick: 0x437fa7 */ } else { mv_run(o); if (o->state == 0) mv_add(g_mv.players, o); }
     }
+    for (i = 0; i < n && i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->nin && !o->frozen) mv_forget(o); }
     for (i = 0; i < g_mv.actors->nit; i++) {
         o = g_mv.actors->it[i]; if (o->kind != M1_ACTOR) { if (o->state == 3) { mv_drop(g_mv.actors, o); i--; } continue; } if (o->state < 2 || o->frozen) continue;
         if (o->started) { mv_run(o); if (o->state < 2) continue; o->started = 0; mv_drop(g_mv.players, o); if (o->proto) mv_drop(mv_propset(o->proto, 13), o); mvh_removed(o); o->stale |= o->proto ? 1 : 0; }
@@ -540,8 +622,8 @@ static void mv_bind(M1Script *sc)
         char b[160], *t, *u; int k; M1Obj *o; snprintf(b, sizeof b, "%s", sc->ext[i]); t = strrchr(b, ':'); if (!t || t == b) continue; *--t = 0; t += 2; u = strstr(b, "::"); k = mv_kind(t);
         if (u && !strcmp(u + 2, "set")) {
             *u = 0; if (k == M1_PARTICLE && (!strcmp(b, "active") || !strcmp(b, "inactive") || !strcmp(b, "removed"))) { memmove(b + 9, b, strlen(b) + 1); memcpy(b, "particle ", 9); } o = mv_global(M1_SET, b); if (!o->base) o->base = k; }
-        else if (u && (!strcmp(u + 2, "user"))) { *u = 0; o = mv_global(M1_VAR, b); if (!o->base) { o->base = k; if (!strcmp(t, "2D")) o->val.t = 0x30; } }
-        else { if (u) *u = 0; o = mv_get(k, b); if (!o) { o = mv_global(k, b); if (k == M1_VAR) o->base = M1_VAR; else if (k == M1_ACTOR || k == M1_SPRITE || k == M1_SOUND || k == M1_CAMERA) { o->stale = 1; o->state = 2; if (g_mv.trace) mv_log("%s: there is no %s %s", sc->name, t, b); } } }
+        else if (u && (!strcmp(u + 2, "user"))) { *u = 0; o = mv_global(M1_VAR, b); if (!o->base) { o->base = k; if (!strcmp(t, "2D")) o->val.t = 0x30; } if (k == M1_BEHAVIOR && !strcasecmp(b, "behavior")) o->cur = 1; }
+        else { if (u) *u = 0; if (!strcmp(b, "animation mapping")) { o = mv_global(M1_MISC, b); o->cur = 2; sc->bind[i] = o; continue; } o = mv_get(k, b); if (!o) { o = mv_global(k, b); if (k == M1_VAR) o->base = M1_VAR; else if (k == M1_ACTOR || k == M1_SPRITE || k == M1_SOUND || k == M1_CAMERA) { o->stale = 1; o->state = 2; if (g_mv.trace) mv_log("%s: there is no %s %s", sc->name, t, b); } } }
         sc->bind[i] = o;
     }
 }
@@ -607,7 +689,7 @@ static int mv_load(uint8_t *d, int n, int level)
             else if (NAME("CTFBSound")) { x = mv_global(M1_SOUND, nm); x->data = b; x->ndata = s; x->p[1] = mv_int((int)mv_u32(F("CTFBSound", 2))); x->p[2] = mv_int((int)mv_u32(F("CTFBSound", 3))); x->many = mv_u32(F("CTFBSound", 13)) && !mv_u32(F("CTFBSound", 7)); }
             else if (NAME("CameraData")) {
                 x = mv_global(M1_CAMERA, nm); x->data = b; x->ndata = s; for (i = 0; i < 2; i++) { q = F("CameraData", 2 + 3 * i); if (l >= 12) { x->p[2 + 5 * i] = mv_flt(mv_f32(q)); x->p[3 + 5 * i] = mv_flt(mv_f32(q + 4)); x->p[4 + 5 * i] = mv_flt(mv_f32(q + 8)); } x->p[5 + 5 * i] = mv_int((int)mv_u32(F("CameraData", 3 + 3 * i))); }
-                x->p[11] = mv_flt(mv_f32(F("CameraData", 7))); x->p[12] = mv_flt(mv_f32(F("CameraData", 8))); }
+                x->p[11] = mv_flt(mv_f32(F("CameraData", 7))); x->p[12] = mv_int((int)mv_u32(F("CameraData", 8))); }          /* laziness: 0, 1 or -1 */
             else if (NAME("CFXPartSpray")) { x = mv_global(M1_PARTICLE, nm); x->data = b; x->ndata = s; }
             else if (NAME("CProtoActor")) {
                 static const struct { uint8_t p, at, f; } A[] = {{1, 0x0c, 0}, {14, 0, 1}, {16, 0x48, 1}, {17, 0x4c, 1}, {18, 0x10, 0}, {19, 0x50, 1}, {20, 0x74, 1}, {21, 0x54, 1}, {22, 0x58, 1}, {23, 8, 0}, {24, 0x2c, 1}, {25, 4, 0}, {26, 0x30, 1}, {27, 0x34, 1}, {28, 0x3c, 1}, {29, 0x38, 1}, {31, 0x44, 1}, {32, 0x40, 1}, {33, 0x68, 1}, {34, 0x6c, 1}, {35, 0x70, 1}, {36, 0x60, 1}, {37, 0x64, 1}, {38, 0x5c, 1}, {39, 0x1c, 1}, {40, 0x20, 1}, {41, 0x24, 1}, {52, 0x98, 0}};
@@ -615,8 +697,8 @@ static int mv_load(uint8_t *d, int n, int level)
                 for (i = 0; i < (int)(sizeof A / sizeof *A); i++) x->p[A[i].p] = A[i].f ? mv_flt(mv_f32(w + A[i].at)) : mv_int((int)mv_u32(w + A[i].at));
                 x->p[14] = mv_flt(mv_f32(w + 0x14)); x->p[15] = mv_flt(mv_f32(w + 0x18)); x->p[11] = mv_flt(mv_f32(q + 8)); x->p[12] = mv_flt(mv_f32(q + 12)); x->p[10] = mv_int((int)mv_u32(q + 0x1c)); fl = mv_u32(q + 4);
                 x->p[44] = mv_int(fl & 1); x->p[45] = mv_int(fl >> 2 & 1); x->p[46] = mv_int(fl >> 4 & 1); x->p[47] = mv_int(fl >> 1 & 1); x->p[48] = mv_int(fl >> 5 & 1); x->p[49] = mv_int(fl >> 6 & 1); x->p[50] = mv_int(fl >> 7 & 1); x->p[51] = mv_int(fl >> 3 & 1); x->p[53] = mv_int(fl >> 8 & 1); x->p[54] = mv_int(fl >> 9 & 1);
-                x->p[30] = mv_flt(1); x->p[55].t = 0x20; memset(x->p[55].c, 128, 3); x->p[55].c[3] = 255;
-                if ((m = mv_set(b, s, "CSystemCommands", 1, 0, &l)) && l >= 64) { x->face = atan2f(mv_f32(m + 32), mv_f32(m + 40)) * 57.29578f; for (i = 0; i < 3; i++) x->pos[i] = mv_f32(m + 48 + 4 * i); }
+                x->gait = w + 0x78; x->p[30] = mv_flt(1); x->p[55].t = 0x20; memset(x->p[55].c, 128, 3); x->p[55].c[3] = 255;
+                x->body = (m = mv_set(b, s, "CProtoActor", 2, 0, &l)) && l > 44 && m[4] == '{'; if ((m = mv_set(b, s, "CSystemCommands", 1, 0, &l)) && l >= 64) { x->face = atan2f(mv_f32(m + 32), mv_f32(m + 40)) * 57.29578f; for (i = 0; i < 3; i++) x->pos[i] = mv_f32(m + 48 + 4 * i); }
                 for (i = 0; (m = mv_set(b, s, "CProtoActor", 5, i, &l)) && l >= 16; i++) { M1Obj *p = mv_new(M1_ACTOR, "waypoint"); int k; p->state = 2; p->stale = 1; p->p[1] = mv_int((int)mv_u32(m)); for (k = 0; k < 3; k++) p->pos[k] = mv_f32(m + 4 + 4 * k); mv_add(mv_propset(x, 2), p); }
                 mv_add(g_mv.actors, x);
             }

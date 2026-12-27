@@ -172,6 +172,9 @@ func kitModel(b []byte) (out []byte, err error) {
 			if t == 7 {
 				k, _ := m1kid(b, p, q, 1)
 				x := mat{m1texture(b, p, q), [4]uint8(b[k+4 : k+8])}
+				if fm&0x40 == 0 { // the material's color and opacity count only with this flag; an opacity of 0 is how the first game hides walls and hulls
+					x.col = [4]uint8{255, 255, 255, 255}
+				}
 				own = append(own, len(mats))
 				for i := range mats {
 					if mats[i] == x {
@@ -189,7 +192,7 @@ func kitModel(b []byte) (out []byte, err error) {
 		s += 8*nt + 24
 		for i := range g.pt {
 			g.pt[i].p = gv3(b, s+12*i)
-			if fm&0x10 != 0 {
+			if fm&0x30 == 0x30 { // 0x20: shaded; without it the stored colors are the picture
 				g.pt[i].n = gv3(b, s+12*(nv+i))
 			}
 		}
