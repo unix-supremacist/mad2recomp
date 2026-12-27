@@ -11,7 +11,7 @@ enum { M1_ACTOR = 1, M1_SPRITE, M1_SOUND, M1_CAMERA, M1_PARTICLE, M1_LIGHT, M1_M
 typedef struct { uint8_t t; union { int32_t i; float f; float xy[2]; uint8_t c[4]; float v[3]; }; } M1Val;          /* t: 0 int, 0x10 float, 0x20 colour rgba, 0x30 x/y, 0x40 position, 0x50 speed; both in units (12 = 1 foot) */
 typedef struct M1Obj M1Obj;
 typedef struct { uint8_t op; uint8_t len; uint32_t flags; const uint8_t *d; } M1Rec;
-typedef struct { char name[64]; M1Rec *r; int n; char **ext, **loc; int next, nloc; M1Obj **bind; int *behpc; uint8_t *opmap; int hears; } M1Script;          /* hears: 1 = asks for no "hit actor", 2 = does (0 = not looked at yet) */
+typedef struct { char name[64]; M1Rec *r; int n; char **ext, **loc; int next, nloc; M1Obj **bind; int *behpc; uint8_t *opmap; } M1Script;
 typedef struct { M1Obj *who; int msg; float value; float pos[3]; uint32_t at; } M1Msg;
 struct M1Obj {
     int kind, base; char name[64]; M1Obj *proto, *next, *owner;          /* base: what a variable or a set holds */
@@ -515,24 +515,18 @@ static int mv_meet(const M1Obj *a, const M1Obj *b)
         float X = k ? s[i][0] : s[i][1], Z = k ? s[i][1] : -s[i][0], q = 0; for (int j = 0; j < 2; j++) q += h[j][0] * fabsf(s[j][1] * X - s[j][0] * Z) + h[j][1] * fabsf(s[j][0] * X + s[j][1] * Z); if (fabsf(d[0] * X + d[1] * Z) > q) return 0; }
     return 1;
 }
-/* Every pair of figures whose boxes meet hears of it (0x448800), not only the player's: shells and tanks, balls and pigeons. Only where one of the two asks for it. */
-static int mv_hears(const M1Obj *o, const M1Obj *msg)
-{
-    M1Script *s = o->script; if (!s) return 0;
-    if (!s->hears) { s->hears = 1; for (int i = 0; i < s->next; i++) if (s->bind[i] == msg) s->hears = 2; }
-    return s->hears == 2;
-}
+/* Every pair of figures whose boxes meet hears of it (0x448800), not only the player's: shells and tanks, the claw swipe (a figure of its own whose messages Alex's script reads) and foosas. */
 static void mv_touch(void)
 {
-    static struct { M1Obj *o; float r; int hears; } *l; static int room; int i, j, n = 0; M1Obj *msg = mv_global(M1_MESSAGE, "hit actor");
+    static struct { M1Obj *o; float r; } *l; static int room; int i, j, n = 0; M1Obj *msg = mv_global(M1_MESSAGE, "hit actor");
     if (room < g_mv.actors->nit) { room = g_mv.actors->nit + 256; l = realloc(l, room * sizeof *l); }
     for (i = 0; i < g_mv.actors->nit; i++) {
         M1Obj *o = g_mv.actors->it[i]; float w, d, x, z; if (o->kind != M1_ACTOR || o->frozen || o->state >= 2) continue;
         w = mv_num(o->p[36]) * 6; d = mv_num(o->p[37]) * 6; if (w <= 0 || d <= 0 || mv_num(o->p[38]) <= 0) continue; x = mv_num(o->p[33]) * 12; z = mv_num(o->p[34]) * 12;
-        l[n].o = o; l[n].r = sqrtf(w * w + d * d) + sqrtf(x * x + z * z); l[n++].hears = mv_hears(o, msg);
+        l[n].o = o; l[n++].r = sqrtf(w * w + d * d) + sqrtf(x * x + z * z);
     }
     for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
-        M1Obj *a = l[i].o, *b = l[j].o; float x = a->pos[0] - b->pos[0], z = a->pos[2] - b->pos[2], r = l[i].r + l[j].r; if (x * x + z * z > r * r || !(l[i].hears | l[j].hears)) continue;
+        M1Obj *a = l[i].o, *b = l[j].o; float x = a->pos[0] - b->pos[0], z = a->pos[2] - b->pos[2], r = l[i].r + l[j].r; if (x * x + z * z > r * r) continue;
         if (a->state && b->state && mv_num(a->p[44]) && mv_num(b->p[44]) && fabsf(a->p[7].v[0]) + fabsf(a->p[7].v[2]) + fabsf(b->p[7].v[0]) + fabsf(b->p[7].v[2]) < .1f) continue;          /* two solid ones that stand: there one of them would have stopped */
         if (mv_meet(a, b)) { mv_send(b, msg, a, 0); mv_send(a, msg, b, 0); }
     }

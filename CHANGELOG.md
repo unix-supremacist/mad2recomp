@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0 beta 2 rc9
+
+- **Debug camera: Drop Player and Reset were missing in every level except the first one after starting the game** (after Restart, from the title menu, from the map). The camera did not know that there was a player
+- First game's story: every touch between two figures counts, not only the player's (tank shells, claws, traps)
+
 ## 1.0 beta 2 rc8
 
 - **Windows: the 3D world was black or stood still while menus and sound went on**, with Shaders switched on. Microsoft's Direct3D is stricter than the one Linux uses and refused our shader programs. They now keep to its
