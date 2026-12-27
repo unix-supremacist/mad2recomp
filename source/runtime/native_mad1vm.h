@@ -28,6 +28,7 @@ struct M1Obj {
     int body, air; float coast, vwas, bat[3];          /* body: it has a model, so it falls, runs and bumps (mv_body); air: not on the ground; coast: seconds it still goes up; bat: where the body step left it */
     const uint8_t *mat; float was[3];          /* the level file's matrix (a box without a model stands like this); place at the last look for touches */
     int areq; float arate, tdiff; uint32_t left; const uint8_t *gait; M1Val *amap;          /* animation: what a script asked for in this tick (0 nothing, else number + 1), its pace, the turn under way in degrees, when it left the ground or landed, the figure's own table animation -> animation */
+    struct M1Home { float pos[3], face, tilt, roll; M1Val p[64]; } *home;          /* a placed figure as the level file has it */
     int cur;          /* a variable: the engine's name "behavior" = the behaviour the running script is in */
     int id, follows, wait, frozen; uint32_t frozenat; uint32_t gt0, gms; float gfrom[3], gto[3]; void *host;          /* g*: a teleport that takes time */          /* wait: somebody else directs this one, its own script leaves out its next turn */
              /* follows: a picture shown and hidden with its parent */
@@ -261,10 +262,24 @@ static void mv_activate(M1Obj *o)
     if (o->script) { if (!o->loc) o->loc = (M1Obj **)calloc(o->script->nloc + 1, sizeof *o->loc); for (i = 0; i < o->script->nloc; i++) { mv_freevar(o->loc[i]); o->loc[i] = mv_local(o->script, i); if (o->loc[i] && o->loc[i]->kind == M1_BEHAVIOR) { o->loc[i]->beh = b++; } if (o->loc[i]) o->loc[i]->owner = o; } }
     mv_add(mv_global(M1_SET, "NPCs"), o); mvh_spawned(o);
 }
+/* Whoever falls asleep, is removed or reset gets back what the level file gave them (0x42bca0): all properties but the two ranges and, unless removed, the place.
+   A reset gives back the ranges too and puts them to sleep (0x42e700): their range wakes them again and the script begins anew. A clone goes away for good. */
+static void mv_home(M1Obj *o, int how)          /* 0 asleep, 1 removed, 2 reset */
+{
+    struct M1Home *h = o->home; M1Val a = o->p[11], b = o->p[12]; if (!h || o->proto) return;
+    memcpy(o->p, h->p, sizeof o->p); if (how < 2) { o->p[11] = a; o->p[12] = b; }
+    if (how != 1) { memcpy(o->pos, h->pos, 12); o->face = h->face; o->tilt = h->tilt; o->roll = h->roll; o->gms = 0; o->moving = 0; }
+}
+static void mv_reset(M1Obj *o)
+{
+    if (!o || o->kind != M1_ACTOR || (o->proto && o->state >= 2)) return;
+    if (o->proto) { o->state = 3; o->stale = 1; return; }
+    mv_home(o, 2); o->state = 2; o->stale = 0;
+}
 static void mv_remove(M1Obj *o)
 {
     if (!o || o->state == 3) return;
-    if (o->kind == M1_ACTOR) { if (o->state < 2) o->state = o->proto ? 3 : 2; else if (o->proto) o->state = 3; o->stale = 1; return; }
+    if (o->kind == M1_ACTOR) { if (o->state < 2) mv_home(o, 1); if (o->state < 2) o->state = o->proto ? 3 : 2; else if (o->proto) o->state = 3; o->stale = 1; return; }
     if (o->proto) mv_drop(mv_propset(o->proto, o->kind == M1_PARTICLE ? 5 : 8), o);
     if (o->kind == M1_SPRITE) { o->p[7] = mv_int(0); mv_drop(mv_global(M1_SET, "active"), o); }
     o->state = 3; mvh_removed(o);
@@ -462,7 +477,7 @@ static int mv_exec(void)
               f = ok ? mv_num(v[1]) : 0; h = !ok ? o->face : mv_num(v[0]);
               if (f > 0) { o->gt0 = g_mv.now; o->gms = (uint32_t)(f * 1000); memcpy(o->gfrom, o->pos, 12); memcpy(o->gto, q, 12); } else { o->gms = 0; memcpy(o->pos, q, 12); } o->face = h; mvh_changed(o, 0); } return r->flags & 7;
         case O_CAMERA: o = mv_deref(mv_obj(mv_u32(d))); if (o && o->kind == M1_CAMERA) mv_curcam(o); mvh_camera(o, d[4], mv_f32(d + 5), d[9], d[9] ? mv_f32(d + 10) : 0); return r->flags & 7;
-        case O_RESET: o = mv_obj(mv_u32(d)); if (o && o->kind == M1_ACTOR && o->state >= 2 && !o->proto) o->stale = 0; if (o && o->kind == M1_ACTOR) { M1Obj *w = o->proto ? o->proto : 0; if (w) memcpy(o->p, w->p, sizeof o->p); else mvh_changed(o, -2); } return r->flags & 7;
+        case O_RESET: mv_reset(mv_obj(mv_u32(d))); return r->flags & 7;
         case O_REMOVE: mv_resolve(mv_u32(d), &s); if (!s.o || s.v) return r->flags & 7; if (s.o->kind == M1_SET) { M1Obj *t = mv_newset(0, "t"); for (i = 0; i < s.o->nit; i++) mv_add(t, s.o->it[i]); for (i = 0; i < t->nit; i++) mv_remove(mv_deref(t->it[i])); free(t->it); free(t); } else mv_remove(mv_deref(s.o)); return r->flags & 7;
         case O_BEHAVIOR: i = (int)(mv_u32(d) >> 14) - 0x3fc0d; o = i >= 0 && i < g_mv.sc->nloc && g_mv.me->loc ? g_mv.me->loc[i] : 0; if (o && o->kind == M1_VAR) o = o->ref; if (o && o->kind == M1_BEHAVIOR) { if (g_mv.trace > 1) mv_log("%s#%d -> %s", g_mv.me->name, g_mv.me->id, o->name); g_mv.me->beh = o->beh; } return r->flags & 7;
         case O_PLAY: o = mv_resolve(mv_u32(d), &s) ? s.o : 0; if (o && o->kind == M1_SET) o = mv_pick(o, 3); o = mv_deref(o); if (o && !o->many && mvh_sound_time(o, 1) > 0) for (i = 0; i < 8; i++) if (g_mv.self && o->who[i] == g_mv.self) return r->flags & 7;          /* this figure's is still running: it goes on (0x418fb0) */
@@ -612,11 +627,13 @@ static void mv_body(M1Obj *o, float dt)
             g *= 1 + mv_num(o->p[32]); v[0] -= g * n[0]; v[2] -= g * n[2]; } }
     }
     for (k = 0; k < 3; k++) o->pos[k] += d[k];
-    if (!o->air) { if (d[0] || d[2]) { g = mvh_ground(o, 18); if (g < -1e29f) g = o->pos[1]; if (g < o->pos[1] - 12) { o->air = 1; o->left = g_mv.now; v[1] = 0; mv_tell(o, "left ground", 0, 0, 0); } else o->pos[1] = g; } }
-    else if (v[1] <= 0 && mv_num(o->p[28]) > 0) { g = mvh_ground(o, 6 - d[1]); if (g < -1e29f) { v[1] = 0; o->pos[1] -= d[1]; }          /* nothing at all below: it stays up */
+    { float far_ = sqrtf(d[0] * d[0] + d[2] * d[2]) + 6;          /* a fast one (Melman's spin: 16 units a tick) climbs as steeply as 45 degrees; looked for from too low the ground was missed and it went under it */
+    if (!o->air) { if (d[0] || d[2]) { g = mvh_ground(o, far_ > 18 ? far_ : 18); if (g < -1e29f) g = o->pos[1]; if (g < o->pos[1] - 12) { o->air = 1; o->left = g_mv.now; v[1] = 0; mv_tell(o, "left ground", 0, 0, 0); } else o->pos[1] = g; } }
+    else if (v[1] <= 0 && mv_num(o->p[28]) > 0) { g = mvh_ground(o, far_ - d[1]); if (g < -1e29f) { v[1] = 0; o->pos[1] -= d[1]; }          /* nothing at all below: it stays up */
         else if (o->pos[1] <= g + .3f) {
         o->pos[1] = g; mv_tell(o, "hit ground", 0, 0, 0); if (v[1] < -12) mv_tell(o, "bounce normal", v[0], -v[1], v[2]);
         v[1] *= -mv_num(o->p[32]); if (v[1] < 24) { v[1] = 0; o->air = 0; o->left = g_mv.now; } } }
+    else if (v[1] > 0 && far_ > 6.1f && mv_num(o->p[28]) > 0) { g = mvh_ground(o, far_); if (g > o->pos[1] && g < w[1] + far_) o->pos[1] = g; } }
     memcpy(o->bat, o->pos, 12);
 }
 static float mv_near(M1Obj *o) { float b = 1e30f, f; int i; for (i = 0; i < g_mv.players->nit; i++) { f = mv_dist(g_mv.players->it[i]->pos, o->pos); if (f < b) b = f; } return b; }
@@ -648,7 +665,7 @@ static void mv_tick(uint32_t ms)
         if (o->gms) { float t = (float)(g_mv.now - o->gt0) / o->gms; int c; if (t >= 1) t = 1, o->gms = 0; for (c = 0; c < 3; c++) o->pos[c] = o->gfrom[c] + (o->gto[c] - o->gfrom[c]) * t; if (o->gms) { o->wait = 0; mv_halt(o, 1); continue; } }          /* 0x429a80: its script waits meanwhile */
         if (o->wait) { o->wait = 0; mv_halt(o, 1); continue; }
         mv_halt(o, 0);
-        if (o->state == 1 && g_mv.mode[g_mv.level] == 2) { float a = mv_num(o->p[11]), b = mv_num(o->p[12]); if (a + b > 0 && a + b < 1e30f && g_mv.players->nit && mv_near(o) > (a + b) * 12) o->state = o->proto ? 3 : 2; }
+        if (o->state == 1 && g_mv.mode[g_mv.level] == 2) { float a = mv_num(o->p[11]), b = mv_num(o->p[12]); if (a + b > 0 && a + b < 1e30f && g_mv.players->nit && mv_near(o) > (a + b) * 12) { mv_home(o, 0); o->state = o->proto ? 3 : 2; } }
         if (o->state == 0) { o->state = 1; mv_run(o); if (o->state) mv_drop(g_mv.players, o); if (o->state == 1) o->wait = 1; /* not twice in one tick: 0x437fa7 */ } else { mv_run(o); if (o->state == 0) mv_add(g_mv.players, o); }
     }
     for (i = 0; i < n && i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->nin && !o->frozen) mv_forget(o); }
@@ -757,6 +774,7 @@ static int mv_load(uint8_t *d, int n, int level)
         }
     }
     if (level) for (i = 0; i < g_mv.nscripts; i++) mv_bind(g_mv.scripts[i]);
+    if (level) for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *x = g_mv.actors->it[i]; if (x->home || x->proto || !x->data || x->kind != M1_ACTOR || !(x->home = malloc(sizeof *x->home))) continue; memcpy(x->home->pos, x->pos, 12); x->home->face = x->face; x->home->tilt = x->tilt; x->home->roll = x->roll; memcpy(x->home->p, x->p, sizeof x->p); }
     #undef NAME
     #undef F
     return 1;

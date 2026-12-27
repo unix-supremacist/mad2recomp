@@ -313,9 +313,12 @@ What the first game's engine does for every figure that has a model (`mv_body`, 
 - **Texts**: a text picture without a number (setting 0x19) says nothing; text 0 of the table is a real one.
 - **Cameras** (placement 0x41dde5, setter of the facing 0x41e870): laziness (12) other than 0 = the camera starts with the heading of the one before, is dragged behind its actor and turned by the scripts through
   `current facing` (17), which works only on the camera in use; without laziness: its own heading (4), plus the actor's facing when "with it" (5) is set, else plus 180.
-- **The player** (`mp_pl_in`, `mp_pl_out` in `native_mad1play.h`): this game's body, unseen, does the running, jumping and colliding with the speeds of the first game's figure (properties 14-29); the figure is drawn and its
-  script does everything else: double jump, kick, claws, roar, mango, slide. Before the scripts' turn the figure learns how the body moves (velocity, `jump started`, `left ground`, `hit ground`), after it a changed velocity,
+- **The player** (`mp_pl_in`, `mp_pl_out` in `native_mad1play.h`): this game's body does the running, jumping and colliding with the speeds of the first game's figure (properties 14-29); the figure's script does
+  everything else: double jump, kick, claws, roar, mango, slide. Before the scripts' turn the figure learns how the body moves (velocity, `jump started`, `left ground`, `hit ground`), after it a changed velocity,
   facing or speed goes back to the body. X, Y, B and A in the air stay hidden from this game. Which moves are locked is in local variables of the player's script. `MAD2_MP_BODY=1`: this game's character with its moves.
+- **Shown is this game's character** (`mp_dress`, `mad2_mp_pose`): standing, paces, jump and fall are its own animations; for everything else (`v->anim` 6 and up, or while the script has the player: Marty's kick,
+  Melman's spin, scenes with "NAME Actor") the first game's running clip is carried over to its skeleton in every picture: turn of each joint away from the neutral pose, times this game's neutral pose. The tables which
+  joint is which are in `native_mad1rig.h`, made by `tools/mad1/moves/righeader.py` from `launcher/mad1rig.go`. `MAD2_MP_FIGURE=1` shows the first game's figure instead. Others in scenes (`CS_..._Marty`) are still the first game's.
 - **Shadows** (`mp_shade`): the figure's own triangles, laid flat on the ground along the light, each spot darkened once (stencil); a soft round spot where the depth buffer has no stencil. Property 51 = none.
 - **Coming of Age** needs more collision than Waterhole has room for: `roomierHavok` (golflevel.go) puts a longer copy of the Havok block into a section of its own.
 
@@ -332,6 +335,12 @@ What the first game's engine does for every figure that has a model (`mv_body`, 
 The rave level is not brightened like other night levels; faces with the material `shadow` (see-through) are left out in all levels, they would be black patches.
 
 Known differences: no particles yet (the fires on the stands), no two-player rave, models as pictures are lit a little differently, the scripts' own save game is not written.
+
+**`reset X`** (0x431520, 0x42e700) puts a figure to sleep where the level file has it, with the properties and ranges from there; its range wakes it and its script begins anew. A clone goes away for good. Falling asleep out of range gives
+back place and properties too, `remove` only the properties (0x42bca0). Scripts end minigames, respawn peppers and clear stand-ins of scenes away with it.
+**`teleport`** (0x435610) moves first and works out "facing X" afterwards, seen from the new place. The body is moved by the game's own "set position" (`dr_put`); a body at rest does not notice a place written into it.
+**Command table** of the original: 0x5cd800 to 0x5cfa00 in Game.exe, one table of functions per command and property: slot 0 returns its name, slot 13 (commands) runs it. E.g. reset 0x5ce450, teleport to 0x5cee14, play animation 0x5ced1c.
+**Attach points** = set 5 of the model object (`CTFBModel`; set 4 = how many), 64 bytes each: kind, index, joint, offset, angles; "teleport to first in X.[attach points]" needs the joint's place in the running pose.
 
 ### Players that are none of the four animals (2026-12-27)
 

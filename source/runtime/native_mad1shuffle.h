@@ -66,8 +66,10 @@ static void mad2_sb_play(int i, const char *name, int loop, int again) {
     }
 }
 static u32 sb_hide;                                    /* the skeleton of the player's own body: every bone shrunk to nothing */
+int mad2_mp_pose(u32 comb, float *M, u32 bones);          /* native_mad1play.h: this game's characters in the first game's levels */
 int mad2_sb_pose(u32 comb, float *M, u32 bones) {
     if (comb == sb_hide && comb) { for (u32 i = 1; i < bones; i++) for (int j = 0; j < 11; j++) M[16 * i + j] = 0; return 1; }
+    if (mad2_mp_pose(comb, M, bones)) return 1;
     static const float no[3]; for (int i = 0; i < 4; i++) if (sb_rider[i].comb == comb && sb_rider[i].c && sb_rider[i].c->bones == bones) {
         if (sb_rider[i].pc && sb_rider[i].in < 1) m1_apply(sb_rider[i].pc, sb_rider[i].pt, sb_rider[i].ploop, 1, no, M);
         m1_apply(sb_rider[i].c, sb_rider[i].t, sb_rider[i].loop, sb_rider[i].pc && sb_rider[i].in < 1 ? sb_rider[i].in : 1, no, M); return 1;
