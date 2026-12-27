@@ -282,6 +282,11 @@ returns an integer texture handle or `nil`. D3D9 textures are created lazily
 on first draw and recreated automatically after a device reset.
 `gfx.size(handle)` returns `width, height` or `nil`.
 
+### sound — sounds of a mod
+
+`sound.load(path)` loads a .wav with 8 or 16 bits (relative paths as in `gfx.load`), returns a handle or `nil`; at most 32. `sound.play(handle[, volume])`
+plays it once over the game's own sound, as loud as the sound effects are set, up to 11 at once.
+
 ### fx — picture filters
 
 `fx.set{ {"name", n1, ... n8}, ... }` sets this mod's filters; they run one after the other on the finished picture of every frame, under
@@ -404,8 +409,9 @@ Took over Input Chaos and Game Effects of rc6. The clock runs only while a level
 buttons are normal and the running effects go on afterwards. A new level ends all of them. An effect is one entry (`picture`, `controls`, `add`):
 `fx(e, seconds)` returns the filters of this frame, `e.pad` is an input override, `start`/`stop`/`every`/`ready` do the rest.
 Test aid: "One after the other instead of by chance" goes through all of them in order.
-Jumpscares show a picture of the player's own from `mods/data/jumpscares` (.bmp, 0.5 to 1.5 seconds); none come with the release.
-Controls reach the controller and the keyboard as controller, not the game's own keyboard keys. Not there yet: sounds for jumpscares.
+Jumpscares show a picture of the player's own from `mods/data/jumpscares` (.bmp, 0.5 to 1.5 seconds) and play the .wav of the same name
+or, for one without, any .wav that has no picture; none come with the release.
+Controls reach the controller and the keyboard as controller, not the game's own keyboard keys.
 
 ## Texture Shuffle (`mods/texture_shuffle.lua`, 2026-12-26)
 Page "Texture Shuffle": scenery, models, and "mix" (one pot for both); "Shuffle again" deals anew, switching off puts everything back.

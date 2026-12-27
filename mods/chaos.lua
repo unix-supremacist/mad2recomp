@@ -6,7 +6,7 @@
 local mod = { id = "chaos", name = "Chaos Mode", version = "1.0" }
 local Effects, settings, world = require("effects"), require("settings"), require("world_effects")
 
-local S = { clock = 0, was = 0, wait = nil, play = false, status = "off", pics = {}, nth = 0 }
+local S = { clock = 0, was = 0, wait = nil, play = false, status = "off", pics = {}, names = {}, wavs = {}, any = {}, nth = 0 }
 local effects = Effects.new(function() return S.clock end)
 local list = {}
 local cfg
@@ -145,7 +145,7 @@ shuffle("Textures", "New Textures", "textures", "texture_shuffle.lua")
 shuffle("Texts", "New Texts and Sounds", "texts", "text_sound_shuffle.lua")
 
 -- Jumpscares: pictures of your own from mods/data/jumpscares (.bmp) -------------------------------------------------------------------------
-add("scare", "Jumpscare", "!", { start = function(e) e.pic = one(S.pics) end, stop = function(e) e.pic = nil end, ready = function() return #S.pics > 0 end, min_ms = 500, max_ms = 1500, weight = 8 })
+add("scare", "Jumpscare", "!", { start = function(e) e.pic = one(S.pics); local w = S.wavs[e.pic] or #S.any > 0 and one(S.any); if w then sound.play(w) end end, stop = function(e) e.pic = nil end, ready = function() return #S.pics > 0 end, min_ms = 500, max_ms = 1500, weight = 8 })
 
 ---------------------------------------------------------------------------------------------------------------------------------------------
 local function weight_of(e) return math.max(0, math.min(100, math.floor(cfg["w_" .. e.name]))) end
@@ -185,7 +185,13 @@ function mod.init()
     math.randomseed(os.time(), modloader.time_ms())
     world.init()
     for _, f in ipairs(modloader.files("jumpscares")) do
-        if f:lower():match("%.bmp$") and #S.pics < 12 then local h = gfx.load(modloader.data_path("jumpscares/" .. f)); if h then S.pics[#S.pics + 1] = h end end
+        if f:lower():match("%.bmp$") and #S.pics < 12 then local h = gfx.load(modloader.data_path("jumpscares/" .. f)); if h then S.pics[#S.pics + 1] = h; S.names[f:lower():sub(1, -5)] = h end end
+    end
+    for _, f in ipairs(modloader.files("jumpscares")) do          -- x.wav belongs to x.bmp; one without a picture of its name goes with any that has no sound
+        if f:lower():match("%.wav$") then
+            local w, pic = sound.load(modloader.data_path("jumpscares/" .. f)), S.names[f:lower():sub(1, -5)]
+            if w and pic then S.wavs[pic] = w elseif w then S.any[#S.any + 1] = w else log("Chaos Mode: cannot read " .. f .. " (a .wav with 8 or 16 bits is needed)") end
+        end
     end
     modloader.on("file_open", function(path)          -- another level: nothing of this one goes on
         if type(path) == "string" and path:lower():match("%.bld$") and not path:lower():match("global%.bld$") then effects.clear_all(); S.wait = nil end

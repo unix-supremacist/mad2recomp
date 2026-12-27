@@ -1205,6 +1205,13 @@ static int mad2_lua_load_bmp(const char *path, int *out_w, int *out_h, unsigned 
     return 1;
 }
 
+static int mad2_ms_load(const char *path); static void mad2_ms_play(int h, float vol);      /* native_modsound.h */
+static int lua_snd_load(lua_State *L) {
+    const char *p = luaL_checkstring(L, 1); char full[1400]; if (p[0] == '/' || (p[0] && p[1] == ':')) snprintf(full, sizeof full, "%s", p); else snprintf(full, sizeof full, "%s/%s", g_lua.mods_dir, p);
+    int h = mad2_ms_load(full); if (h) lua_pushinteger(L, h); else lua_pushnil(L); return 1;
+}
+static int lua_snd_play(lua_State *L) { mad2_ms_play((int)luaL_checkinteger(L, 1), (float)luaL_optnumber(L, 2, 1)); return 0; }
+static const luaL_Reg mad2_lua_snd_funcs[] = { {"load", lua_snd_load}, {"play", lua_snd_play}, {NULL, NULL} };
 static int lua_gfx_load(lua_State *L) {
     const char *p = luaL_checkstring(L, 1);
     char full[1400];
@@ -2214,11 +2221,12 @@ static void mad2_lua_init(void) {
     lua_setfield(L, -2, "input");
     luaL_newlib(L, mad2_lua_cv_funcs); lua_setfield(L, -2, "cheatvars");
     luaL_newlib(L, mad2_lua_characters); lua_setfield(L, -2, "characters");
+    luaL_newlib(L, mad2_lua_snd_funcs); lua_setfield(L, -2, "sound");
     luaL_newlib(L, mad2_lua_gfx_funcs); lua_setfield(L, -2, "gfx");
     luaL_newlib(L, mad2_lua_fx_funcs); lua_setfield(L, -2, "fx");
     lua_setglobal(L, "modloader");
     lua_getglobal(L, "modloader");
-    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "fx", "characters" };
+    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "fx", "characters", "sound" };
     for (unsigned i = 0; i < sizeof subs / sizeof subs[0]; i++) {
         lua_getfield(L, -1, subs[i]);
         lua_setglobal(L, subs[i]);
