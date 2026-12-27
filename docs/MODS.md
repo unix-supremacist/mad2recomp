@@ -92,6 +92,8 @@ Optional callbacks: `init`, `on_frame`, `on_hud`, and a `page` table
 multiple pages from one file). Lua errors in a callback are logged as
 `mad2-lua: <id>: <callback>: <message>`; a mod is disabled after 3 errors.
 
+A mod may have a function `on_unload()`: called when it is switched off or loaded anew, to put back what it changed in the game's memory.
+
 ### Shared libraries (`mods/lib/`)
 
 `package.path` includes `mods/lib/?.lua` and `mods/lib/?/init.lua`, so mods
@@ -172,6 +174,7 @@ in every mod (`mem` etc. are the same tables as `modloader.mem` etc.).
 | `modloader.on(event, fn[, persistent])` | Subscribe to an engine or custom event; returns a handle (or `nil` if full) |
 | `modloader.in_play()` | True while a level is really played: no title, menu, pause or scene |
 | `modloader.time_scale([x])` | Lets the game's time run `x` times as fast (0.2 to 4, 1 = as always) until changed or the mod is unloaded; returns the present value |
+| `modloader.shuffle_objects([seed])` | Before the next step of the game every object of the level trades places with another one that has the same script, sleeping ones too; the same seed gives the same places. Returns how many it were the last time |
 | `modloader.files(folder)` | Names of the files in `mods/data/<folder>`; the folder is made if it is missing |
 | `modloader.off(handle)` | Unsubscribe a handle returned by `modloader.on`; returns boolean |
 | `modloader.events([name])` | Snapshot of the retained event history (oldest→newest) as `{seq, name, data}` tables, optionally filtered by event name |
@@ -402,8 +405,7 @@ buttons are normal and the running effects go on afterwards. A new level ends al
 `fx(e, seconds)` returns the filters of this frame, `e.pad` is an input override, `start`/`stop`/`every`/`ready` do the rest.
 Test aid: "One after the other instead of by chance" goes through all of them in order.
 Jumpscares show a picture of the player's own from `mods/data/jumpscares` (.bmp, 0.5 to 1.5 seconds); none come with the release.
-Controls reach the controller and the keyboard as controller, not the game's own keyboard keys. Not there yet: objects of the whole level changing
-places (now: what the physics moves), sounds for jumpscares.
+Controls reach the controller and the keyboard as controller, not the game's own keyboard keys. Not there yet: sounds for jumpscares.
 
 ## Texture Shuffle (`mods/texture_shuffle.lua`, 2026-12-26)
 Page "Texture Shuffle": scenery, models, and "mix" (one pot for both); "Shuffle again" deals anew, switching off puts everything back.

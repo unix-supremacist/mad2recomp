@@ -13,7 +13,7 @@ enum { OB_COIN, OB_MONKEY, OB_DURIAN, OB_CUB, OB_FRUIT, OB_KINDS };
 static const struct { const char *script; int kind; } ob_scripts[] = { { "Generic_Coin.ai", OB_COIN }, { "MonkeyPickup.ai", OB_MONKEY }, { "Veggie5.ai", OB_DURIAN }, { "RoP_Cub.ai", OB_CUB }, { "Pepper.ai", OB_FRUIT }, { "Marty_GrassPickup.ai", OB_FRUIT } };
 static const struct { int cheat, magnet; float speed, reach; int leash; } ob_kind[OB_KINDS] = {      /* reach: from here on it is caught (a coin slides to the player from 7 feet on by itself) */
     { CV_COINREPULSER, CV_COINMAGNET, 8.f, 2.2f, 1 }, { CV_MONKEYREPULSER, CV_MONKEYMAGNET, 8.f, 1.6f, 1 }, { CV_DURIANREPULSER, CV_DURIAN, 4.f, 1.f, 0 }, { CV_CUBREPULSER, CV_CUBMAGNET, 3.f, 1.2f, 0 }, { CV_FRUITREPULSER, CV_FRUITMAGNET, 8.f, 1.2f, 1 } };
-static struct { struct ob_one { u32 a; int kind; float home[3]; } o[OB_MAX]; int n, on; unsigned loads; u32 mgr, vec; } mad2_ob;
+static struct { struct ob_one { u32 a; int kind; float home[3]; } o[OB_MAX]; int n, on; unsigned loads; u32 mgr, vec; volatile int ask, done; unsigned seed; } mad2_ob;      /* ask: a shuffle is wanted; done: how many changed places in the last one */
 
 /* a level is being played: no title, no menu, not paused, no scene */
 static int g_mouse_capture_want;
@@ -53,6 +53,33 @@ static void ob_repulse(const float *pl, float dt) {
         if (say && moved) fprintf(stderr, "mad2-objects: %s kind %d %.1f m away, %.1f from its place, at %.1f %.1f %.1f\n", ch_name(o->a), o->kind, d, hypotf(p[0] - o->home[0], p[2] - o->home[2]), p[0], p[1], p[2]);
     }
 }
+/* The whole level: every object trades places with another one of its own script, coins with coins, crocodiles with crocodiles, also the sleeping ones: its place of origin, so it stays that way when it starts anew, and at
+ * once where it is. The order comes from the seed and the names alone. What has no model (triggers, helpers of the scripts) stays, and so does whoever can be played. */
+static struct ob_sh { u32 a; const char *script, *name; float o[16]; } ob_sh[2048]; static int ob_shn;
+static void ob_gather(u32 a) {
+    if (!ch_isactor(a) || ob_shn >= 2048 || !ch_rd(a + CH_MODEL) || ch_rd(a + CH_CTRL) || ch_state(a) == 3) return;
+    const char *s = ch_base(ch_name(ch_rd(a + CH_SCRIPT))); if (!*s || !strncasecmp(s, "Player", 6) || strcasestr(s, "camera") || strcasestr(s, "switch")) return;
+    for (int i = 0; i < ob_shn; i++) if (ob_sh[i].a == a) return;
+    struct ob_sh *o = &ob_sh[ob_shn++]; o->a = a; o->script = s; o->name = ch_name(a);
+}
+static int ob_order(const void *x, const void *y) { const struct ob_sh *a = x, *b = y; int d = strcasecmp(a->script, b->script); if (!d) d = strcmp(a->name, b->name); return d ? d : a->a < b->a ? -1 : a->a > b->a; }
+static int ob_shuffle(unsigned seed) {
+    int moved = 0; ob_shn = 0; ch_walk(ob_gather); for (int i = 0; i < ob_shn; i++) { char *t = strdup(ob_sh[i].script); ob_sh[i].script = t; t = strdup(ob_sh[i].name); ob_sh[i].name = t; memcpy(ob_sh[i].o, xrc_mem + ob_sh[i].a + CH_ORIGIN, 64); }
+    qsort(ob_sh, ob_shn, sizeof *ob_sh, ob_order); u32 x = seed * 2654435761u + 1;
+    for (int i = 0, e; i < ob_shn; i = e) {
+        for (e = i + 1; e < ob_shn && !strcasecmp(ob_sh[e].script, ob_sh[i].script); e++) { }
+        int n = e - i, to[2048]; for (int k = 0; k < n; k++) to[k] = k;
+        for (int k = n - 1; k > 0; k--) { x = x * 1664525u + 1013904223u; int j = (int)((x >> 8) % (unsigned)k), t = to[k]; to[k] = to[j]; to[j] = t; }      /* one round trip: nobody stays */
+        for (int k = 0; n > 1 && k < n; k++) {
+            u32 a = ob_sh[i + k].a; const float *o = ob_sh[i + to[k]].o; memcpy(xrc_mem + a + CH_ORIGIN, o, 64);
+            if ((unsigned)ch_state(a) > 1) memcpy(xrc_mem + a + CH_WORLD, o, 64); else ob_put(a, o + 12);
+            moved++;
+        }
+        if (getenv("MAD2_OBJECT_LOG") && n > 1) fprintf(stderr, "mad2-objects: %d of %s changed places\n", n, ob_sh[i].script);
+    }
+    for (int i = 0; i < ob_shn; i++) { free((void *)ob_sh[i].script); free((void *)ob_sh[i].name); }
+    mad2_ob.n = 0; return moved;
+}
 static void mad2_ob_service(XCtx *c) {      /* before every handleEvents of the main loop */
     static int was; static double clock; int on = 0; double dt = mad2_game_clock - clock; clock = mad2_game_clock;
     for (int k = 0; k < OB_KINDS; k++) {
@@ -60,11 +87,12 @@ static void mad2_ob_service(XCtx *c) {      /* before every handleEvents of the 
         if (r && m) { int off = r0[k] && !m0[k] ? ob_kind[k].cheat : ob_kind[k].magnet; wr32(mad2_cv[off].obj + 0x24, 1); r = off != ob_kind[k].cheat; m = !r; }      /* the one switched on last */
         r0[k] = r; m0[k] = m; if (r) on |= 1 << k;
     }
-    mad2_ob.on = on; if (!on && !was) return;
+    mad2_ob.on = on; if (!on && !was && !mad2_ob.ask) return;
     ch_init(); if (!mad2_ch.ready) return; ch_sp = (c->esp - 0x800) & ~15u;
     if (mad2_ob.loads != (unsigned)mad2_cv_loads || mad2_ob.mgr != mad2_place_mgr) { mad2_ob.loads = (unsigned)mad2_cv_loads; mad2_ob.mgr = mad2_place_mgr; mad2_ob.n = 0; was = 0; return; }      /* another level */
     if (!mad2_place_mgr) return;
     if (!mad2_ob.vec && !(mad2_ob.vec = guest_try_alloc(16))) return;
+    if (mad2_ob.ask) { mad2_ob.ask = 0; if (mad2_in_play()) { mad2_ob.done = ob_shuffle(mad2_ob.seed); fprintf(stderr, "mad2-objects: %d objects changed places\n", mad2_ob.done); } if (!on) return; }
     static int tick; if (!was || ++tick >= 60) { tick = 0; mad2_ob.n = 0; ch_walk(ob_look); }      /* (new ones come up, others end) */
     was = 1; u32 p = ch_player(); if (!p || dt <= 0 || !mad2_in_play()) return;
     ob_repulse(ob_at(p), dt > .1 ? .1f : (float)dt); was = on != 0;

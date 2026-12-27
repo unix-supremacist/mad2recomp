@@ -2108,6 +2108,8 @@ static int lua_fx_set(lua_State *L) {
 }
 static int lua_fx_names(lua_State *L) { lua_newtable(L); for (int i = 0; i < FX_N; i++) { lua_pushstring(L, mad2_fx_all[i].name); lua_rawseti(L, -2, i + 1); } lua_pushstring(L, "hold"); lua_rawseti(L, -2, FX_N + 1); return 1; }
 static const luaL_Reg mad2_lua_fx_funcs[] = { {"set", lua_fx_set}, {"names", lua_fx_names}, {NULL, NULL} };
+/* every object of the level trades places with another one of its own script (native_objects.h); done before the next step of the game. Gives how many it were the last time */
+static int lua_ml_shuffle_objects(lua_State *L) { mad2_ob.seed = (unsigned)luaL_optinteger(L, 1, rand()); mad2_ob.ask = 1; lua_pushinteger(L, mad2_ob.done); return 1; }
 static int lua_ml_in_play(lua_State *L) { lua_pushboolean(L, mad2_in_play()); return 1; }
 /* modloader.time_scale(x): the game's time runs x times as fast (0.2 to 4), 1 = as always */
 static int lua_ml_time_scale(lua_State *L) { if (!lua_isnoneornil(L, 1)) { float x = (float)luaL_checknumber(L, 1); mad2_time_scale = x < .2f ? .2f : x > 4 ? 4 : x; mad2_fx.scale_mod = g_lua.current_mod_index; } lua_pushnumber(L, mad2_time_scale); return 1; }
@@ -2134,7 +2136,7 @@ static const luaL_Reg mad2_lua_ml_funcs[] = {
     {"data_path", lua_ml_data_path}, {"read_pack", lua_ml_read_pack}, {"pack_ids", lua_ml_pack_ids}, {"module_base", lua_ml_module_base}, {"modules", lua_ml_modules},
     {"time_ms", lua_ml_time_ms}, {"save_dir", lua_ml_save_dir}, {"crc32", lua_ml_crc32},
     {"module_export", lua_ml_module_export}, {"call", lua_ml_call}, {"call_this", lua_ml_call_this},
-    {"in_play", lua_ml_in_play}, {"time_scale", lua_ml_time_scale}, {"files", lua_ml_files},
+    {"in_play", lua_ml_in_play}, {"time_scale", lua_ml_time_scale}, {"shuffle_objects", lua_ml_shuffle_objects}, {"files", lua_ml_files},
     {"on", lua_ml_on}, {"off", lua_ml_off}, {"events", lua_ml_events}, {"emit", lua_ml_emit},
     {NULL, NULL}
 };

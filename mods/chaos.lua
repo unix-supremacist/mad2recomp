@@ -124,7 +124,7 @@ add("world", "SlowMotion", "Slow Motion", { start = function() S.scale = .5 end,
 add("world", "FastForward", "Fast Forward", { start = function() S.scale = 1.7 end, stop = function() S.scale = 1 end, min_ms = 10000 })
 add("world", "Teleport", "Teleported", { start = function() world.teleport() end, ready = world.teleport_ready, show = 3000, weight = 6 })
 add("world", "Mangoes", "Another Number of Mangoes", { start = function() world.mangoes() end, ready = world.mangoes_ready, show = 3000, weight = 6 })
-add("world", "Objects", "Things Changed Places", { start = function() world.objects() end, show = 3000, weight = 4 })
+add("world", "Objects", "Things Changed Places", { start = function() modloader.shuffle_objects() end, show = 3000, weight = 4 })
 
 -- Shuffles: done by the shuffle mods. One that is switched on deals anew, for good; without it a copy of it works for the time of the effect ----
 local own = {}
