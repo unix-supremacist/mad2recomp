@@ -94,7 +94,24 @@ static int gfx_make_rt_as(GfxRT *r, int w, int h, u32 format) {
 
 static int gfx_make_rt(GfxRT *r, int w, int h) { return gfx_make_rt_as(r, w, h, 21 /* A8R8G8B8 */); }
 
+/* Does the last pass arrive in the back buffer? On one Windows PC (2026-12-27) it did not, while plain copies did: the world stood still under the menus. So on a few pictures after the start the back buffer gets a colour
+ * first and is read back, small, afterwards. When nothing arrived twice, the world is only copied from then on (no effects). MAD2_GFX_TESTDROP=1 leaves the passes out, to try this. */
+static struct { u32 rt, mem; int seen, bad, plain, drop; } gfx_st;
+static int gfx_arrived(void) {      /* of 256 points; -1 = cannot tell */
+    u32 d = mad2_gfx.dev; struct { s32 pitch; u32 bits; } l = { 0, 0 }; int n = 0;
+    if (!gfx_st.rt && gfx_call(d, 28, 9, 16, 16, mad2_gfx.fmt, 0, 0, 0, GP(&gfx_st.rt), 0)) return -1;
+    if (!gfx_st.mem && gfx_call(d, 36, 7, 16, 16, mad2_gfx.fmt, 2 /* SYSTEMMEM */, GP(&gfx_st.mem), 0, 0, 0)) return -1;
+    if (gfx_call(d, 34, 6, mad2_gfx.bb, 0, gfx_st.rt, 0, 1, 0, 0, 0) || GFX3(d, 32, gfx_st.rt, gfx_st.mem) || GFX4(gfx_st.mem, 13, GP(&l), 0, 0x10) || !l.bits) return -1;
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) n += (*(u32 *)(G2H(l.bits) + y * l.pitch + 4 * x) & 0xffffffu) != 0xff00ffu;
+    GFX1(gfx_st.mem, 14); return n;
+}
+static void gfx_card(u32 dev) {
+    static u32 id[300]; u32 d3d = 0; if (GFX2(dev, 6, GP(&d3d)) || !d3d) return;
+    if (!gfx_call(d3d, 5, 4, 0, 0, GP(id), 0, 0, 0, 0, 0)) fprintf(stderr, "mad2-gfx: graphics card %.200s (%04x:%04x), driver %u.%u.%u.%u\n", (const char *)id + 512, id[266], id[267], id[265] >> 16, id[265] & 0xffff, id[264] >> 16, id[264] & 0xffff);
+    GFX1(d3d, 2);
+}
 static void gfx_drop(void) {
+    gfx_release(&gfx_st.rt); gfx_release(&gfx_st.mem); gfx_st.seen = gfx_st.bad = 0;
     gfx_release(&mad2_gfx.msrt); gfx_release(&mad2_gfx.ds); gfx_release(&mad2_gfx.dstex); gfx_release(&mad2_gfx.block);
     gfx_free_rt(&mad2_gfx.color); gfx_free_rt(&mad2_gfx.out);
     for (int i = 0; i < 2; i++) { gfx_free_rt(&mad2_gfx.tmp[i]); gfx_free_rt(&mad2_gfx.hist[i]); }
@@ -141,7 +158,7 @@ static int gfx_create(u32 dev) {
         for (int i = 0; i < GFX_NPS; i++) if (GFX3(dev, 106, GP(code[i]), GP(&mad2_gfx.ps[i]))) return -1;
     }
     if (GFX3(dev, 59, 1 /* D3DSBT_ALL */, GP(&mad2_gfx.block))) return -1;
-    fprintf(stderr, "mad2-gfx: world %dx%d -> %dx%d\n", rw, rh, mad2_gfx.w, mad2_gfx.h);
+    fprintf(stderr, "mad2-gfx: world %dx%d -> %dx%d\n", rw, rh, mad2_gfx.w, mad2_gfx.h); gfx_card(dev); { const char *e = getenv("MAD2_GFX_TESTDROP"); gfx_st.drop = e && *e == '1'; }
     return 0;
 }
 
@@ -196,6 +213,7 @@ static void gfx_resolve(int effects) {
     u32 d = mad2_gfx.dev; int rw = mad2_gfx.rw, rh = mad2_gfx.rh;
     if (mad2_gfx.msrt) gfx_call(d, 34, 6, mad2_gfx.msrt, 0, mad2_gfx.color.surf, 0, 1, 0, 0, 0);
     if (!effects) { gfx_call(d, 34, 6, mad2_gfx.color.surf, 0, mad2_gfx.bb, 0, 2, 0, 0, 0); return; }
+    if (gfx_st.drop) return;
     gfx_leaf_edges(0);                                /* the passes below have no coverage of their own (DXVK looks after that itself, other Direct3D may not) */
     GFX1(mad2_gfx.block, 4);                          /* Capture */
     GFX2(d, 39, 0);
@@ -281,13 +299,22 @@ static void gfx_bind(int ours) {
     gfx_set_vp(ours);
 }
 
+static void gfx_show(int effects) {
+    if (!effects || gfx_st.plain) { gfx_resolve(0); return; }
+    int k = ++gfx_st.seen, test = k == 10 || k == 40 || k == 200; if (test) GFX4(mad2_gfx.dev, 35, mad2_gfx.bb, 0, 0xffff00ffu);
+    gfx_resolve(1); if (!test) return;
+    int n = gfx_arrived(); fprintf(stderr, "mad2-gfx: check %d: %d of 256 points of the finished picture arrived\n", k, n);
+    if (n) { gfx_st.bad = 0; return; }
+    gfx_resolve(0); if (++gfx_st.bad >= 2) { gfx_st.plain = 1; fprintf(stderr, "mad2-gfx: the effects do not reach the screen with this graphics driver, they are left out\n"); }
+}
+
 /* The world is complete: show it, and let the HUD go into the real back buffer. */
 static void gfx_finish(int effects) {
     if (!mad2_gfx.world) return;
     mad2_fxt.fx |= effects;
     u32 d = mad2_gfx.dev; int held = mad2_gfx.held_clear, was = mad2_gfx.redirected;
     mad2_gfx.world = 0; mad2_gfx.held_clear = 0;
-    gfx_resolve(effects);
+    gfx_show(effects);
     if (!was) { GFX3(d, 37, 0, mad2_gfx.g_rt); GFX2(d, 39, mad2_gfx.g_ds); gfx_set_vp(0); return; }
     gfx_bind(0);
     if (mad2_gfx.g_ds) { u32 v[6]; memcpy(v, mad2_gfx.vp, sizeof v); gfx_default_vp(); gfx_set_vp(0); memcpy(mad2_gfx.vp, v, sizeof v);

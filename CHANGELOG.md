@@ -2,6 +2,7 @@
 
 ## 1.0 beta 2 rc8
 
+- The game checks a few times after the start whether the finished 3D picture reaches the screen; if it does not, it goes on without the picture effects. The log now names the graphics card and driver
 - New cheats **Coin, Monkey, Durian, Cub and Fruit Repulser**, the reverse of the magnets: the things run away from you, slower than you run and not for ever. Codes: the magnet's code backwards. Also in Duty Free and in pause > Extras;
   of a magnet and its repulser the one switched on last works
 - Chaos Mode shuffles textures, texts and sounds for a while without the shuffle mods being switched on
