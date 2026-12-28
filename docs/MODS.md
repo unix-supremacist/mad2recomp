@@ -322,7 +322,7 @@ The whole numbers that the scripts share, by the names they have there (`"Waterh
 | `objects.remove(name)` | Takes an object out of the level |
 
 ### achievements — achievements of a mod
-They stand in the list of the recomp menu beside the game's own, give the same notice, and are kept in the same file (`achievements.txt` beside the saves), also while the mod is off.
+They stand in the achievements window (Tab / Select) beside the game's own, give the same notice, and are kept in the same file (`achievements.txt` beside the saves), also while the mod is off.
 
 | Function | What it does |
 |---|---|

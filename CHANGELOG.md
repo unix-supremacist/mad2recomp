@@ -1,5 +1,13 @@
 # Changes
 
+## 1.0 beta 2 rc12
+
+- **Achievements have their own window**, no longer a page of the recomp menu: Tab on the keyboard, Select (Back / View) on a controller. It can be used with either: scroll, choose all / unlocked / still to get, switch the notices
+- **20 new achievements**: Welcome to Africa and Mort's Adventure in under 2 minutes, the story in Mirror Mode, every goal, every monkey and coin in all four saved games, 100 patients, 500 mangoes and 300 at once, a perfect Samba de
+  Amigos, monkeys in Volcano Rave on hard, a decorated Monkey Gallery, every cheat, everything in Duty Free, Give Coins, the PS2 warp, a coin and a monkey in spite of the repulsers, playing with a cheat, and two for the first game's
+  minigames (Lemur Rave and shuffleboard). What counts exactly: docs/ACHIEVEMENTS.md
+- "Good With Monkeys" needs all 101 monkeys now, Pietro included. Who has it keeps it
+
 ## 1.0 beta 2 rc11
 
 - The first game's story levels: Alex, Marty, Gloria and Melman are Madagascar 2's in the scenes as well, moving as the first game's do. The levels are converted once more on the first start

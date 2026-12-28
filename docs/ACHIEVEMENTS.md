@@ -1,18 +1,20 @@
 # Achievements
 
-82: the 49 of the Xbox 360 game with their names, texts and points, then 33 from the players' set for the PS2 game on RetroAchievements. That set has 47; the 14 left out are the same thing as one of the 49 (11 finished levels, all
-monkeys, all coins, Sun-Tzu). The PlayStation 3 version has none: there is no trophy data on its disc, and the lists of "PS3 trophies" around are the Xbox list.
+102: the 49 of the Xbox 360 game with their names, texts and points, then 33 from the players' set for the PS2 game on RetroAchievements. That set has 47; the 14 left out are the same thing as one of the 49 (11 finished levels, all
+monkeys, all coins, Sun-Tzu). The PlayStation 3 version has none: there is no trophy data on its disc, and the lists of "PS3 trophies" around are the Xbox list. Then 20 of this version's own; the last two are about the first game's minigames and are only listed when the player's copy of that game is set up.
 
-In the game: a notice at the top of the picture; the list with date or progress is in the recomp menu (` key), page Achievements.
+In the game: a notice at the top of the picture, and a window of its own with the list, dates and progress. **Tab** on the keyboard or **Select** (Back / View) on a controller opens and closes it. In it: Up / Down or a stick and
+the D-pad scroll, Left / Right or LB / RB choose all, unlocked or still to get, N or Y switches the notices, Esc or B closes. The game gets no input meanwhile, but it goes on: pause first if that matters. `MAD2_ACH_KEY` names another
+key, `MAD2_ACH_PAD=0` leaves Select alone.
 
 ## Files
 
 | | |
 |---|---|
 | `source/runtime/native_achlist.h` | the list, one line each |
-| `source/runtime/native_achievements.h` | everything else: unlocking, the file, the notice, the page, the Lua table |
+| `source/runtime/native_achievements.h` | everything else: unlocking, the file, the notice, the window, the Lua table |
 | `source/patches/ScriptInfoLib.achievement.edit` | the hook in the engine's setter |
-| `saves/achievements.txt` | what is unlocked: id, time, how far. One file for all profiles. `MAD2_ACH_FILE` names another one |
+| `saves/achievements.txt` | what is unlocked: id, time, how far, and what is only counted there. One file for all saved games. `MAD2_ACH_FILE` names another one |
 
 `MAD2_ACH=0` switches all of it off, `MAD2_ACH_LOG=1` says in the log what is found in each level, `MAD2_ACH_GIVE=id,id` unlocks for a test.
 
@@ -33,6 +35,30 @@ The rest is looked up while a level is played (`ach_t_*`):
 
 Dambusters is the one level an old saved game does not remember having finished: play its end again. Cheats do not keep anything from being unlocked.
 
+## This version's own
+
+What exactly counts:
+
+| | |
+|---|---|
+| Out of Africa | from the first moment of play in Welcome to Africa until The Watering Hole is opened, by the last scene or by leaving after a replay. Scenes count, the pause menu does not. From the start of the level: not from a checkpoint |
+| Small but Swift | the same for Mort's Adventure, until the level is won |
+| Through the Looking Glass | nine parts, in any order: each level from its start to its end with Mirror Mode on in every moment of play. Prepare to Launch and the plane behind it are one part, Penguin Caper and Penguin Getaway two. Rites of Passage, Water Caves and Wooing Gloria have to be finished, leaving early does not count |
+| Goal Oriented | all 94 goals of the game in one saved game |
+| Four of a Kind | all 101 monkeys and all 1600 coins in each of the four saved games. Each is noted when it is loaded and played; one that is started anew has to be done again |
+| Good With Monkeys | is 101 now, with Pietro (Volcano Rave, Samba de Amigos). Who had it already keeps it |
+| Monkey Mosh Pit | 3 monkeys caught in songs on hard, over all. A monkey that is caught does not come back in that saved game, a new one has them again |
+| Samba King | one player, every note, normal or hard |
+| Mango Harvest, Fruit Stand, Doctor of the Century | counted over all saved games. The mangoes that the dodgeball game hands back do not count |
+| Cheat Sheet, Nothing to Declare | what can be bought. Cheats that Chaos Mode lends do not count, here and for He Cheated |
+| Monkey Stylist | every one of the 101 monkeys has something in its room or something on |
+| I Like to Move It | a song counts when it is finished, on medium or hard |
+| Smooth Slider | one player against the computer on hard, once on each of the three boards |
+
+With the Randomizer a level leads somewhere else, so Out of Africa and the mirrored Penguin Caper need an ordinary game.
+
+`MAD2_ACH_VARS="Script.ai:variable=value@step;list:Name/first/every=value@step"` sets values for a test.
+
 The first game's levels run inside this game's and are left alone.
 
 ## Adding one
@@ -41,4 +67,4 @@ A line in `native_achlist.h`: a new id that never changes, name, text, points, 0
 
     A("frequent_flyer", "Frequent Flyer", "Jump 5000 times.", 5, 0, ach_t_least, "SavedStats_Jumps=5000")
 
-(its name also goes into `ach_gn`). Anything else gets an `ach_t_` function. Mods can add their own without touching this: `achievements` in [MODS.md](MODS.md).
+(its name also goes into `ach_gn`). What no saved game knows is counted in the file: test `ach_t_count` or `ach_t_bits`, and `ach_add` or `ach_mark` where it happens (`ach_watch` looks in every step). Anything else gets an `ach_t_` function. Mods can add their own without touching this: `achievements` in [MODS.md](MODS.md).

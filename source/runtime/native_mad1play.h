@@ -237,8 +237,14 @@ static const s16 *mp_pcm(struct mp_snd *s)
     }
     s->len = o; return s->pcm;
 }
+/* Lemur Rave: a finished song shows its score, which begins with this sound; one that is lost does not get there (for the achievement) */
+static void mp_ravesong(const char *n) {
+    static int song; if (!strncasecmp(n, "Rave_Music_0", 12)) { song = n[12] >= '1' && n[12] <= '5' ? n[12] - '0' + 5 * mp_page : 0; return; } if (!song || strcasecmp(n, "Score_Title_Clink")) return;
+    M1Obj *d = mv_get(M1_VAR, "GameDifficulty"); int v = d ? (int)mv_num(d->val) : 0; /* 1 easy, 2 normal, 3 hard */ fprintf(stderr, "mad1play: song %d finished, difficulty %d\n", song, v); if (v >= 2) { extern void mad2_ach_rave(int); mad2_ach_rave(song - 1); } song = 0;
+}
 static void mvh_play_sound(M1Obj *o)
 {
+    if (o) mp_ravesong(o->name);
     struct mp_snd *s = mp_sound(o); const s16 *d = s ? mp_pcm(s) : NULL; int k, slot = -1; if (mp_trace()) mv_log("sound %s%s", o->name, d ? "" : " (not there)"); if (!d) return;
     int music = strcasestr(s->name, "music") != NULL; float vol = mv_num(o->p[1]) / 100; if (vol <= 0 || vol > 1) vol = 1;
     o->animt = g_mv.now; o->animdone = 1; if (mp_ff && !music) return;

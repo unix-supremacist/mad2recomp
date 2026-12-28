@@ -47,7 +47,7 @@ end
 
 local function render(ui)
     ui.section("Controller Remap")
-    ui.hint("What each part of the controller counts as. The game does not use RB, the triggers, the pressed sticks and Back by itself. This menu is not affected.")
+    ui.hint("What each part of the controller counts as. The game does not use RB, the triggers and the pressed sticks by itself; Back opens the achievements. This menu is not affected.")
     cfg.on = ui.checkbox_row("On", cfg.on)
     if ui.button_row("Everything back as it was") then settings.reset(cfg) end
     for _, g in ipairs(GROUPS) do
