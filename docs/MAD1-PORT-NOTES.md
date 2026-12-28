@@ -353,6 +353,10 @@ back place and properties too, `remove` only the properties (0x42bca0). Scripts 
 
 **`move from my`** (the own place) = straight on in the direction the figure looks, without the distance check (0x4377f7, 0x424437). More than 50 scripts use it.
 
+**Scripts that move the player:** `move to`/`move from` work for the player too (warps: the last steps in, the first steps out), as a push on this game's body. A teleport cancels the move that was under way. **`move type` 1** (slides): the
+speed the scripts read has the slope of the ground in it, and what they push into the ground goes along it. On a slide the camera's heading is the way the player really goes: the scripts take it from a helper figure that runs behind,
+and that one gets lost on the banks here.
+
 **A sprite by itself with a component** (`sprite:X:content/location/scale`, 1/2/3) is its heading, tilt and roll (SpriteObject 0x14, 0x13, 0x12), not the property of that number: pictures of type 3 are models that turn.
 
 **Ground outside of the areas** (groups under 150 triangles, not built as Havok ground): kit part `GRND`. The plane of the arcade game flies 230 feet above two triangles and steers by `my.altitude`.

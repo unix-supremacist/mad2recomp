@@ -19,7 +19,7 @@ struct M1Obj {
     M1Obj **it; int nit, cap, ver;                                             /* set */
     M1Val p[64]; M1Obj *set[4], *rp[2];                                          /* properties by number; sets among them (waypoints, attach points, clones, turrets) */
     M1Script *script; M1Obj **loc; int state, started, beh, stale; M1Msg *in; int nin, incap;
-    float pos[3], face, tilt, roll, dest[3]; int moving;
+    float pos[3], face, tilt, roll, dest[3]; int moving, drive;
     int anim, animdone; uint32_t animt; const uint8_t *data; int ndata; M1Obj *who[8]; int whon, many;          /* many: may overlap itself */
              /* a sound: who started it last (self and script owner) */
     M1Obj *rset, *rnode; int rdir, rver;          /* the group of markers being walked along, the next one, the way round */
@@ -503,7 +503,7 @@ static int mv_exec(void)
             o->att = b && b->hook && o->body && b->hookof != o ? b : 0;          /* from now on it hangs on that joint (0x42b250), until it is put somewhere else */
             { float q[3], here[3]; memcpy(q, s.v && s.v->t == 0x40 ? s.v->v : b ? b->pos : o->pos, 12); memcpy(here, o->pos, 12); memcpy(o->pos, q, 12); mv_rhss(d + 5, e, 2, 0, 1, v, &ok); memcpy(o->pos, here, 12);          /* "facing X" is the direction from there, not from where it stood ("to my first waypoint, facing me"; the warps: "facing my receiver + 180" = away from it) */
               f = ok ? mv_num(v[1]) : 0; h = !ok ? o->face : mv_num(v[0]);
-              if (f > 0) { o->gt0 = g_mv.now; o->gms = (uint32_t)(f * 1000); memcpy(o->gfrom, o->pos, 12); memcpy(o->gto, q, 12); } else { o->gms = 0; memcpy(o->pos, q, 12); } o->face = h; mvh_changed(o, 0); } return r->flags & 7;
+              if (f > 0) { o->gt0 = g_mv.now; o->gms = (uint32_t)(f * 1000); memcpy(o->gfrom, o->pos, 12); memcpy(o->gto, q, 12); } else { o->gms = 0; memcpy(o->pos, q, 12); } o->face = h; o->moving = o->drive = 0; mvh_changed(o, 0); } return r->flags & 7;
         case O_CAMERA: o = mv_deref(mv_obj(mv_u32(d))); if (o && o->kind == M1_CAMERA) mv_curcam(o); mvh_camera(o, d[4], mv_f32(d + 5), d[9], d[9] ? mv_f32(d + 10) : 0); return r->flags & 7;
         case O_RESET: mv_reset(mv_obj(mv_u32(d))); return r->flags & 7;
         case O_REMOVE: mv_resolve(mv_u32(d), &s); if (!s.o || s.v) return r->flags & 7; if (s.o->kind == M1_SET) { M1Obj *t = mv_newset(0, "t"); for (i = 0; i < s.o->nit; i++) mv_add(t, s.o->it[i]); for (i = 0; i < t->nit; i++) mv_remove(mv_deref(t->it[i])); free(t->it); free(t); } else mv_remove(mv_deref(s.o)); return r->flags & 7;
@@ -699,7 +699,7 @@ static void mv_tick(uint32_t ms)
     }
     for (i = 0; i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->frozen) continue;
         if (o->att) { M1Obj *u = o->att->hookof; if (u->state >= 2 || o->state >= 2) o->att = 0; else { mv_propset(u, 9); memcpy(o->pos, o->att->pos, 12); o->face = o->att->face; o->tilt = o->roll = 0; o->moving = 0; o->tdiff = 0; if (o->p[7].t == 0x50) memset(o->p[7].v, 0, 12); mv_pick_anim(o); continue; } }
-        if (o->kind == M1_ACTOR && o->state < 2 && (k = mvh_own(o))) { if (!o->air && mvh_face(o)) mv_tell(o, "hit face trigger", 0, 0, 0); o->moving = k > 1; if (o->body && o->p[7].t == 0x50) mv_pick_anim(o); o->tdiff = 0; o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && o->body) { mv_body(o, ms * .001f); o->moving = 0; if (!o->air && mvh_face(o)) mv_tell(o, "hit face trigger", 0, 0, 0); continue; } if (o->kind == M1_ACTOR && o->state < 2 && !o->moving && o->p[7].t == 0x50) for (k = 0; k < 3; k++) o->pos[k] += o->p[7].v[k] * ms * .001f; if (o->kind == M1_ACTOR && o->moving && o->state < 2) { float sp = mv_num(o->p[14]) * 12 * ms * .001f, l = mv_dist(o->pos, o->dest); if (l > .01f) { o->face = atan2f(o->dest[0] - o->pos[0], o->dest[2] - o->pos[2]) * 57.29578f; if (sp > l) sp = l; for (k = 0; k < 3; k++) o->pos[k] += (o->dest[k] - o->pos[k]) * sp / l; } o->moving = 0; } }
+        if (o->kind == M1_ACTOR && o->state < 2 && (k = mvh_own(o))) { if (!o->air && mvh_face(o)) mv_tell(o, "hit face trigger", 0, 0, 0); o->drive = o->moving; o->moving = k > 1; if (o->body && o->p[7].t == 0x50) mv_pick_anim(o); o->tdiff = 0; o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && o->body) { mv_body(o, ms * .001f); o->moving = 0; if (!o->air && mvh_face(o)) mv_tell(o, "hit face trigger", 0, 0, 0); continue; } if (o->kind == M1_ACTOR && o->state < 2 && !o->moving && o->p[7].t == 0x50) for (k = 0; k < 3; k++) o->pos[k] += o->p[7].v[k] * ms * .001f; if (o->kind == M1_ACTOR && o->moving && o->state < 2) { float sp = mv_num(o->p[14]) * 12 * ms * .001f, l = mv_dist(o->pos, o->dest); if (l > .01f) { o->face = atan2f(o->dest[0] - o->pos[0], o->dest[2] - o->pos[2]) * 57.29578f; if (sp > l) sp = l; for (k = 0; k < 3; k++) o->pos[k] += (o->dest[k] - o->pos[k]) * sp / l; } o->moving = 0; } }
     mv_touch();
     n = g_mv.actors->nit;
     for (k = 0; k < 2; k++) for (i = 0; i < n; i++) {          /* players first */

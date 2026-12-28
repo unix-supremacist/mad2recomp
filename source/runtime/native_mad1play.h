@@ -265,7 +265,14 @@ static void mvh_camera(M1Obj *c, int in, float t, int out, float u) { mp_cown = 
 static float mp_turnto; static int mp_turned;          /* the scripts turned the camera there (camera:camera.facing = ...); */
 static float mvh_camera_value(M1Obj *c, int p) { if (p == 17) return mv_wrap(mp_head); if (c && c != mp.camera) return 0; float l = mp_chleft(), t = mp_ch.in + mp_ch.out; return p == 14 ? l : t > 0 ? floorf(100 * (1 - l / t)) : 0; }
 static void mvh_player(M1Obj *a) { (void)a; }
-static void mvh_changed(M1Obj *o, int p) { if (o->kind == M1_CAMERA && p == 17 && (o == mp.camera || !mp.camera)) { mp_turnto = mv_num(o->p[17]); mp_turned = 3; } }
+static void mvh_changed(M1Obj *o, int p)
+{
+    if (o->kind != M1_CAMERA || p != 17 || (mp.camera && o != mp.camera)) return;
+    M1Obj *w = mp.own; float to = mv_num(o->p[17]), d;
+    if (w && (int)mv_num(w->p[18]) == 1 && w->p[7].t == 0x50 && mv_len(w->p[7].v[0], 0, w->p[7].v[2]) > 180) {          /* on a slide the scripts take the heading from a helper that runs after the player to show where it goes; here that one gets lost on the banks, so it is the way the player really goes, 3 degrees a tick */
+        d = mv_wrap(atan2f(w->p[7].v[0], w->p[7].v[2]) * 57.29578f - mp_turnto); to = mv_wrap(mp_turnto + (d > 3 ? 3 : d < -3 ? -3 : d)); o->p[17] = mv_flt(mv_head(to)); }
+    mp_turnto = to; mp_turned = 3;
+}
 static int mvh_seen(M1Obj *a, M1Obj *b) { (void)a; (void)b; return 1; }
 
 static struct mp_vis *mp_place(M1Obj *o, int depth); static void mvh_size(M1Obj *o, float *wh) { struct mp_vis *v = mp_place(o, 0); v->stat = -1; mp_place(o, 0); wh[0] = v->w; wh[1] = v->h; }
@@ -283,7 +290,7 @@ static float mvh_ground(M1Obj *o, float up)
 }
 /* In play the first game's figure is shown and its script does every special move, as in the original (what a character has not learned yet, it cannot do); this game's body, unseen, walks, jumps
  * and collides for it with the figure's own numbers. MAD2_MP_BODY=1: this game's character with its own moves instead. */
-static struct { float keep[10], put[10], v[3], face, vy; int on, air; double ground; u32 m; M1Obj *o; } mp_pl;
+static struct { float keep[10], put[10], v[3], n[3], face, vy; int on, air, slope; double ground; u32 m; M1Obj *o; } mp_pl;
 static int mp_figure(void) { static int f = -1; if (f < 0) f = !mad2_env_on("MAD2_MP_BODY"); return f; }
 static void mp_pl_off(void)
 {   /* the body gets its own numbers back, as far as nobody changed them meanwhile */
@@ -292,17 +299,21 @@ static void mp_pl_off(void)
 }
 static void mp_pl_in(M1Obj *o, u32 b, u32 h, const float *P, float feet)
 {   /* before the scripts' turn: how the body moves, and what happened to it */
-    float *V = (float *)(xrc_mem + h + 0x58), *A = (float *)(xrc_mem + b + 0x60), up[3] = {P[0], P[1] + feet + .3f, P[2]}, lo[3] = {P[0], P[1] + feet - .25f, P[2]}, j; int ground = m1_ray(up, lo, NULL) < 1 && V[1] < 1.5f, w = 0, i; double now = mad2_game_clock;
+    float *V = (float *)(xrc_mem + h + 0x58), *A = (float *)(xrc_mem + b + 0x60), up[3] = {P[0], P[1] + feet + .3f, P[2]}, lo[3] = {P[0], P[1] + feet - .25f, P[2]}, j; int ground = m1_ray(up, lo, mp_pl.n) < 1 && V[1] < 1.5f, w = 0, i; double now = mad2_game_clock;
     if (!mp_figure()) return; while (w < 3 && strcmp(mad2_m1[w].name, mp_char())) w++;
     if (!mp_pl.on || mp_pl.o != o) { mp_pl_off(); u32 m = rd32(b + 0x148); if (m < 0x80000000u || m >= g_heap_top - 0x400u) return; mp_pl.on = 1; mp_pl.o = o; mp_pl.m = m; mp_pl.air = !ground; mp_pl.ground = now; mp_pl.vy = V[1]; memcpy(mp_pl.keep, xrc_mem + m + 0xc, 40); mp_pl.keep[8] = mad2_m1[w].m2[8]; mp_pl.keep[9] = mad2_m1[w].m2[9]; memcpy(mp_pl.put, mp_pl.keep, 40); }
     j = mad2_m1[w].m2[10] * .3048f; if (mp_pl.vy < .4f * j && V[1] > .8f * j && V[1] < 1.02f * j) { V[1] = mv_num(o->p[24]) * .3048f; mv_tell(o, "jump started", 0, 0, 0); mp_pl.ground = -9; ground = 0; } mp_pl.vy = V[1];
     if (ground) { mp_pl.ground = now; if (mp_pl.air) { mp_pl.air = 0; o->left = g_mv.now; mv_tell(o, "hit ground", 0, 0, 0); } }
     else if (!mp_pl.air && (V[1] > 1.5f || now > mp_pl.ground + .1)) { mp_pl.air = 1; o->left = g_mv.now; mv_tell(o, "left ground", 0, 0, 0); }
-    o->air = mp_pl.air; mad2_mp_own = mp_pl.air ? 2 : 1; o->p[7].t = 0x50; for (i = 0; i < 3; i++) o->p[7].v[i] = mp_pl.v[i] = (i == 1 && !mp_pl.air ? 0 : V[i]) / mp.scale; o->face = mp_pl.face = atan2f(A[8], A[10]) * 57.29578f; o->p[6] = mv_flt(o->face);
+    mp_pl.slope = !mp_pl.air && (int)mv_num(o->p[18]) == 1 && mp_pl.n[1] > .2f && mp_pl.n[1] < .999f;          /* "move type" 1, the slides: there the speed follows the ground, up or down (the scripts ask for its pitch and push downwards) */
+    o->air = mp_pl.air; mad2_mp_own = mp_pl.air ? 2 : 1; o->p[7].t = 0x50; for (i = 0; i < 3; i++) o->p[7].v[i] = mp_pl.v[i] = (i == 1 && mp_pl.slope ? -(mp_pl.n[0] * V[0] + mp_pl.n[2] * V[2]) / mp_pl.n[1] : i == 1 && !mp_pl.air ? 0 : V[i]) / mp.scale; o->face = mp_pl.face = atan2f(A[8], A[10]) * 57.29578f; o->p[6] = mv_flt(o->face);
 }
 static void mp_pl_out(M1Obj *o, u32 b, u32 h)
 {   /* after it: what the scripts did to the figure happens to the body */
     static const u8 T[10] = {14, 16, 17, 15, 19, 21, 22, 20, 28, 29}; float *V = (float *)(xrc_mem + h + 0x58), *A = (float *)(xrc_mem + b + 0x60), *S = (float *)(xrc_mem + mp_pl.m + 0xc), *v = o->p[7].v; int i; if (!mp_pl.on || mp_pl.o != o) return;
+    if (o->drive && o->p[7].t == 0x50) {          /* "move to" and "move from" work for the player too, e.g. in a warp */
+        float x = o->dest[0] - o->pos[0], z = o->dest[2] - o->pos[2], l = sqrtf(x * x + z * z), sp = mv_num(o->p[14]) * 12; if (l > 6) { v[0] = x / l * sp; v[2] = z / l * sp; o->face = atan2f(x, z) * 57.29578f; } o->drive = 0; }
+    if (mp_pl.slope && o->p[7].t == 0x50) { const float *n = mp_pl.n; float d = v[0] * n[0] + v[1] * n[1] + v[2] * n[2]; if (d < 0) for (i = 0; i < 3; i++) v[i] -= d * n[i]; }          /* what pushes into the ground goes along it */
     if (o->p[7].t == 0x50 && fabsf(v[0] - mp_pl.v[0]) + fabsf(v[1] - mp_pl.v[1]) + fabsf(v[2] - mp_pl.v[2]) > 1) { for (i = 0; i < 3; i++) V[i] = v[i] * mp.scale; mp_pl.vy = V[1]; if (mp_trace() > 1) fprintf(stderr, "mad1play %8.3f %s pushed by its script: %.1f %.1f %.1f ft/s\n", g_mv.now * .001f, o->name, v[0] / 12, v[1] / 12, v[2] / 12); }
     if (fabsf(mv_wrap(o->face - mp_pl.face)) > .5f) { float a = o->face * .01745329f, s = sinf(a), c = cosf(a); memcpy(xrc_mem + h + 0x50, &o->face, 4); A[0] = c; A[1] = 0; A[2] = -s; A[8] = s; A[9] = 0; A[10] = c; }
     for (i = 0; i < 10; i++) { float f = mv_num(o->p[T[i]]); if (i > 7 && fabsf(S[i] - mp_pl.keep[i]) > .01f && S[i] != mp_pl.put[i]) continue; S[i] = mp_pl.put[i] = f; }          /* the two of falling only when this game's script has them on: it takes the weight away on the ground */
@@ -694,7 +705,7 @@ static int mad2_mad1_play(void)
             static double since; float was[3]; for (int i = 0; i < 3; i++) was[i] = ((i == 1 ? P[1] + feet : P[i]) - mp.org[i]) / mp.scale; if (mp_trace() && now < since + 1.5) fprintf(stderr, "mad1play hold %.3f: read %.0f %.0f %.0f, wanted %.0f %.0f %.0f, V %.1f %.1f %.1f, actor %.1f %.1f %.1f\n", now - since, was[0], was[1], was[2], mp.owned[0], mp.owned[1], mp.owned[2], V[0], V[1], V[2], A[12], A[13], A[14]); int lost = mp.own == o && (now < since + .25 || (now < since + 2 && mv_dist(was, mp.owned) > 48));          /* just taken over: the physics may still write the old place once more */
             if (mp.own != o || lost || mv_dist(o->pos, mp.owned) > 72) { if (!lost) { since = now; float g = mvh_ground(o, 48); if (g > o->pos[1]) { if (mp_trace()) fprintf(stderr, "mad1play %8.3f lifted out of the ground by %.1f\n", g_mv.now * .001f, g - o->pos[1]); o->pos[1] = g; } } for (int i = 0; i < 3; i++) P[i] = o->pos[i] * mp.scale + mp.org[i]; mad2_put_who = b; memcpy(mad2_put_at, P, 12); mad2_put_at[1] += .05f; mad2_put_on = 1; P[1] += .05f - feet; V[0] = V[2] = 0; V[1] = .05f; if (mp_trace() && !lost) fprintf(stderr, "mad1play %8.3f %s is ours at %.0f %.0f %.0f\n", g_mv.now * .001f, o->name, o->pos[0], o->pos[1], o->pos[2]); memcpy(q, o->pos, 12); }
             else { for (int i = 0; i < 3; i++) q[i] = ((i == 1 ? P[1] + feet : P[i]) - mp.org[i]) / mp.scale; float dx = q[0] - o->pos[0], dz = q[2] - o->pos[2]; if (!mp_figure() && dx * dx + dz * dz > .04f) o->face = atan2f(dx, dz) * 57.29578f; mp_pl_in(o, b, h, P, feet); }
-            memcpy(o->pos, q, 12); memcpy(mp.owned, q, 12); mp.own = o; if (mp_trace()) { static double t; if (now > t + .5 || now < t) { t = now; fprintf(stderr, "mad1play %8.3f at %.0f %.0f %.0f facing %.0f\n", g_mv.now * .001f, q[0], q[1], q[2], o->face); } } mad2_sb_own = 0; mad2_mp_fov = 0; }
+            memcpy(o->pos, q, 12); memcpy(mp.owned, q, 12); mp.own = o; if (mp_trace()) { static double t; if (now > t + .5 || now < t) { t = now; fprintf(stderr, "mad1play %8.3f at %.0f %.0f %.0f facing %.0f camera %.0f%s\n", g_mv.now * .001f, q[0], q[1], q[2], o->face, mp_head, mp_turned ? " turned" : ""); } } mad2_sb_own = 0; mad2_mp_fov = 0; }
         else { mp_our[0].comb = 0; if (mp.own && mp_trace()) fprintf(stderr, "mad1play %8.3f the script has %s\n", g_mv.now * .001f, mp.own->name); mp.own = NULL; mp_pl_off(); }
         mp_walker(mp.own);
     }

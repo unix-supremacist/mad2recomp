@@ -34,6 +34,7 @@
 - **First game's story: cars, gulls, pigeons, crocodiles, tortoises and people in the street keep moving** where they stood still before
 - **First game's story: the plane arcade machine** (street chase): your plane is there, banks and climbs, and flies at the right height
 - **First game's story: Alex's claws hit the foosas** in the final battle
+- **Jungle Banquet: the mud slides** run all the way down into the mud, with the camera behind the player; before, the warp to them sent the player off in the wrong direction and out of the level
 - **First game's story: Gloria's peppers work**, and with them everything else that asks who was touched (health, vehicles, crates …)
 - **First game's story: the mango scene** (Mysterious Jungle) runs to its end
 - First game's story: in a scene only those who take part are in the picture; the player stood about in it as a second Marty or Alex
