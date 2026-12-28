@@ -76,6 +76,7 @@ static bool start11() {
     if (FAILED(hr)) { SAY("D3D11CreateDevice: %08x", unsigned(hr)); return false; } ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void **>(&ctx1)); SAY("Direct3D 11, level %x.%x", got >> 12, got >> 8 & 15); return true;
 }
 
+static bool lod_changed;      /* a texture that may be in a slot got another first level */
 /* ---- one picture in memory: a texture with all its levels, or a surface */
 struct Image {
     const Fmt *f = nullptr; UINT w = 0, h = 0, d = 1, levels = 1, layers = 1, samples = 1, quality = 0; DWORD usage = 0; D3DPOOL pool = D3DPOOL_DEFAULT; int kind = 2; bool gpu = false, mips = false;
@@ -174,7 +175,7 @@ struct Surface final : Object<IDirect3DSurface9> {
 };
 struct AnyTexture { std::shared_ptr<Image> img; DWORD lod = 0; virtual void keep_it() = 0; virtual void let_it() = 0; virtual IDirect3DBaseTexture9 *face() = 0; virtual ~AnyTexture() {} };
 #define TEXTURE(I, T) RESOURCE(T) bool other(REFIID id) override { return id == __uuidof(IDirect3DResource9) || id == __uuidof(IDirect3DBaseTexture9); } void keep_it() override { keep(); } void let_it() override { let(); } IDirect3DBaseTexture9 *face() override { return this; } \
-    DWORD STDMETHODCALLTYPE SetLOD(DWORD l) override { DWORD o = lod; lod = l; return o; } DWORD STDMETHODCALLTYPE GetLOD() override { return lod; } DWORD STDMETHODCALLTYPE GetLevelCount() override { return img->mips ? 1 : img->levels; } \
+    DWORD STDMETHODCALLTYPE SetLOD(DWORD l) override { DWORD o = lod; lod = l; if (o != l) lod_changed = true; return o; } DWORD STDMETHODCALLTYPE GetLOD() override { return lod; } DWORD STDMETHODCALLTYPE GetLevelCount() override { return img->mips ? 1 : img->levels; } \
     HRESULT STDMETHODCALLTYPE SetAutoGenFilterType(D3DTEXTUREFILTERTYPE) override { return D3D_OK; } D3DTEXTUREFILTERTYPE STDMETHODCALLTYPE GetAutoGenFilterType() override { return D3DTEXF_LINEAR; } void STDMETHODCALLTYPE GenerateMipSubLevels() override { LOCK; if (img->mips && img->view()) ctx->GenerateMips(img->srv); }
 struct Texture2 final : Object<IDirect3DTexture9>, AnyTexture {
     std::vector<Surface *> surf; Texture2(Device *d, std::shared_ptr<Image> i) : Object(d) { img = std::move(i); surf.resize(img->levels); } ~Texture2() override { for (auto *x : surf) delete x; }

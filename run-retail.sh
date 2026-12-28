@@ -43,7 +43,7 @@ else
     for f in /usr/share/vulkan/icd.d/lvp_icd.i686.json /usr/share/vulkan/icd.d/lvp_icd.json; do [ -f "$f" ] && { export VK_DRIVER_FILES="$f"; break; }; done
 fi
 if [ "${MAD2_NOVSYNC:-0}" = 1 ]; then
-    export DXVK_CONFIG="d3d9.presentInterval = 0; dxvk.tearFree = False" vblank_mode=0 MESA_VK_WSI_PRESENT_MODE=immediate
+    export DXVK_CONFIG="d3d9.presentInterval = 0; dxgi.syncInterval = 0; dxvk.tearFree = False" vblank_mode=0 MESA_VK_WSI_PRESENT_MODE=immediate
 fi
 LIBS=${MAD2_LIB_DIR:-$HERE/lib}          # MAD2_LIB_DIR: other libraries, for the 64-bit test program (tools/android/build_pc64.sh)
 export LD_LIBRARY_PATH="$LIBS" XDG_CACHE_HOME="$HERE/.cache"

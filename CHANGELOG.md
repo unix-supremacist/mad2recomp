@@ -3,7 +3,8 @@
 ## 1.0 beta 2 rc16
 
 - **Direct3D 11**: a new backend of our own (`source/d3d9on11/`) that draws the whole game with Direct3D 11, in the launcher's row **Renderer**. Windows: on Windows' own Direct3D 11 or on DXVK's, each with the
-  32-bit or the 64-bit program. Linux: *GPU, Direct3D 11*, on DXVK's. All settings, mods and the menu work with it, and the picture is the same as before. Direct3D 9 and DXVK stay, and stay the normal choice
+  32-bit or the 64-bit program. Linux: *GPU, Direct3D 11*, on DXVK's. All settings, mods and the menu work with it, and the picture is the same as before. Direct3D 9 and DXVK stay, and stay the normal choice:
+  in our test without a frame limit Direct3D 11 was about 15 % slower (287 against 340 pictures a second)
 - Not tried on a real Windows PC yet, only in Proton. If it does not start there, the game takes Direct3D 9 by itself
 
 ## 1.0 beta 2 rc15

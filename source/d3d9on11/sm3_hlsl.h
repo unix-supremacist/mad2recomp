@@ -11,7 +11,7 @@
 #include <vector>
 struct Sm3Key { uint32_t shadow = 0, fill = 0, alpha = 0 /* D3DCMP_*, 0 = off */, clip = 0 /* vertices: clip planes in use */, ints = 0 /* 2 bits for each input: 1 unsigned, 2 signed */; bool operator==(const Sm3Key &o) const { return !memcmp(this, &o, sizeof o); } };
 struct Sm3Input { uint8_t usage, index, reg; };
-struct Sm3Info { bool pixel = false; uint32_t samplers = 0; uint8_t dim[16] = {}; /* 2 = 2D, 3 = cube, 4 = volume */ int ninputs = 0; Sm3Input in[16]; struct Def { int n; float v[4]; }; std::vector<Def> defs; /* constants the program defines and reads relatively: they lie over those of the device */ std::string problem; };
+struct Sm3Info { bool pixel = false; uint32_t samplers = 0; uint8_t dim[16] = {}; /* 2 = 2D, 3 = cube, 4 = volume */ int ninputs = 0, constants = 0; /* how many float constants of the device it can read */ Sm3Input in[16]; struct Def { int n; float v[4]; }; std::vector<Def> defs; /* constants the program defines and reads relatively: they lie over those of the device */ std::string problem; };
 
 #define SM3_LINK "struct Link { float4 pos : SV_Position; float4 c0 : COLOR0; float4 c1 : COLOR1; float4 t0 : TEXCOORD0; float4 t1 : TEXCOORD1; float4 t2 : TEXCOORD2; float4 t3 : TEXCOORD3; " \
     "float4 t4 : TEXCOORD4; float4 t5 : TEXCOORD5; float4 t6 : TEXCOORD6; float4 t7 : TEXCOORD7; float4 t8 : TEXCOORD8; float4 t9 : TEXCOORD9; float4 fog : FOG0; };\n"
@@ -37,7 +37,7 @@ class Sm3Hlsl {
         switch (type(t)) {
         case 0: temps |= 1u << (n & 31); return fmt("r%d", n);
         case 1: if (ps && major < 3) { in_use(10, n, n); return fmt("i.c%d", n); } return fmt("v%d", n);
-        case 2: if (!at.empty()) { info.defs.clear(); for (int i = 0; i < 256; i++) if (has_def[i]) { Sm3Info::Def d; d.n = i; for (int k = 0; k < 4; k++) d.v[k] = def[i][k]; info.defs.push_back(d); } } if (!at.empty()) return fmt("c[%s + %d]", at.c_str(), n); if (n < 256 && has_def[n]) return "float4(" + num(def[n][0]) + ", " + num(def[n][1]) + ", " + num(def[n][2]) + ", " + num(def[n][3]) + ")"; return fmt("c[%d]", n);
+        case 2: if (!at.empty()) { info.defs.clear(); for (int i = 0; i < 256; i++) if (has_def[i]) { Sm3Info::Def d; d.n = i; for (int k = 0; k < 4; k++) d.v[k] = def[i][k]; info.defs.push_back(d); } info.constants = 256; } if (!at.empty()) return fmt("c[%s + %d]", at.c_str(), n); if (n < 256 && has_def[n]) return "float4(" + num(def[n][0]) + ", " + num(def[n][1]) + ", " + num(def[n][2]) + ", " + num(def[n][3]) + ")"; info.constants = std::max(info.constants, n + 1); return fmt("c[%d]", n);
         case 3: if (ps) return fmt("i.t%d", n); return "float4(a0)";
         case 4: { static const int U[3] = { 0, 11, 4 }; if (n > 2) { bad("output register"); n = 0; } return out(U[n], 0, 12 + n); }
         case 5: return out(10, n, 10 + n);
