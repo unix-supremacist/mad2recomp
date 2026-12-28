@@ -44,7 +44,7 @@ static u32 mad2_native_window;
 #endif
 /* The handle D3D9 sees as hDeviceWindow/hFocusWindow: DXVK Native takes the SDL_Window* itself, the real Windows d3d9.dll
  * needs the window's HWND. */
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(MAD2_HOST64)
 static u32 mad2_native_hwnd;
 #else
 #define mad2_native_hwnd mad2_native_window
@@ -259,15 +259,24 @@ static u32 mad2_native_ensure_window(void) {
     const char *wt = (g_wnd_title && *g_wnd_title) ? g_wnd_title : "MAD2 native recomp";
 #ifdef _WIN32
     /* No SDL_WINDOW_VULKAN: the real d3d9.dll renders into the plain Win32 window. */
+#ifdef MAD2_HOST64
+    mad2_native_sdlwin = create(wt, win_w, win_h, mad2_window_mode() ? 0ull : 0x20ull); mad2_native_window = mad2_native_sdlwin ? 0x00c0de00u : 0;
+#else
     mad2_native_window = (u32)(uintptr_t)create(wt, win_w, win_h, mad2_window_mode() ? 0ull : 0x20ull /* resizable */);
+#endif
     if (!mad2_native_window) { fprintf(stderr, "SDL3: %s\n", mad2_sdl_error()); die("SDL3 window"); }
     {
         unsigned (*getprops)(void *) = (unsigned (*)(void *))dlsym(mad2_native_sdl, "SDL_GetWindowProperties");
         void *(*getptr)(unsigned, const char *, void *) = (void *(*)(unsigned, const char *, void *))dlsym(mad2_native_sdl, "SDL_GetPointerProperty");
         if (getprops && getptr)
+#ifdef MAD2_HOST64
+            mad2_native_wnd = getptr(getprops(MAD2_SDLWIN), "SDL.window.win32.hwnd", NULL);
+        if (!mad2_native_wnd) die("SDL3 window has no Win32 HWND");
+#else
             mad2_native_hwnd = (u32)(uintptr_t)getptr(getprops(MAD2_SDLWIN), "SDL.window.win32.hwnd", NULL);
         if (!mad2_native_hwnd) die("SDL3 window has no Win32 HWND");
         fprintf(stderr, "mad2-native-d3d: HWND %08x\n", mad2_native_hwnd);
+#endif
     }
 #else
 #ifdef MAD2_HOST64

@@ -22,7 +22,7 @@ static int sbl_jump(const SbTrack *p, const SbTrack *a, const SbTrack *b, const 
 }
 void mad2_scene_blend(u32 self, float t, u32 map, u32 n, u32 out)
 {
-    static int on = -1; const u8 *s = (const u8 *)(uintptr_t)self; const SbTrack *d, *a, *b; SbTrack *o = (SbTrack *)(uintptr_t)out;
+    static int on = -1; const u8 *s = (const u8 *)G2H(self); const SbTrack *d, *a, *b; SbTrack *o = (SbTrack *)G2H(out);
     u32 i, tracks, size, total, first, have; int f; float len, dur, k; double at;
 #define SBL(o_) (*(const u32 *)(s + (o_)))
     if (on < 0) { const char *v = getenv("MAD2_SCENE_BLEND"); on = !(v && *v == '0'); }
@@ -33,11 +33,11 @@ void mad2_scene_blend(u32 self, float t, u32 map, u32 n, u32 out)
     len = dur / (float)(int)(total - 1); at = (double)t / len; if (!(at > 0) || at >= total - 1) return;
     f = (int)at - (int)first; if (f < 0 || f >= (int)have) return;       /* the original shows the first or last pose it has */
     k = (float)(at - (int)at); if (k < .002f) return;
-    d = (const SbTrack *)(uintptr_t)SBL(0x3c); a = d + f * tracks;
+    d = (const SbTrack *)G2H(SBL(0x3c)); a = d + f * tracks;
     if (f + 1 < (int)have) { b = a + tracks; if (sbl_jump(f ? a - tracks : NULL, a, b, f + 2 < (int)have ? b + tracks : NULL, tracks)) return; }
     else { if (f < 2) return; b = a; a -= tracks; if (sbl_jump(a - tracks, a, b, NULL, tracks)) return; k += 1; }        /* on from the last two */
     for (i = 0; i < n; i++, o++) {
-        int j = map ? ((const short *)(uintptr_t)map)[i] : (int)i, c; const SbTrack *x, *y; float w, v, q = 0;
+        int j = map ? ((const short *)G2H(map))[i] : (int)i, c; const SbTrack *x, *y; float w, v, q = 0;
         if (j < 0 || j >= (int)tracks) continue;
         x = a + j; y = b + j;
         w = x->r[0] * y->r[0] + x->r[1] * y->r[1] + x->r[2] * y->r[2] + x->r[3] * y->r[3] < 0 ? -k : k; v = 1 - k;

@@ -141,7 +141,7 @@ static void on_debug_alarm(int sig, siginfo_t *si, void *ctx) {
 #ifdef MAD2_NATIVE32
 /* Identity guest pointers, portable XRC dispatcher (NOT XRC_INGAME). */
 #define GUEST_BASE 0ull
-#ifdef _WIN32   /* all inside this program's own image, behind the game's exe (win_compat.h, .gx): a real Windows puts its libraries at 0x6f000000-0x78000000, at other places after every boot, and what it holds cannot be mapped */
+#ifdef MAD2_WIN32PC   /* all inside this program's own image, behind the game's exe (win_compat.h, .gx): a real Windows puts its libraries at 0x6f000000-0x78000000, at other places after every boot, and what it holds cannot be mapped */
 #define STACK_TOP 0x06400000u
 #define GUEST_STR_START 0x01400000u
 #define GUEST_STR_LIMIT 0x02400000u
@@ -160,7 +160,7 @@ static void on_debug_alarm(int sig, siginfo_t *si, void *ctx) {
 #define GUEST_TLS_ARRAY 0xfd800000u
 #endif
 #define GUEST_SIZE (4ull << 30)
-#ifdef _WIN32
+#ifdef MAD2_WIN32PC
 #define TEB_ADDR 0x013f0000u
 #else
 #define TEB_ADDR 0x7ffe0000u
@@ -331,7 +331,7 @@ static void copy_pe(Module *m, unsigned idx) {
     u32 size = *(u32 *)(opt + 56);
     u32 hdr = *(u32 *)(opt + 60);
     if (size > m->size) die("PE SizeOfImage exceeds manifest size");
-#ifdef _WIN32
+#ifdef MAD2_WIN32PC
     /* The guest exe lives inside the host image (.gx section, see win_compat.h): its first page is the host's own PE header
      * (read-only) and the section is a copy-on-write image mapping. Make the whole range plainly writable. */
     { DWORD old; VirtualProtect((void *)(uintptr_t)m->base, size > 0x13d3000u - 0x400000u && m->base == 0x400000u ? 0x13d3000u - 0x400000u : size, PAGE_READWRITE, &old); }
@@ -9187,7 +9187,7 @@ static void setup_main_teb(void) {
     xrc_seg_fs = TEB_ADDR;
 }
 
-#if defined(_WIN32) && defined(MAD2_NATIVE32)
+#if defined(MAD2_WIN32PC) && defined(MAD2_NATIVE32)
 /* The first thing this program does: it claims the places of the engine's libraries and of the game's memory. Later its own memory, or a library of Windows, may lie there already ("code 2" at the start). native32_map
  * uses what is claimed (mmap in win_compat.h). */
 __attribute__((constructor(101))) static void mad2_win_claim(void) {
@@ -9216,8 +9216,13 @@ static void *guest_main_thread(void *arg) {
      * window left DXVK no room (VmSize hit 2.1 GB of the 3 GB 32-bit
      * address space before CreateDevice). 1 GB is the midpoint to test. */
 #ifdef _WIN32   /* Windows counts all of it as used at once: with little memory left (or a small paging file) less must do */
+#ifdef MAD2_HOST64
+    for (u32 mb = 1024; mb >= 384 && !g_heap_limit; mb -= 128) if (VirtualAlloc(xrc_mem + 0x80000000u, (size_t)mb << 20, MEM_COMMIT, PAGE_READWRITE)) g_heap_limit = 0x80000000u + (mb << 20);
+    if (!g_heap_limit) native32_map(0x80000000u, 0x18000000u, "guest heap");      /* says what is wrong and ends */
+#else
     for (u32 mb = 1024; mb > 384; mb -= 128) { if (VirtualAlloc((void *)0x80000000u, mb << 20, MEM_COMMIT, PAGE_READWRITE) || VirtualAlloc((void *)0x80000000u, mb << 20, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) { g_heap_limit = 0x80000000u + (mb << 20); if (mb < 1024) fprintf(stderr, "mad2-runtime: only %u MB of memory for the game\n", mb); break; } }
     if (!g_heap_limit) { g_heap_limit = 0xc0000000u; native32_map(0x80000000u, 0x18000000u, "guest heap"); g_heap_limit = 0x98000000u; }
+#endif
 #else
     native32_map(0x80000000u, 0x40000000u, "guest heap");
 #endif

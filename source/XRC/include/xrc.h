@@ -30,6 +30,7 @@ typedef __int64 s64;
 #define XRC_INLINE static __inline
 #else
 typedef unsigned long long u64;
+typedef __UINTPTR_TYPE__ XUP;   /* a host address as a number (unsigned long has 32 bits in 64-bit Windows) */
 typedef long long s64;
 #define XRC_INLINE static inline
 #endif
@@ -126,24 +127,24 @@ extern u8 *xrc_mem;
 extern u32 xrc_image_base, xrc_image_end, xrc_low_base, xrc_low_end;
 static inline u8 *xrc_map(u32 a) {
     if (xrc_low_end && a >= xrc_low_base && a < xrc_low_end)
-        return (u8 *)(unsigned long)(xrc_low_base + (a - 0x00400000u));
+        return (u8 *)(XUP)(xrc_low_base + (a - 0x00400000u));
     if (a >= 0x00400000u && a < xrc_image_end)
-        return (u8 *)(unsigned long)(xrc_image_base + (a - 0x00400000u));
-    return (u8 *)(unsigned long)a;
+        return (u8 *)(XUP)(xrc_image_base + (a - 0x00400000u));
+    return (u8 *)(XUP)a;
 }
-#define M8(a) (*(u8 *)((unsigned long)xrc_map((u32)(a))))
-#define M16(a) (*(u16 *)((unsigned long)xrc_map((u32)(a))))
-#define M32(a) (*(u32 *)((unsigned long)xrc_map((u32)(a))))
-#define M64(a) (*(u64 *)((unsigned long)xrc_map((u32)(a))))
-#define MF32(a) (*(float *)((unsigned long)xrc_map((u32)(a))))
-#define MF64(a) (*(double *)((unsigned long)xrc_map((u32)(a))))
+#define M8(a) (*(u8 *)((XUP)xrc_map((u32)(a))))
+#define M16(a) (*(u16 *)((XUP)xrc_map((u32)(a))))
+#define M32(a) (*(u32 *)((XUP)xrc_map((u32)(a))))
+#define M64(a) (*(u64 *)((XUP)xrc_map((u32)(a))))
+#define MF32(a) (*(float *)((XUP)xrc_map((u32)(a))))
+#define MF64(a) (*(double *)((XUP)xrc_map((u32)(a))))
 #else
-#define M8(a) (*(u8 *)((unsigned long)XM + (u32)(a)))
-#define M16(a) (*(u16 *)((unsigned long)XM + (u32)(a)))
-#define M32(a) (*(u32 *)((unsigned long)XM + (u32)(a)))
-#define M64(a) (*(u64 *)((unsigned long)XM + (u32)(a)))
-#define MF32(a) (*(float *)((unsigned long)XM + (u32)(a)))
-#define MF64(a) (*(double *)((unsigned long)XM + (u32)(a)))
+#define M8(a) (*(u8 *)((XUP)XM + (u32)(a)))
+#define M16(a) (*(u16 *)((XUP)XM + (u32)(a)))
+#define M32(a) (*(u32 *)((XUP)XM + (u32)(a)))
+#define M64(a) (*(u64 *)((XUP)XM + (u32)(a)))
+#define MF32(a) (*(float *)((XUP)XM + (u32)(a)))
+#define MF64(a) (*(double *)((XUP)XM + (u32)(a)))
 #endif
 /* MX*: an access whose address is a u64 the translator built as (u32)(registers) + a small signed displacement (it
  * does that for [reg + disp]: the displacement then folds into the host instruction's, not a separate 32-bit add that
@@ -159,24 +160,24 @@ static inline u8 *xrc_map(u32 a) {
 #define MXF64(a) MF64(a)
 #elif defined(XRC_MAP32)
 #define XEA_T unsigned long long
-#define MX8(a) (*(u8 *)((unsigned long)xrc_map((u32)(a))))
-#define MX16(a) (*(u16 *)((unsigned long)xrc_map((u32)(a))))
-#define MX32(a) (*(u32 *)((unsigned long)xrc_map((u32)(a))))
-#define MX64(a) (*(u64 *)((unsigned long)xrc_map((u32)(a))))
-#define MXF32(a) (*(float *)((unsigned long)xrc_map((u32)(a))))
-#define MXF64(a) (*(double *)((unsigned long)xrc_map((u32)(a))))
+#define MX8(a) (*(u8 *)((XUP)xrc_map((u32)(a))))
+#define MX16(a) (*(u16 *)((XUP)xrc_map((u32)(a))))
+#define MX32(a) (*(u32 *)((XUP)xrc_map((u32)(a))))
+#define MX64(a) (*(u64 *)((XUP)xrc_map((u32)(a))))
+#define MXF32(a) (*(float *)((XUP)xrc_map((u32)(a))))
+#define MXF64(a) (*(double *)((XUP)xrc_map((u32)(a))))
 #else
 #if defined(MAD2_NATIVE32)   /* a 32-bit host: the pointer is cut to 32 bits anyway; the upper half only cost registers, carries and 8-byte arguments at every function */
 #define XEA_T u32
 #else
 #define XEA_T unsigned long long
 #endif
-#define MX8(a) (*(u8 *)((unsigned long)XM + (a)))
-#define MX16(a) (*(u16 *)((unsigned long)XM + (a)))
-#define MX32(a) (*(u32 *)((unsigned long)XM + (a)))
-#define MX64(a) (*(u64 *)((unsigned long)XM + (a)))
-#define MXF32(a) (*(float *)((unsigned long)XM + (a)))
-#define MXF64(a) (*(double *)((unsigned long)XM + (a)))
+#define MX8(a) (*(u8 *)((XUP)XM + (a)))
+#define MX16(a) (*(u16 *)((XUP)XM + (a)))
+#define MX32(a) (*(u32 *)((XUP)XM + (a)))
+#define MX64(a) (*(u64 *)((XUP)XM + (a)))
+#define MXF32(a) (*(float *)((XUP)XM + (a)))
+#define MXF64(a) (*(double *)((XUP)XM + (a)))
 #endif
 
 /* per guest thread (portable: each guest thread is a host thread) */
@@ -211,7 +212,7 @@ typedef struct XrcTls {
 	void *ts;             /* xrc_rt.c: this thread's guest call stack (TStack *) */
 	unsigned char thr[512] __attribute__((aligned(16))); /* xrc_thread.c's (ThrTls) */
 } XrcTls;
-#if defined(_WIN32) && !defined(__i386__)
+#if defined(_WIN32) && !defined(__i386__) && !defined(XRC_NATIVE_TLS)
 extern unsigned xrc_tls_slot;
 XrcTls *xrc_tls_new(void);
 static inline XrcTls *xrc_tls(void) {

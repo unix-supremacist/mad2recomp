@@ -7,7 +7,7 @@ extern u32 mad2_tp_who[3] __attribute__((weak)); void XRC_CC xf_4a016210(XCtx *c
 static void XRC_CC mad2_controller1_body(XCtx *c);
 void XRC_CC xf_4a016190(XCtx *c) {
     if (mad2_tp_who && (mad2_tp_who[0] | mad2_tp_who[1] | mad2_tp_who[2])) {
-        u32 r_, w_ = 0; __builtin_memcpy(&r_, (const void *)(__UINTPTR_TYPE__)0x4a0a2578u, 4); if (r_) __builtin_memcpy(&w_, (const void *)(__UINTPTR_TYPE__)(r_ + 0x24u), 4);
+        XRC_PROLOGUE_D u32 r_ = MX32(0x4a0a2578u), w_ = 0; if (r_) w_ = MX32(r_ + 0x24u);
         if (w_) { if (w_ == mad2_tp_who[0]) { xf_4a016210(c); return; } if (w_ == mad2_tp_who[1]) { xf_4a016290(c); return; } if (w_ == mad2_tp_who[2]) { xf_4a016310(c); return; } }
     }
     mad2_controller1_body(c);

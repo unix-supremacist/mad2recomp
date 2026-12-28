@@ -6,6 +6,11 @@
 #define MAD2_NATIVE_D3D9_64_H
 #define MAD2_HOSTCALL
 static void *mad2_native_sdlwin; static u32 mad2_native_window;
+#ifdef _WIN32      /* what Direct3D is given: the window's own handle, not SDL's */
+static void *mad2_native_wnd;
+#else
+#define mad2_native_wnd mad2_native_sdlwin
+#endif
 static int mad2_native_upload_geometry(u32 fmt, u32 sw, u32 sh, u32 *row_bytes, u32 *rows, u32 *pixel_bpp);
 static void guest_size_class(u32 n, u32 *cap, u32 *idx);
 
@@ -101,7 +106,7 @@ static inline u32 d9_raw(void *h, unsigned slot, const u64 *v) { return (u32)((D
 #define D9_P(p) ((u64)(uintptr_t)(p))
 static float d9_getfloat(u32 self, unsigned slot) { void *h = d9_host(self); return ((float (*)(void *))(*(void ***)h)[slot])(h); }
 typedef struct { u32 a[7]; void *wnd; u32 b[6]; } D9PP;       /* D3DPRESENT_PARAMETERS */
-static void d9_pp_in(D9PP *p, const u8 *g) { memset(p, 0, sizeof *p); if (!g) return; u32 w; memcpy(p->a, g, 28); memcpy(&w, g + 28, 4); p->wnd = w ? mad2_native_sdlwin : NULL; memcpy(p->b, g + 32, 24); }
+static void d9_pp_in(D9PP *p, const u8 *g) { memset(p, 0, sizeof *p); if (!g) return; u32 w; memcpy(p->a, g, 28); memcpy(&w, g + 28, 4); p->wnd = w ? mad2_native_wnd : NULL; memcpy(p->b, g + 32, 24); }
 static void d9_pp_out(const D9PP *p, u8 *g) { if (!g) return; u32 w = p->wnd ? mad2_native_window : 0; memcpy(g, p->a, 28); memcpy(g + 28, &w, 4); memcpy(g + 32, p->b, 24); }
 
 static u32 d9_do_lock(u32 self, void *h, u32 kind, unsigned slot, const u32 *a) {
@@ -180,7 +185,7 @@ static u32 mad2_native_invoke(u32 target, const u32 *a, unsigned n) {
         case 'p': v[i] = D9_P(G2H(a[i])); break;
         case 'o': v[i] = D9_P(d9_host(a[i])); break;
         case 'O': case 'X': if ((out = G2H(a[i]))) v[i] = D9_P(&o); okind = *s == 'O' ? mad2_d3d_ifaces[kind].methods[slot].out_kind : slot == 0 ? (int)kind : -1; break;
-        case 'w': v[i] = a[i] ? D9_P(mad2_native_sdlwin) : 0; break;
+        case 'w': v[i] = a[i] ? D9_P(mad2_native_wnd) : 0; break;
         case '0': break;
         case 'P': if (kind == 0) { gpp = G2H(a[i]); d9_pp_in(&pp, gpp); v[i] = D9_P(&pp); break; }      /* fall through */
         default: return d9_special(a[0], h, kind, slot, a, *s);

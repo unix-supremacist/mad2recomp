@@ -20,6 +20,11 @@
 #include <malloc.h>
 #include <dirent.h>
 
+/* the 32-bit program: the game's addresses are its own (the 64-bit one has a block of 4 GB for them: native_host64.h) */
+#if __SIZEOF_POINTER__ == 4
+#define MAD2_WIN32PC 1
+#endif
+
 /* ---- signals (no-op: the Linux build uses them for diagnostics only) ---- */
 typedef struct { int si_signo; void *si_addr; } siginfo_t;
 typedef int mad2_sigset_t;
@@ -62,6 +67,7 @@ typedef struct { struct { unsigned long gregs[32]; } uc_mcontext; } ucontext_t;
 #define _exit(c) (fprintf(stderr, "mad2-runtime: _exit(%d)\n", (int)(c)), fflush(stderr), ExitProcess((UINT)(c)))
 
 /* ---- mmap family: only the fixed-address anonymous mapping is used (native32_map); VirtualAlloc reserves+commits it ---- */
+#define PROT_NONE 0
 #define PROT_READ 1
 #define PROT_WRITE 2
 #define MAP_PRIVATE 1
@@ -70,7 +76,8 @@ typedef struct { struct { unsigned long gregs[32]; } uc_mcontext; } ucontext_t;
 #define MAP_FIXED_NOREPLACE 8
 #define MAP_FAILED ((void *)-1)
 static inline void *mmap(void *addr, size_t len, int prot, int flags, int fd, long off) {
-    (void)prot; (void)flags; (void)fd; (void)off;
+    (void)flags; (void)fd; (void)off;
+    if (prot == PROT_NONE) { void *r = VirtualAlloc(addr, len, MEM_RESERVE, PAGE_READWRITE); return r ? r : MAP_FAILED; }      /* only the room; mprotect makes parts of it usable */
     void *p = VirtualAlloc(addr, len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (p) return p;
     if (addr && (p = VirtualAlloc(addr, len, MEM_COMMIT, PAGE_READWRITE))) return p;          /* claimed at the start (mad2_win_claim) */
@@ -82,7 +89,7 @@ static inline void *mmap(void *addr, size_t len, int prot, int flags, int fd, lo
         return addr;
     return MAP_FAILED;
 }
-#define mprotect(a, n, p) 0
+#define mprotect(a, n, p) (VirtualAlloc(a, n, MEM_COMMIT, PAGE_READWRITE) ? 0 : -1)
 /* what is in the way at an address the game needs: for last-run.log */
 static void mad2_win_who(unsigned at, size_t len) {
     MEMORY_BASIC_INFORMATION m; unsigned long long a = at, e = a + len; int n = 0;
@@ -120,7 +127,9 @@ static inline char *strcasestr(const char *h, const char *n) {
  * base at 0x400000 and the host's own sections from 0x6400000). Behind the game's exe it holds the thread blocks (0x13e0000),
  * the strings (0x1400000) and the stacks (0x2400000). It must reach exactly to .text at 0x6400000: Windows starts no
  * program with a gap between two sections ("not a valid Win32 application"; Wine does). Checked after linking (checkSections). */
+#ifdef MAD2_WIN32PC
 __asm__(".section .gx,\"bw\"\n.p2align 12\n.globl _mad2_gx\n_mad2_gx:\n.space 0x05fff000\n.text\n");
+#endif
 
 /* GUI-launched Windows processes (and Wine's explorer) have no usable stderr: MAD2_STDERR_FILE redirects it. */
 __attribute__((constructor)) static void mad2_win_stderr_init(void) {
@@ -129,6 +138,15 @@ __attribute__((constructor)) static void mad2_win_stderr_init(void) {
 }
 
 /* Crash report: the Linux build prints a glibc backtrace from a SIGSEGV handler; here a vectored handler logs the fault. */
+#ifdef MAD2_WIN32PC
+#define MAD2_PC_OF(c) ((c)->Eip)
+#define MAD2_SP_OF(c) ((c)->Esp)
+#define MAD2_FP_OF(c) ((c)->Ebp)
+#else
+#define MAD2_PC_OF(c) ((c)->Rip)
+#define MAD2_SP_OF(c) ((c)->Rsp)
+#define MAD2_FP_OF(c) ((c)->Rbp)
+#endif
 static LONG CALLBACK mad2_win_veh(PEXCEPTION_POINTERS ep) {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
     if (code == 0x406D1388 /* SetThreadName */ || code == DBG_PRINTEXCEPTION_C || code == 0x4001000A || (code & 0xF0000000) == 0x40000000) return EXCEPTION_CONTINUE_SEARCH;
@@ -136,13 +154,20 @@ static LONG CALLBACK mad2_win_veh(PEXCEPTION_POINTERS ep) {
         code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_PRIV_INSTRUCTION) return EXCEPTION_CONTINUE_SEARCH;
     CONTEXT *c = ep->ContextRecord;
     HMODULE mod = NULL; char name[260] = "?";
-    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)c->Eip, &mod);
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)MAD2_PC_OF(c), &mod);
     if (mod) GetModuleFileNameA(mod, name, sizeof name);
+#ifndef MAD2_WIN32PC
+    fprintf(stderr, "\nmad2-runtime: CRASH code=%08lx at rip=%p, %llx from the start of (%s) fault_addr=%p(%s) thread=%lu\n  rax=%llx rbx=%llx rcx=%llx rdx=%llx rsi=%llx rdi=%llx rbp=%llx rsp=%llx r8=%llx r9=%llx\n",
+            code, (void *)c->Rip, c->Rip - (DWORD64)mod, name, (void *)(ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0),
+            ep->ExceptionRecord->NumberParameters > 0 ? (ep->ExceptionRecord->ExceptionInformation[0] ? "write" : "read") : "-",
+            GetCurrentThreadId(), c->Rax, c->Rbx, c->Rcx, c->Rdx, c->Rsi, c->Rdi, c->Rbp, c->Rsp, c->R8, c->R9);
+#else
     fprintf(stderr, "\nmad2-runtime: CRASH code=%08lx at eip=%08lx (%s) fault_addr=%08lx(%s) thread=%lu\n"
             "  eax=%08lx ebx=%08lx ecx=%08lx edx=%08lx esi=%08lx edi=%08lx ebp=%08lx esp=%08lx\n",
             code, c->Eip, name, (unsigned long)(ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0),
             ep->ExceptionRecord->NumberParameters > 0 ? (ep->ExceptionRecord->ExceptionInformation[0] ? "write" : "read") : "-",
             GetCurrentThreadId(), c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Ebp, c->Esp);
+#endif
     fflush(stderr);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -165,11 +190,11 @@ static DWORD WINAPI mad2_win_hang_thread(LPVOID arg) {
             if (SuspendThread(th) != (DWORD)-1) {
                 CONTEXT cx; cx.ContextFlags = CONTEXT_FULL;
                 if (GetThreadContext(th, &cx)) {
-                    fprintf(stderr, "  thread %lu eip=%08lx esp=%08lx ebp=%08lx stack:", te.th32ThreadID, cx.Eip, cx.Esp, cx.Ebp);
+                    fprintf(stderr, "  thread %lu eip=%p esp=%p ebp=%p stack:", te.th32ThreadID, (void *)MAD2_PC_OF(&cx), (void *)MAD2_SP_OF(&cx), (void *)MAD2_FP_OF(&cx));
                     int shown = 0;
                     for (int k = 0; k < 400 && shown < 14; k++) {
                         DWORD v = 0; SIZE_T got = 0;
-                        if (!ReadProcessMemory(GetCurrentProcess(), (void *)(cx.Esp + 4 * k), &v, 4, &got) || got != 4) break;
+                        if (!ReadProcessMemory(GetCurrentProcess(), (void *)(MAD2_SP_OF(&cx) + 4 * k), &v, 4, &got) || got != 4) break;
                         if ((v >= 0x01400000 && v < 0x04a40000) || (v >= 0x76000000 && v < 0x7c000000)) { fprintf(stderr, " %08lx", v); shown++; }
                     }
                     fprintf(stderr, "\n");

@@ -6,7 +6,7 @@ u32 XRC_CC xd_5a22af50(XCtx *c, XEA_T e, u32 x_c, u32 x_d) {
 extern void mad2_scene_blend(u32, float, u32, u32, u32) __attribute__((weak));
 static u32 XRC_CC mad2_scene_body(XCtx *c, XEA_T e, u32 x_c, u32 x_d);
 u32 XRC_CC xd_5a22af50(XCtx *c, XEA_T e, u32 x_c, u32 x_d) {
-    u32 a_[4], r_; __builtin_memcpy(a_, (const void *)(__UINTPTR_TYPE__)(e + 4u), 16);
+    XRC_PROLOGUE_D u32 a_[4] = { MX32(e + 4u), MX32(e + 8u), MX32(e + 12u), MX32(e + 16u) }, r_;
     r_ = mad2_scene_body(c, e, x_c, x_d);
     if (mad2_scene_blend) { float t_; __builtin_memcpy(&t_, a_, 4); mad2_scene_blend(x_c, t_, a_[1], a_[2], a_[3]); }
     return r_;
