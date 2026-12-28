@@ -33,7 +33,7 @@ static struct fg_rig *fg_get(u32 sk) {
     if (mad2_tp.lg) fprintf(stderr, "mad2-two: skeleton %08x, %d bones, %s rests at %.3f %.3f %.3f (its own offset %.3f %.3f %.3f)\n", sk, n, r->raw[1], r->at[1][0], r->at[1][1], r->at[1][2], r->off[1][0], r->off[1][1], r->off[1][2]);
     fg_rigs++; return r;
 }
-static int fg_find(const struct fg_rig *r, const char *base, char side, int num) { for (int i = 1; i < r->n; i++) if (r->side[i] == side && (r->num[i] == num || (num < 0 && r->num[i] <= 0)) && !strcmp(r->base[i], base)) return i; return 0; }
+static int fg_find(const struct fg_rig *r, const char *base, char side, int num) { for (int i = 1; i < r->n; i++) if (r->side[i] == side && (r->num[i] == num || (num <= 0 && r->num[i] <= 0)) && !strcmp(r->base[i], base)) return i; return 0; }
 static int fg_tail(const struct fg_rig *r, int nth) { for (int i = 1; i < r->n; i++) if (!strncmp(r->base[i], "tail", 4) && nth-- == 0) return i; return 0; }
 static void fg_turn(const float *a, const float *b, float *o) {      /* the turn that brings direction a to b */
     float x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0], c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2], k = c > -.999f ? 1 / (1 + c) : 0;
