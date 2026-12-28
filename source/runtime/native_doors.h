@@ -49,9 +49,17 @@ static int dl_ask(const char *event, const char *const *arg, int n, char *out, s
     }
     g_lua.emit_depth--; return got;
 }
+static int dl_again;      /* > 0: the level starts again as soon as the game has saved, no mod is asked (it is the level they chose) */
+static void dl_again_step(void) {
+    if (!dl_again || !dl.ll || !mad2_door_var) return; u32 sr = dl_var("Savegame Request"), l = rd32(dl.ll + 0x24); if (!l) { dl_again = 0; return; }
+    if (sr && rd32(sr + 0x24) && ++dl_again < 240) return; dl_again = 0; wr32(l + 4, rd32(l + 4) + 1); wr32(mad2_door_var, l);
+}
 static void dl_request(u32 to, int by) {      /* "Change Level" refers to `to` now; by: a script did it, the one that runs */
     char t[64], f[64], scr[96] = "", act[96] = "", n[64] = ""; dl_text(to, t, sizeof t); dl_text(dl.ll ? rd32(dl.ll + 0x24) : 0, f, sizeof f);
     u32 r = by ? rd32(DL_MYSELF) : 0, who = r && t60_ok(r, 0x28) ? rd32(r + 0x24) : 0; if (who && t60_ok(who, 0x110)) { snprintf(act, sizeof act, "%s", ch_name(who)); snprintf(scr, sizeof scr, "%s", ch_base(ch_name(rd32(who + CH_SCRIPT)))); }
+    if (by && !strcasecmp(scr, "VideoOptions_PC.ai") && !strncasecmp(t, "title", 5) && f[0] && strncasecmp(f, "title", 5)) {      /* another quality: the original goes to the title for it. Here the level starts again. */
+        u32 sr = dl_var("Savegame Request"); wr32(mad2_door_var, 0); wr32(to + 4, rd32(to + 4) - 1); if (sr) wr32(sr + 0x24, 1); dl_again = 1; fprintf(stderr, "mad2-doors: other video options, %s starts again\n", f); return;
+    }
     const char *arg[4] = { t, f, scr, act }; int got = dl_ask("level_request", arg, 4, n, sizeof n);
     if (got && strcasecmp(n, t)) {
         u32 s = mad2_filename_of(n); if (!s) { fprintf(stderr, "mad2-doors: no level \"%s\"\n", n); got = 0; }
@@ -108,6 +116,7 @@ static int lua_objects_shuffle(lua_State *L) {
 static char dl_rm[64]; static u32 dl_rma; static void dl_named(u32 a) { if (!dl_rma && ch_isactor(a) && !strcmp(ch_name(a), dl_rm)) dl_rma = a; }
 static int lua_objects_remove(lua_State *L) { snprintf(dl_rm, sizeof dl_rm, "%s", luaL_checkstring(L, 1)); return 0; }      /* what the step Remove does, before the next step of the game */
 static void mad2_door_service(XCtx *c) {      /* before every handleEvents of the main loop */
+    dl_again_step();
     static int lg = -1; if (lg < 0) lg = getenv("MAD2_OBJECT_LOG") != NULL;
     if (lg) for (int i = 0; i < dl_on; i++) if (dl_ob[i].a && t60_ok(dl_ob[i].a, 0x170) && ch_isactor(dl_ob[i].a)) {      /* a test: which of them are gone, and when */
         int st = ch_state(dl_ob[i].a), id = (int)rd32(dl_ob[i].a + 0xe4); if (st == 3 || id == 1000) { fprintf(stderr, "mad2-objects: gone %s %s state %d id %d\n", dl_ob[i].script, dl_ob[i].name, st, id); dl_ob[i].a = 0; } }

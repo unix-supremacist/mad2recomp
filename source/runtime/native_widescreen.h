@@ -262,19 +262,52 @@ static void mad2_ws_layout(u32 sp) {
     if (getenv("MAD2_WS_VERBOSE")) fprintf(stderr, "mad2-widescreen: displays laid out again, %dx%d -> %dx%d\n", (int)rd32(r + 0xd0), (int)rd32(r + 0xd4), w, h);
     mad2_ws.stale = 0; xrc_mem[p + 0x154] = 1; call_guest_ecx(fn, r, 0, 0, 0, 0, sp);
 }
+/* What the game's own video options offer: the original takes the monitor's 4:3, 16:9 and 16:10 modes only. Here every usual size that fits on the monitor, and the one the window has now. The list is
+ * System::_allAvailRes, a std::vector of { width, height, "16:9" }, filled with the game's own push_back; System::_currentRes is the place in it. While the options ask "keep these settings?" they still
+ * mean places of the list, so it changes only when the player has changed the window. */
+static void mad2_view_list(u32 sp) {
+    static const u16 usual[][2] = {{640,480},{800,600},{1024,768},{1280,720},{1280,800},{1280,960},{1280,1024},{1366,768},{1440,900},{1600,900},{1600,1200},{1680,1050},{1720,720},{1920,1080},{1920,1200},
+        {2560,1080},{2560,1440},{2560,1600},{3440,1440},{3840,1080},{3840,1600},{3840,2160},{5120,1440},{5120,2160},{7680,4320}};
+    const u32 vec = 0x4a0a28b8u, cur = 0x4a0a2890u, push = 0x4a020660u; static u32 room; static int bx, by, bw, bh; int n = 0, at = 0; u32 list[40]; if (!rd32(vec + 4) || rd32(vec + 4) == rd32(vec + 8)) return;      /* the game has not made its own yet */
+    if (!room) { room = guest_alloc(40 * 16 + 16); if (!mad2_native_monitor_bounds(&bx, &by, &bw, &bh)) {
+        unsigned (*disp)(void *) = (unsigned (*)(void *))dlsym(mad2_native_sdl, "SDL_GetDisplayForWindow"); bool (*getb)(unsigned, int *) = (bool (*)(unsigned, int *))dlsym(mad2_native_sdl, "SDL_GetDisplayBounds"); int r[4] = {0, 0, 0, 0};
+        if (disp && getb && getb(disp(MAD2_SDLWIN), r) && r[2] > 0) { bw = r[2]; bh = r[3]; } else { bw = 1920; bh = 1080; } } }
+    for (unsigned i = 0; i < sizeof usual / sizeof *usual + 2; i++) {
+        u32 w = i < sizeof usual / sizeof *usual ? usual[i][0] : i & 1 ? (u32)bw : (u32)mad2_view.w, h = i < sizeof usual / sizeof *usual ? usual[i][1] : i & 1 ? (u32)bh : (u32)mad2_view.h, v = w << 16 | h; int k = 0;
+        if (i < sizeof usual / sizeof *usual && ((int)w > bw || (int)h > bh)) continue;
+        while (k < n && list[k] < v) k++; if (k < n && list[k] == v) continue; memmove(list + k + 1, list + k, (size_t)(n - k) * 4); list[k] = v; n++;
+    }
+    wr32(vec + 8, rd32(vec + 4));
+    for (int i = 0; i < n; i++) {
+        static const struct { float a; const char *s; } shape[] = {{4 / 3.f, "4:3"}, {1.25f, "5:4"}, {1.6f, "16:10"}, {16 / 9.f, "16:9"}, {2.37f, "21:9"}, {2.4f, "21:9"}, {32 / 9.f, "32:9"}};
+        u32 w = list[i] >> 16, h = list[i] & 0xffff, t = room + 16 + (u32)i * 16; float e[2] = {(float)w, (float)h}, a = e[0] / e[1]; char s[16]; snprintf(s, sizeof s, "%.2f:1", a);
+        for (unsigned k = 0; k < sizeof shape / sizeof *shape; k++) if (fabsf(a - shape[k].a) < .02f) snprintf(s, sizeof s, "%s", shape[k].s);
+        memcpy(xrc_mem + t, s, 16); memcpy(xrc_mem + room, e, 8); wr32(room + 8, t); call_guest_ecx(push, vec, room, 0, 0, 0, sp); if ((int)w == mad2_view.w && (int)h == mad2_view.h) at = i;
+    }
+    wr32(cur, (u32)at);
+}
 /* Between two ticks (native_tick60.h), with the igInsightCore: the displays follow the window's shape at once, the picture its size when it has kept it for a moment (native_view.h). */
 static void mad2_view_service(XCtx *c) {
     static u32 f_win, f_disp, f_size; const u32 core = c->ecx, sp = (c->esp - 0x800) & ~15u; float t = mad2_ws_target_aspect(); if (t > .5f) mad2_ws_sprite_world(t); mad2_ws_layout(sp);
-    if (mad2_window_mode() || !mad2_view.follow || !mad2_view.ww || (mad2_view.tw == mad2_view.w && mad2_view.th == mad2_view.h) || view_now() - mad2_view.since < .2) return;
+    static int listed; if (!listed && mad2_view.ww && rd32(0x4a0a28bcu)) { listed = 1; mad2_view_list(sp); mad2_view.own = 1; }
+    int ask = 0, mode = mad2_window_mode();
+    if (mad2_view.aw && mad2_view.ww) {      /* the video options: the window takes the size, the picture follows it below. A tiling desktop may refuse: then only the picture gets it. */
+        if (mode || !mad2_view.follow) { if (mode == 2) mad2_native_enter_fullscreen(MAD2_SDLWIN, mad2_view.aw, mad2_view.ah); ask = 1; }
+        else if (!mad2_view.asked) { mad2_view.asked = view_now(); mad2_view_window(mad2_view.aw, mad2_view.ah); return; }
+        else if (mad2_view.ww == mad2_view.aw && mad2_view.wh == mad2_view.ah) ask = 2;
+        else if (view_now() - mad2_view.asked > .6) { ask = 1; mad2_view.hw = mad2_view.ww; mad2_view.hh = mad2_view.wh; }
+        else return;
+    } else if (mode || !mad2_view.follow || !mad2_view.ww || (mad2_view.tw == mad2_view.w && mad2_view.th == mad2_view.h) || view_now() - mad2_view.since < .2 || (mad2_view.ww == mad2_view.hw && mad2_view.wh == mad2_view.hh)) return;
     if (!f_win) { f_win = mad2_oob_export("igInsight.dll", "?getWindow@igInsightCore@Insight@Gap@@QBEPAVigWindow@Display@3@XZ"); f_disp = mad2_oob_export("igInsight.dll", "?getDispatcher@igInsightCore@Insight@Gap@@QBEPAVigEventDispatcher@Gui@3@XZ");
         f_size = mad2_oob_export("igDisplay.dll", "?setSize@igWin32Window@Display@Gap@@UAEXHH_N@Z"); if (!f_win || !f_disp || !f_size) { mad2_view.follow = 0; return; } }
     u32 win = call_guest_ecx(f_win, core, 0, 0, 0, 0, sp), disp = call_guest_ecx(f_disp, core, 0, 0, 0, 0, sp); if (!win || !disp) return;
-    int w = mad2_view.tw, h = mad2_view.th, ow = mad2_view.w, oh = mad2_view.h; if (w < 320) w = 320; if (h < 240) h = 240; if (w > 7680) w = 7680; if (h > 4320) h = 4320; if (w == ow && h == oh) return;
+    int w = ask ? mad2_view.aw : mad2_view.tw, h = ask ? mad2_view.ah : mad2_view.th, ow = mad2_view.w, oh = mad2_view.h; if (w < 320) w = 320; if (h < 240) h = 240; if (w > 7680) w = 7680; if (h > 4320) h = 4320; mad2_view.aw = mad2_view.ah = 0; if (ask != 1 || mode) mad2_view.hw = mad2_view.hh = 0; if (w == ow && h == oh) return;
     /* The engine makes its canvas anew for the new shape (640x480 for 4:3, 1280x720 for the rest), but what stands on it was placed by the level's scripts for the old height: that one stays until the
      * next level is loaded. */
     u32 cv = mad2_ws_canvas(); if (cv && !(mad2_ws.keep == cv && mad2_ws.keep_load == mad2_cv_loads) && (mad2_ws.base == 480.f || mad2_ws.base == 720.f)) { mad2_ws.keep = cv; mad2_ws.keep_h = mad2_ws.base; mad2_ws.keep_load = mad2_cv_loads; }
     double a = view_now(); mad2_view.w = w; mad2_view.h = h; mad2_view.made++;
     call_guest_ecx(f_size, win, (u32)w, (u32)h, 0, 0, sp); double b = view_now(); call_guest_ecx(rd32(rd32(disp) + 0x5c), disp, win, (u32)w, (u32)h, 0, sp);
+    if (!ask) mad2_view_list(sp);
     fprintf(stderr, "mad2-view: picture %dx%d -> %dx%d in %.0f + %.0f ms\n", ow, oh, w, h, (b - a) * 1e3, (view_now() - b) * 1e3);
 }
 

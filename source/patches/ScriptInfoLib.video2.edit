@@ -1,0 +1,8 @@
+# where ScriptInfoLib.video1.edit goes on
+file page_4a01.c
+<<<<
+    /* 4a01e91c cmp cmp.d [0x4a0a20c8], 0 */
+====
+L_4a01e91c: ;
+    /* 4a01e91c cmp cmp.d [0x4a0a20c8], 0 */
+>>>>

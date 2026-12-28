@@ -1,0 +1,9 @@
+# The game's own video options change the size by going to a full screen of their own. Here the runtime carries the size out (source/runtime/native_view.h); that it and the quality are written down stays.
+file page_4a01.c
+<<<<
+    /* 4a01e8fa push push 0x20 */
+====
+    { extern int mad2_view_ask(int, int) __attribute__((weak));
+    if (mad2_view_ask && mad2_view_ask((int)r_edi, (int)r_ebp)) goto L_4a01e91c; }
+    /* 4a01e8fa push push 0x20 */
+>>>>

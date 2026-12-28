@@ -228,14 +228,14 @@ static void mad2_view_poll(void) {
     mad2_view.ww = w; mad2_view.wh = h;
     if (w != mad2_view.tw || h != mad2_view.th) { mad2_view.tw = w; mad2_view.th = h; mad2_view.since = view_now(); }
 }
-/* The game changes the size itself (its video options): the window goes along. */
-static void mad2_view_reset(int w, int h) {
-    if (w < 320 || h < 240 || w > 7680 || h > 4320 || (w == mad2_view.w && h == mad2_view.h)) return;
-    fprintf(stderr, "mad2-view: the game asks for %dx%d\n", w, h); mad2_view.w = w; mad2_view.h = h;
-    if (mad2_window_mode() == 1) return;
-    bool (*setsize)(void *, int, int) = (bool (*)(void *, int, int))dlsym(mad2_native_sdl, "SDL_SetWindowSize");
-    if (mad2_window_mode() == 2) { mad2_native_enter_fullscreen(MAD2_SDLWIN, w, h); return; }
-    if (setsize) setsize(MAD2_SDLWIN, w, h); mad2_native_place_on_monitor(MAD2_SDLWIN); mad2_view.since = view_now();
+/* The game's own video options want this size (source/patches/ScriptInfoLib.video1.edit). mad2_view_service() carries it out between two ticks. */
+int mad2_view_ask(int w, int h) {
+    if (!mad2_view.own) return 0; if (w < 320 || h < 240 || (w == mad2_view.w && h == mad2_view.h)) return 1;
+    mad2_view.aw = w; mad2_view.ah = h; mad2_view.asked = 0; fprintf(stderr, "mad2-view: the video options ask for %dx%d\n", w, h); return 1;
+}
+static void mad2_view_window(int w, int h) {
+    bool (*setsize)(void *, int, int) = (bool (*)(void *, int, int))dlsym(mad2_native_sdl, "SDL_SetWindowSize"), (*restore)(void *) = (bool (*)(void *))dlsym(mad2_native_sdl, "SDL_RestoreWindow");
+    if (restore) restore(MAD2_SDLWIN); if (setsize) setsize(MAD2_SDLWIN, w, h); mad2_native_place_on_monitor(MAD2_SDLWIN);
 }
 
 static u32 mad2_native_ensure_window(void) {
@@ -913,7 +913,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
         if (mad2_sdl_pump) { double wh = wh_in(); mad2_sdl_pump(); wh_out(WH_EVENTS, wh); }   /* once per Present: always pump */
     }
     if (kind == 1 && slot == 16 && args[1]) { /* Reset */
-        if (rd32(args[1]) && rd32(args[1] + 4)) mad2_view_reset((int)rd32(args[1]), (int)rd32(args[1] + 4));
+        { int w, h; mad2_native_window_size(&w, &h); wr32(args[1], (u32)w); wr32(args[1] + 4, (u32)h); }      /* 0x0 = like the window, but in the fullscreen modes that is bigger than the picture */
         wr32(args[1] + 28, mad2_native_hwnd);
         wr32(args[1] + 32, 1);
         wr32(args[1] + 48, 0);
