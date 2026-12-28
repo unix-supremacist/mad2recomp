@@ -124,10 +124,11 @@ static float mv_num(M1Val v)
 {
     const float *q = g_mv.self ? g_mv.self->pos : v.v; switch (v.t) { case 0x10: return v.f; case 0x20: return (float)v.c[3]; case 0x30: return v.xy[0]; case 0x40: return mv_len(v.v[0] - q[0], v.v[1] - q[1], v.v[2] - q[2]) / 12; case 0x50: return mv_len(v.v[0], v.v[1], v.v[2]) / 12; } return (float)v.i;
 }
+static float mv_head(float a) { a = fmodf(a, 360); return a < 0 ? a + 360 : a; }          /* scripts read every heading as 0 ... 360 (0x42b8f0, 0x42abd0, 0x4404c0, camera 0x41e6d0) */
 /* the parts of a position (k: 4 heading from me, 5 pitch from me, 6 horizontal, 7 vertical distance, 8 distance in the view) or of a speed */
 static float mv_vec(const float *a, const float *from, int k)
 {
-    float x = a[0] - from[0], y = a[1] - from[1], z = a[2] - from[2], h = sqrtf(x * x + z * z); return k == 4 ? atan2f(x, z) * 57.29578f : k == 5 ? atan2f(y, h) * 57.29578f : k == 6 ? h / 12 : k == 7 ? y / 12 : mv_len(x, y, z) / 12;
+    float x = a[0] - from[0], y = a[1] - from[1], z = a[2] - from[2], h = sqrtf(x * x + z * z); return k == 4 ? mv_head(atan2f(x, z) * 57.29578f) : k == 5 ? atan2f(y, h) * 57.29578f : k == 6 ? h / 12 : k == 7 ? y / 12 : mv_len(x, y, z) / 12;
 }
 static const float mv_zero[3];
 static int g_mv_ang;                                                                    /* an angle is wanted: 1 heading, 2 pitch; a position then means the direction from me to it */
@@ -146,7 +147,7 @@ static M1Val mv_read(M1Slot *s)
     }
     if (s->comp >= 100) {                                                                /* a part of a position or a speed */
         const float *q = s->p ? s->v->v : o->pos, *me = g_mv.self ? g_mv.self->pos : q; int k = s->comp - 100; if (s->p && s->v->t == 0x50) { k += 3; me = mv_zero; } else if (s->p) k += 3;
-        return mv_flt(k == 1 ? o->face : k == 2 ? o->tilt : k == 3 ? o->roll : mv_vec(q, me, k));
+        return mv_flt(k == 1 ? mv_head(o->face) : k == 2 ? o->tilt : k == 3 ? o->roll : mv_vec(q, me, k));
     }
     if (o && s->p) {
         if (o->kind == M1_SOUND && s->p >= 3) {          /* 3 percent complete (100 = not playing), 4 seconds left; only for the figure that started it (0x418750, 0x418860) */
@@ -155,8 +156,8 @@ static M1Val mv_read(M1Slot *s)
         if (o->kind == M1_CONTROLLER) return mv_flt(mvh_button(atoi(o->name + strcspn(o->name, "0123456789")), s->p));
         if (o->kind == M1_SPRITE && s->p == 7 && o->follows) return mv_int(0);          /* as the first game (413c80): scripts that hide "everything visible" must not touch these */
         if (o->kind == M1_SPRITE && s->p == 10) { v.t = 0x30; mvh_size(o, v.xy); return s->comp >= 0 ? mv_part(v, s->comp) : v; }
-        if (o->kind == M1_CAMERA && (s->p == 13 || s->p == 14 || s->p == 17)) return mv_flt(mvh_camera_value(o, s->p));
-        if (o->kind == M1_ACTOR && (s->p == 5 || s->p == 6)) return mv_flt(o->face);
+        if (o->kind == M1_CAMERA && (s->p == 13 || s->p == 14 || s->p == 17)) return mv_flt(s->p == 17 ? mv_head(mvh_camera_value(o, 17)) : mvh_camera_value(o, s->p));
+        if (o->kind == M1_ACTOR && (s->p == 5 || s->p == 6)) return mv_flt(mv_head(o->face));
         if (o->kind == M1_ACTOR && s->p == 8) { float g; if (!o->body || o->state >= 2 || !o->air) return mv_flt(0); g = mvh_ground(o, 18); if (g < -1e29f) return mv_flt(9999); g = o->pos[1] - g; return mv_flt((g < .25f ? .25f : g) / 12); }          /* how high over the ground, 0x42a1a0 */
     }
     return s->comp >= 0 ? mv_part(*s->v, s->comp) : *s->v;
@@ -488,10 +489,12 @@ static int mv_exec(void)
                 o->rdir = d[4]; for (k = 0, n = b->nit; n > 0 && MV_THERE(o->rnode->pos); n--) { k = 1; o->rnode = MV_NEXT(o->rnode); }
                 if (k) { o->moving = 0; return mv_block(r); }
                 b = o->rnode; }
-            else if (MV_THERE(s.v && s.v->t == 0x40 ? s.v->v : b->pos)) { o->moving = 0; return mv_block(r); }
+            else if (!(op == O_MOVEFROM && b == o && !s.v) && MV_THERE(s.v && s.v->t == 0x40 ? s.v->v : b->pos)) { o->moving = 0; return mv_block(r); }
             k = d[op == O_MOVETO ? 5 : 4] - 1;          /* 0 = what fits its speed, 1 = ambient ...: one less than in "play" (0x4375c6, 0x437847) */
             if (k > 0) { if (o->amap && k <= 64) k = o->amap[k - 1].i + 1; if (!o->body) mv_anim(o, k); else if (mvh_anim_ms(o, k)) { o->areq = k; mv_anim(o, k); } }          /* only while under way: 0x4375c0. At the end a figure keeps what the block below plays, else "arrive, then wave" would start over in every tick */
-            memcpy(o->dest, s.v && s.v->t == 0x40 ? s.v->v : b->pos, 12); if (op == O_MOVEFROM) for (k = 0; k < 3; k++) o->dest[k] = 2 * o->pos[k] - o->dest[k]; o->moving = 1; return mv_skip(r); }
+            memcpy(o->dest, s.v && s.v->t == 0x40 ? s.v->v : b->pos, 12); if (op == O_MOVEFROM) for (k = 0; k < 3; k++) o->dest[k] = 2 * o->pos[k] - o->dest[k];
+            if (op == O_MOVEFROM && fabsf(o->dest[0] - o->pos[0]) < .001f && fabsf(o->dest[2] - o->pos[2]) < .001f) { o->dest[0] += 1200 * sinf(o->face * .01745329f); o->dest[2] += 1200 * cosf(o->face * .01745329f); }          /* away from its own place = straight on, without a look at the distance (0x4377f7, 0x424437): cars */
+            o->moving = 1; return mv_skip(r); }
         case O_TURN: o = g_mv.self; f = mv_angle(d, r->len > 6, 1, &ok); if (!o || o->kind != M1_ACTOR || !ok) return mv_skip(r); h = mv_wrap(f - o->face); if (d[r->len - 1]) { k = d[r->len - 1]; if (o->amap && k <= 64) k = o->amap[k - 1].i + 1; if (mvh_anim_ms(o, k)) { o->areq = k; mv_anim(o, k); } } o->tdiff = h; if (fabsf(h) < 1) { o->face = f; return mv_block(r); }
             f = (mv_num(o->p[15]) > 0 ? mv_num(o->p[15]) : 360) * (g_mv.now - g_mv.last) * .001f; o->face = mv_wrap(o->face + (h > f ? f : h < -f ? -f : h)); return mv_skip(r);
         case O_TELEPORT: o = g_mv.self; if (!o || !mv_resolve(mv_u32(d), &s)) return r->flags & 7; b = mv_deref(s.o); if (!b && !s.v) return r->flags & 7;

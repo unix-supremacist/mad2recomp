@@ -349,6 +349,10 @@ back place and properties too, `remove` only the properties (0x42bca0). Scripts 
 
 **`[message senders]`** belongs to whoever is "my" at that moment (0x43bb70, called by `control` and `spawn`): Alex asks inside `control $my claw swipe` whom his claws touched.
 
+**Headings are read as 0 … 360** everywhere (figure 0x42b8f0, heading from me 0x4404c0, camera 0x41e6d0). The street corners compare them (`>= 270`) to find the running direction.
+
+**`move from my`** (the own place) = straight on in the direction the figure looks, without the distance check (0x4377f7, 0x424437). More than 50 scripts use it.
+
 **A sprite by itself with a component** (`sprite:X:content/location/scale`, 1/2/3) is its heading, tilt and roll (SpriteObject 0x14, 0x13, 0x12), not the property of that number: pictures of type 3 are models that turn.
 
 **Ground outside of the areas** (groups under 150 triangles, not built as Havok ground): kit part `GRND`. The plane of the arcade game flies 230 feet above two triangles and steers by `my.altitude`.
