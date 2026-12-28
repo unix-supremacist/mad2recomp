@@ -8,6 +8,8 @@
 - First game's story: a rare crash when a level was started again.
 - First game's story: Alex's roar knocks the policemen in the street over, down the manholes and into the dinosaur, so that game can be won. The same mistake (who stands in front of whom, and how far away) made some Foosa, the tank game's enemies and the cars in the street react to the wrong things
 - First game's story: whoever falls out of the world is put back to where they last stood, instead of falling for ever.
+- First game's story, Mysterious Jungle: the starry sky of the last scene no longer hangs as a blue triangle in the evening sky of the waterfall, and the last scene has all of it.
+- First game's story: in Marty to the Rescue the walls beside a scene's clouds are sky blue, not white, and the dark cave of Coming of Age is brighter. Both had been meant for these levels and never reached them.
 
 ## 1.0 beta 2 rc10
 

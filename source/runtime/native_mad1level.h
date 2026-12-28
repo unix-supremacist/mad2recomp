@@ -23,6 +23,19 @@ static void mp_unlock(void) { pthread_mutex_unlock(&mp_mu); }
 #include "native_mad1play.h"
 #include "native_mad1riders.h"
 /* the path of a level that is about to be opened (mad2_mg_open's twin); 1 = open `full` instead */
+/* Lines "H box corners triangles": a mesh of the level that is only drawn while the camera is in that box (meters). The areas of a first game's level stand side by side here, and the starry dome around Mysterious
+ * Jungle's last scene would hang in the evening sky of the waterfall. A mesh is known by its numbers of corners and triangles; the launcher makes sure that no other one has the same. */
+static struct { int n; float box[16][6]; u32 nv[16], np[16], left; } mp_hide;
+static int mp_hidden(unsigned slot, const u32 *args)
+{
+    if (!mp_hide.n || slot != 82) return 0;
+    for (int i = 0; i < mp_hide.n; i++) if (args[4] == mp_hide.nv[i] && args[6] == mp_hide.np[i]) {
+        float e[3]; const float *b = mp_hide.box[i]; if (!ch_eye(e)) return 0;
+        for (int k = 0; k < 3; k++) if (e[k] < b[k] || e[k] > b[3 + k]) { if (!mp_hide.left++) fprintf(stderr, "mad1level: a mesh of %u corners is seen from inside its box only\n", args[4]); return 1; }
+        return 0;
+    }
+    return 0;
+}
 static int mp_mlopen(const char *path, char *full, size_t n);
 static int mad2_ml_open(const char *path, char *full, size_t n) { mp_lock(); int r = mp_mlopen(path, full, n); mp_unlock(); return r; }
 static int mp_mlopen(const char *path, char *full, size_t n) {
@@ -31,7 +44,7 @@ static int mp_mlopen(const char *path, char *full, size_t n) {
     mad2_ml.on = 0; mad2_sb_leave(); int sb = own && *own && !strcasecmp(b, MAD2_SB_LEVEL ".bld") && mad2_m1_mode(1) >= 2; if (!sb && strcasecmp(b, "waterhole.bld")) return 0;
     snprintf(mad2_ml_dir, sizeof mad2_ml_dir, "%s", sb ? own : mad2_ml_story); if (!*dir) return 0;
     snprintf(full, n, "%s/Waterhole.area", dir); FILE *f = fopen(full, "r"); if (!f) return 0;
-    memset(&mad2_ml, 0, sizeof mad2_ml); char s[300]; float v[12];
+    memset(&mp_hide, 0, sizeof mp_hide); memset(&mad2_ml, 0, sizeof mad2_ml); char s[300]; float v[12];
     while (fgets(s, sizeof s, f)) {
         int m = sscanf(s + 1, "%f %f %f %f %f %f %f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10, v + 11);
         if (s[0] == 'D' && m == 12 && mad2_ml.nd < 32) { memcpy(mad2_ml.d[mad2_ml.nd], v, 44); mad2_ml.d_to[mad2_ml.nd++] = (int)v[11]; }
@@ -39,6 +52,7 @@ static int mp_mlopen(const char *path, char *full, size_t n) {
         if (s[0] == 'N') sscanf(s + 1, " %39[a-z0-9]", mad2_ml.next);          /* the one after a level that is played by its own scripts */
         if (s[0] == 'A' && m >= 4 && mad2_ml.na < 16) { memcpy(mad2_ml.a[mad2_ml.na], v, 12); mad2_ml.low[mad2_ml.na++] = v[3]; }
         if (s[0] == 'V' && (m == 4 || m == 10) && has < 16) { for (int i = 4; i < 10; i++) shift[has][i] = m == 10 ? v[i] : i < 7 ? -1e9f : 1e9f; memcpy(shift[has++], v, 16); }
+        if (s[0] == 'H' && m == 8 && mp_hide.n < 16) { memcpy(mp_hide.box[mp_hide.n], v, 24); mp_hide.nv[mp_hide.n] = (u32)v[6]; mp_hide.np[mp_hide.n++] = (u32)v[7]; }
         if (s[0] == 'P' && m == 4 && mad2_ml.np < 16) { memcpy(mad2_ml.p[mad2_ml.np], v, 12); mad2_ml.to[mad2_ml.np++] = (int)v[3]; }
     }
     fclose(f); snprintf(full, n, "%s/Waterhole.bld", dir); f = fopen(full, "rb"); if (!f) return 0;

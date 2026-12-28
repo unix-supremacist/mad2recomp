@@ -379,6 +379,7 @@ static void gfx_trace(int kind, unsigned slot, u32 *args) {
 #include "native_cave.h"
 
 /* ---- the hook: before every device call, after the mirror's. Returns 1 when the call must not be made (result D3D_OK). ---- */
+static int mp_hidden(unsigned slot, const u32 *args);                            /* native_mad1level.h */
 static void mad2_mp_hook(int kind, unsigned slot, u32 self, u32 *args);          /* native_mad1play.h */
 static int mad2_no2d;                                  /* 1 = the game's own displays (everything flat after the world, in the back buffer) are left out: a scene of the first game is on */
 static int mad2_drop2d(unsigned slot, const u32 *args) {
@@ -393,6 +394,7 @@ static int mad2_gfx_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *args) 
     if (!mad2_gfx.init) { gfx_settings(); mad2_gfx.want_msaa = mad2_gfx.msaa; mad2_gfx.want_scale = mad2_gfx.scale; const char *e = getenv("MAD2_GFX_TESTFAIL"); gfx_testfail = e ? atoi(e) : 0; e = getenv("MAD2_GFX_TRACE"); mad2_gfx.trace = e ? atoi(e) : -1; mad2_dq.plain = mad2_gfx.trace < 0; }
     if (mad2_gfx.trace >= 0) gfx_trace(kind, slot, args);
     if (kind == 1 && mad2_drop2d(slot, args)) return 1;
+    if (kind == 1 && mp_hidden(slot, args)) return 1;
     mad2_cave_hook(kind, slot, self, args);
     if (!mad2_gfx.on) return 0;
     if (kind == 1 && slot == 16) {                    /* Reset: nothing of ours may be left, and the player's own settings get a new chance */

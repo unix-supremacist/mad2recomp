@@ -73,6 +73,9 @@ func (l storyLevel) mini() bool { return l.key == "rave" || l.key == "shuffle" }
 // play: the first game's own scripts run in it (native_mad1play.h) and draw their things themselves: no yellow gates, totems, coins or props of ours.
 func (l storyLevel) play() bool { return strings.HasSuffix(l.key, "play") }
 
+// of: the level itself or the way it is played
+func (l storyLevel) of(key string) bool { return strings.TrimSuffix(l.key, "play") == key }
+
 func storyOf(key string) *storyLevel {
 	for i := range storyLevels {
 		if storyLevels[i].key == key {
@@ -505,6 +508,11 @@ func storyTree(v []vec3, t [][3]int, room int) (code []byte, org vec3, scale flo
 	}
 	return
 }
+
+// what the dome of Mysterious Jungle's last scene is made of (in YonIgnore), and how much of its size counts as inside
+var storyNight = []string{"NIGHT_STARS", "clouds", "moon3", "glowmoon"}
+
+const storyNightIn = .6
 
 // ---- pictures and meshes of our own ----
 
@@ -1266,12 +1274,13 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 	if shuffle {
 		shuffleDecals(parts)
 	}
-	if lv.key == "rescue" {
+	if lv.of("rescue") {
 		rescueSky(parts["NoShadow"])
 	}
 	sky := parts["Sky"]
 	src := &golfSource{parts: map[string]*m1Part{}, tex: tex}
 	parts["Props"] = props
+	night := &m1Part{} // the starry dome around Mysterious Jungle's last scene: seen only from inside, for the waterfall is right beside it here
 	area, light := 0., 0.
 	for _, n := range storyLook.parts[:6] {
 		w := parts[n]
@@ -1290,9 +1299,22 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 		}
 		o := &m1Part{mat: w.mat}
 		at := map[[2]int]int{}
+		stars := lv.of("jungle") && n == "YonIgnore"
+		if stars {
+			night.mat = w.mat
+		}
 		for _, t := range w.tri {
 			k, far := pl.near(w.p[t[0]])
-			if far >= 20000 || !pl.areas[k].used {
+			dome := stars && slices.Contains(storyNight, w.mat[t[3]])
+			if far >= 20000 && !dome || !pl.areas[k].used {
+				continue
+			}
+			if dome {
+				b := len(night.p)
+				for _, i := range t[:3] {
+					night.p, night.uv, night.c = append(night.p, pl.shift(w.p[i], k)), append(night.uv, w.uv[i]), append(night.c, w.c[i])
+				}
+				night.tri = append(night.tri, [4]int{b, b + 1, b + 2, t[3]})
 				continue
 			}
 			q := t
@@ -1314,7 +1336,7 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 	src.parts["Gates"], tex["mad1_gate"] = rings, storyStripes()
 	look := storyLook
 	light /= max(area, 1)
-	if lv.key == "coming" { // its first cave is black otherwise
+	if lv.of("coming") { // its first cave is black otherwise
 		look.lift = 26
 	}
 	note("light %.0f -> bright %.2f", light, look.bright)
@@ -1330,7 +1352,21 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 		})...)
 	}
 	before := len(dn.slots["solid"]) + len(dn.slots["alpha"]) + len(dn.slots["blend"])
-	drawn := dn.fill(src, []gArea{{-1e9, 1e9, -1e9, 1e9}}, look, func(_ int, p vec3) vec3 { return p.scale(golfScale) })
+	all, meters := []gArea{{-1e9, 1e9, -1e9, 1e9}}, func(_ int, p vec3) vec3 { return p.scale(golfScale) }
+	drawn := dn.fill(src, all, look, meters)
+	if len(night.tri) > 0 {
+		lo, hi := night.p[0], night.p[0]
+		for _, p := range night.p {
+			lo, hi = vmin(lo, p), vmax(hi, p)
+		}
+		mid, half := lo.add(hi).scale(golfScale/2), hi.sub(lo).scale(golfScale*storyNightIn/2)
+		first := len(dn.made)
+		dn.single = true
+		drawn += dn.fill(&golfSource{parts: map[string]*m1Part{"YonIgnore": night}, tex: tex}, all, look, meters)
+		for _, m := range dn.made[first:] {
+			lines = append(lines, fmt.Sprintf("H %.1f %.1f %.1f %.1f %.1f %.1f %d %d", mid[0]-half[0], mid[1]-half[1], mid[2]-half[2], mid[0]+half[0], mid[1]+half[1], mid[2]+half[2], m[0], m[1]/3))
+		}
+	}
 	note("drawn %d triangles in %d meshes; hidden %d; left %d %d %d, %d pictures", drawn, before-len(dn.slots["solid"])-len(dn.slots["alpha"])-len(dn.slots["blend"]), hidden,
 		len(dn.slots["blend"]), len(dn.slots["alpha"]), len(dn.slots["solid"]), len(dn.free))
 	if lv.key == "rave" || lv.play() { // where the machine's units are (native_mad1play.h); a V line = the first game's scripts run here

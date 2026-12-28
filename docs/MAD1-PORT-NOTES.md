@@ -444,6 +444,11 @@ Not there yet: golf water is not see-through; seagulls, dragonflies, moles, butt
 
 **A reference set to "message value"** (`$X -> message value`) is whoever sent the message, not the number that came with it: the fish a fish ran into, the actor a hook hangs on. **`Next Level Auto Load` = 14** is the first game's map. An end of a level raises `furthest_level_unlocked` first; a lost last life and the guards of Penguin Mutiny do not. Here the first leads to the next level (line `N key` of the area file), the second to the same one again.
 
+**Areas side by side.** The parts of a level are up to 1.6 km apart in the first game (often far below each other) and stand next to each other here, so scenery of one can be seen from the next. Where that is
+plainly wrong the converter fills those triangles in a pass of their own (`night` in launcher/storylevel.go) and writes a line `H x0 y0 z0 x1 y1 z1 corners triangles` to Waterhole.area: the runtime draws that
+mesh only while the camera is in the box (`mp_hidden`), and knows it by its size (`golfDonor.single` makes the sizes differ). So far only Mysterious Jungle's night dome. Skyscrapers, the battle's rocks and others
+also reach over (60 to 500 m) but look like background. Conditions on a level's key must use `lv.of("...")`: the story is played as "jungleplay" and so on.
+
 **Falling out of the world** (`mp_lost`): a player who has fallen for 2.5 s with nothing within 100 m below is put back to where they last stood still for half a second (log: "fell out of the world"). The levels have a floor far below (about -270 m), so "no ground at all" would never be true.
 
 **Tests that play by themselves:** `MAD2_MP_TOUR="START:STEP:FIRST"` (from script second START the player is put on one checkpoint, card, teleporter or trigger after the other, STEP seconds each, the first FIRST left out; the log says which and at what picture), `MAD2_MP_FISH=1` (fishing; `=4` begins with the things to fetch), `MAD2_MP_ACE=1` (plane game), `MAD2_MP_COPS=1` (cop game), `MAD2_MP_VARS="name=value@55"` (a script variable at a second of the script).

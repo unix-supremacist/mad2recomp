@@ -420,19 +420,21 @@ type gSlot struct {
 
 // golfDonor hands out the meshes of golf_foosaBall (its own course is hidden): each keeps its material and gets new vertices, indices and textures.
 type golfDonor struct {
-	l     *gLevel
-	d     []byte
-	add   []byte
-	slots map[string][]gSlot
-	free  []int
-	pics  map[string]int
-	dxt   [2]int             // DXT1, DXT5: their numbers in the level's list of things outside
-	skip  func([3]vec3) bool // triangles of the first game that are left out
-	story *[]byte            // not nil: the new blocks go into sections of their own (storylevel.go), this is the last one
-	more  [][]byte           // the ones before it
-	hard  bool               // the first of them holds the collision, which has to lie at multiples of 16 in memory
-	water *gWater            // for see-through things (glass.go)
-	at    map[int][2]vec3    // where the new meshes are, by igTechniqueInstance
+	l      *gLevel
+	d      []byte
+	add    []byte
+	slots  map[string][]gSlot
+	free   []int
+	pics   map[string]int
+	dxt    [2]int             // DXT1, DXT5: their numbers in the level's list of things outside
+	skip   func([3]vec3) bool // triangles of the first game that are left out
+	story  *[]byte            // not nil: the new blocks go into sections of their own (storylevel.go), this is the last one
+	more   [][]byte           // the ones before it
+	hard   bool               // the first of them holds the collision, which has to lie at multiples of 16 in memory
+	water  *gWater            // for see-through things (glass.go)
+	made   [][2]int           // corners and indices of the new meshes, in order
+	single bool               // no two meshes with the same numbers from now on: the runtime knows a mesh by them
+	at     map[int][2]vec3    // where the new meshes are, by igTechniqueInstance
 }
 
 func (g *golfDonor) image(b int) int { return g.l.child(g.l.ptr(b+0x10), "igImage2") }
@@ -1002,6 +1004,9 @@ func (g *golfDonor) mesh(kind string, tex map[int]gTex, all []gVertex, use []int
 		}
 		ix[i] = k
 	}
+	for g.single && slices.Contains(g.made, [2]int{len(num), len(ix)}) {
+		ix = append(ix, ix[0], ix[0], ix[0]) // a triangle without a size
+	}
 	if glass && g.water != nil {
 		var b []int
 		for _, u := range []int{0, 1, 2, 9, 10} {
@@ -1014,6 +1019,7 @@ func (g *golfDonor) mesh(kind string, tex map[int]gTex, all []gVertex, use []int
 	g.at[s.tech] = [2]vec3{lo.sub(vec3{.1, .1, .1}), hi.add(vec3{.1, .1, .1})}
 	g.block(g.l.word(s.vb+0x14), vb.Bytes())
 	g.block(g.l.word(s.ib+0x14), indexBytes(ix))
+	g.made = append(g.made, [2]int{len(num), len(ix)})
 	g.counts(s.vb, s.ib, len(num), len(ix))
 	for _, b := range s.boxes {
 		pv3(g.d, b+8, lo.sub(vec3{.1, .1, .1}))
