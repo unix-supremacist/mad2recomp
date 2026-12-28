@@ -7,6 +7,7 @@
 - First game's story: the penguins' fishing game can be won. Fish that swam into each other stopped for good, until nothing took the bait any more.
 - First game's story: a rare crash when a level was started again.
 - First game's story: Alex's roar knocks the policemen in the street over, down the manholes and into the dinosaur, so that game can be won. The same mistake (who stands in front of whom, and how far away) made some Foosa, the tank game's enemies and the cars in the street react to the wrong things
+- First game's story: whoever falls out of the world is put back to where they last stood, instead of falling for ever.
 
 ## 1.0 beta 2 rc10
 

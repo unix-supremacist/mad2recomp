@@ -40,8 +40,14 @@ static int mp_at(const float *p)
 }
 /* Marty with a controller, in play: this game's own Marty is he; else (cutscenes, his kick) the script moves its figure and the body is out of sight */
 int mad2_mp_walk; s16 mad2_mp_walkto[2];
+static void mp_tour(M1Obj *o)
+{   /* test: MAD2_MP_TOUR="60:4:0" = from this second on the player is put on one checkpoint, card, teleporter or "...Trigger" after the other, 4 seconds each (only those counted in which the player is ours), the first 0 left out; only places 30 feet apart */
+    static const char *w; static float from, step; static int k = -1, at, n; static double t, last; static float P[400][3]; static char N[400][40]; int i, j; if (!w) { w = getenv("MAD2_MP_TOUR"); if (!w) w = ""; if (sscanf(w, "%f:%f:%d", &from, &step, &at) != 3) w = ""; } if (!*w || !o || g_mv.now * .001f < from) return;
+    if (k < 0) { for (i = 0; i < g_mv.actors->nit && n < 400; i++) { M1Obj *c = g_mv.actors->it[i]; if (c->proto || !(strcasestr(c->name, "check") || strcasestr(c->name, "powerst") || strcasestr(c->name, "teleport") || strcasestr(c->name, "trigger") || strcasestr(c->name, "zooven")) || strcasestr(c->name, "counter") || (!c->pos[0] && !c->pos[2])) continue; for (j = 0; j < n; j++) if (mv_dist(P[j], c->pos) < 360) break; if (j < n) continue; memcpy(P[n], c->pos, 12); snprintf(N[n++], 40, "%s", c->name); } k = at; fprintf(stderr, "tour: %d places\n", n); }
+    if (k >= n) return; double d = g_mv.now * .001 - last; last = g_mv.now * .001; if (d > 0 && d < .2) t += d; if (k == at && !t) t = step; if (t >= step) { t = .0001; if (k > 0) fprintf(stderr, "tour: %d ended at %.0f %.0f %.0f\n", k - 1, o->pos[0], o->pos[1], o->pos[2]); memcpy(o->pos, P[k], 12); fprintf(stderr, "tour %.1f [picture %u]: %d %s at %.0f %.0f %.0f\n", last, mad2_native_presents, k, N[k], P[k][0], P[k][1], P[k][2]); k++; }
+}
 static void mp_walker(M1Obj *o)
-{   /* test: MAD2_MP_WALK="33:Powerstone_Marty_00;40:..." = from this second of the script on the stick points to that actor (~Name: stop 6 feet before it) */
+{   mp_tour(o);   /* test: MAD2_MP_WALK="33:Powerstone_Marty_00;40:..." = from this second of the script on the stick points to that actor (~Name: stop 6 feet before it) */
     static const char *w; const char *p, *q; float t, dx, dz, l, stop = 8; char n[64] = ""; M1Obj *a = NULL; int i; if (!w) { w = getenv("MAD2_MP_WALK"); if (!w) w = ""; } mad2_mp_walk = 0; if (!*w || !o) return;
     for (p = w; p && *p; p = q ? q + 1 : NULL) { q = strchr(p, ';'); if (sscanf(p, "%f", &t) == 1 && g_mv.now * .001f >= t && (p = strchr(p, ':'))) snprintf(n, sizeof n, "%.*s", (int)(q ? q - p - 1 : (long)strlen(p) - 1), p + 1); }
     { char *h = strchr(n, '#'); M1Obj *c = h ? mv_get(M1_VAR, "Mini_Game_Completion_COUNTER") : NULL; if (h) { static int had = -1; int k = c ? (int)mv_num(c->val) : 0; snprintf(h, sizeof n - (size_t)(h - n), "%d", k); if (k != had && mp_trace() > 0) fprintf(stderr, "mad1play: %.1f the counter is at %d\n", g_mv.now * .001f, k); had = k; } }          /* "Check Point #" = the next one of Gloria's race */
@@ -711,6 +717,7 @@ static void mad2_mp_hook(int kind, unsigned slot, u32 self, u32 *args)
 /* ---- a level begins, a picture goes by ---- */
 static u8 *mp_read(const char *dir, const char *n, u32 *len) { char b[1300]; snprintf(b, sizeof b, "%s/%s", dir, n); FILE *f = fopen(b, "rb"); if (!f) return NULL; fseek(f, 0, SEEK_END); long l = ftell(f); rewind(f); u8 *d = l > 8 && l < (200 << 20) ? malloc((size_t)l) : NULL; if (d && fread(d, 1, (size_t)l, f) != (size_t)l) { free(d); d = NULL; } fclose(f); *len = (u32)l; return d; }
 static u8 *mp_file[3];
+static struct { float at[3], still[3]; double t, fall; int on; } mp_safe;          /* mp_lost() */
 static void mp_free(void)
 {   /* what the level before had: its files (42 MB for Lemur Rave), unpacked sounds, pictures of the graphics card, sorted points. Nothing of it runs any more: a new level is being opened */
     int i, k; pthread_mutex_lock(&sb_mu); for (i = 0; i < mp.ns; i++) if (mp.s[i].pcm) { for (k = 0; k < 12; k++) if (sb_v[k].d == mp.s[i].pcm) sb_v[k].d = NULL; free(mp.s[i].pcm); } pthread_mutex_unlock(&sb_mu);
@@ -738,7 +745,7 @@ static void mp_open(const char *dir, const float *v, int n)
 static void mp_start(void)
 {
     u8 *k, *g, *t; u32 n, m, ng; mp.run = -1; mp_file[0] = k = mp_read(mp.dir, "Waterhole.kit", &n); mp_file[1] = t = mp_read(mp.dir, "Waterhole.stream", &m); mp_file[2] = g = mp_read(mp.dir, "global.stream", &ng); if (!k || !t || !mp_kit(k, n)) { fprintf(stderr, "mad1play: no kit in %s\n", mp.dir); return; }
-    mp_sw = 0; mp_swno = 0; mp_ff = 0; mp_scene = 0; if (mp.nar > 1) mp_switch(-1);
+    memset(&mp_safe, 0, sizeof mp_safe); mp_sw = 0; mp_swno = 0; mp_ff = 0; mp_scene = 0; if (mp.nar > 1) mp_switch(-1);
     memset(&g_mv, 0, sizeof g_mv); g_mvnf = 0; g_mv.trace = mp_trace(); mp.stream = t; mp.kit = k; if (g) mv_load(g, (int)ng, 0); g_mv.nfile = (int)m; if (!mv_load(t, (int)m, 1)) return; { int page = mp_page; mp_page = 0; mp_songpage(page); }
     for (int i = 1; i < 4; i++) { char b[40]; snprintf(b, sizeof b, "player_has_rave_song_%d?", i); M1Obj *o = mv_get(M1_VAR, b); if (o) o->val = mv_int(1); }          /* the first game's shop sold these three songs; there is none here */
     mp.run = 1; mp.last = mad2_game_clock; mp.was = 0xffff; mp_nkey = 0; mp_keys(getenv("MAD2_MP_KEYS")); for (const char *e = getenv("MAD2_MP_VARS"); e && *e; ) { char n[64]; float f; int c = 0; if (sscanf(e, "%63[^=]=%f%n", n, &f, &c) != 2) break; if (e[c] == '@') { e += c + strcspn(e + c, ";"); if (*e) e++; continue; } M1Obj *o = mv_get(M1_VAR, n); if (o) o->val = mv_flt(f); else fprintf(stderr, "mad1play: no variable <%s>\n", n); e += c; if (*e == ';') e++; }          /* test: "TG_Door_Open=1;..." */
@@ -782,6 +789,14 @@ static void mp_friends(void)
 }
 int mad2_mp_opaque;          /* a camera of the first game's: figures close to it stay solid (source/patches/AlchemyCommonLib.near.edit) */
 static int mp_play(void);
+/* Whoever gets under the world would fall for ever, the first game has no floor there either: after two and a half seconds of falling with nothing below (100 m; at -270 m there is a floor), back to where they last stood for half a second */
+static void mp_lost(M1Obj *o, const float *P, float vy, double now)
+{
+    float a[3] = {P[0], P[1] + .3f, P[2]}, b[3] = {P[0], P[1] - 1, P[2]}; if (now < mp_safe.t) mp_safe.t = mp_safe.fall = now;
+    if (vy > -6) { mp_safe.fall = now; if (now < mp_safe.t + .25) return; mp_safe.t = now; if (fabsf(vy) < .5f && m1_ray(a, b, NULL) < 1) { if (mv_dist(mp_safe.still, o->pos) < 240) { memcpy(mp_safe.at, mp_safe.still, 12); mp_safe.on = 1; } memcpy(mp_safe.still, o->pos, 12); } return; }
+    if (!mp_safe.on || now < mp_safe.fall + 2.5) return; mp_safe.fall = now; b[1] = P[1] - 100; if (m1_ray(a, b, NULL) < 1) return;
+    fprintf(stderr, "mad1play %8.3f %s fell out of the world at %.0f %.0f %.0f, back to %.0f %.0f %.0f\n", g_mv.now * .001f, o->name, o->pos[0], o->pos[1], o->pos[2], mp_safe.at[0], mp_safe.at[1], mp_safe.at[2]); memcpy(o->pos, mp_safe.at, 12); o->pos[1] += 6;
+}
 static int mad2_mad1_play(void) { mp_lock(); int r = mp_play(); if (r && mp.run > 0 && !mad2_paused() && !mp.leaving) mp_friends(); mad2_mp_opaque = r && mp.run > 0 && !(mp.own && mp_ownview()); mp_unlock(); return r; }
 static int mp_play(void)
 {   /* 1 = this level is played by the first game's scripts */
@@ -798,7 +813,7 @@ static int mp_play(void)
             static double since; float was[3]; for (int i = 0; i < 3; i++) was[i] = ((i == 1 ? P[1] + feet : P[i]) - mp.org[i]) / mp.scale; if (mp_trace() && now < since + 1.5) fprintf(stderr, "mad1play hold %.3f: read %.0f %.0f %.0f, wanted %.0f %.0f %.0f, V %.1f %.1f %.1f, actor %.1f %.1f %.1f\n", now - since, was[0], was[1], was[2], mp.owned[0], mp.owned[1], mp.owned[2], V[0], V[1], V[2], A[12], A[13], A[14]); int lost = mp.own == o && (now < since + .25 || (now < since + 2 && mv_dist(was, mp.owned) > 48));          /* just taken over: the physics may still write the old place once more */
             if (mp.own != o || lost || mv_dist(o->pos, mp.owned) > 72) { if (!lost) { since = now; float g = mvh_ground(o, 48); if (g > o->pos[1]) { if (mp_trace()) fprintf(stderr, "mad1play %8.3f lifted out of the ground by %.1f\n", g_mv.now * .001f, g - o->pos[1]); o->pos[1] = g; } } for (int i = 0; i < 3; i++) P[i] = o->pos[i] * mp.scale + mp.org[i]; mad2_put_who = b; memcpy(mad2_put_at, P, 12); mad2_put_at[1] += .05f; mad2_put_on = 1; P[1] += .05f - feet; V[0] = V[2] = 0; V[1] = .05f; if (mp_trace() && !lost) fprintf(stderr, "mad1play %8.3f %s is ours at %.0f %.0f %.0f\n", g_mv.now * .001f, o->name, o->pos[0], o->pos[1], o->pos[2]); memcpy(q, o->pos, 12); }
             else { for (int i = 0; i < 3; i++) q[i] = ((i == 1 ? P[1] + feet : P[i]) - mp.org[i]) / mp.scale; float dx = q[0] - o->pos[0], dz = q[2] - o->pos[2]; if (!mp_figure() && dx * dx + dz * dz > .04f) o->face = atan2f(dx, dz) * 57.29578f; mp_pl_in(o, b, h, P, feet); }
-            memcpy(o->pos, q, 12); memcpy(mp.owned, q, 12); mp.own = o; if (mp_trace()) { static double t; if (now > t + .5 || now < t) { t = now; fprintf(stderr, "mad1play %8.3f at %.0f %.0f %.0f facing %.0f camera %.0f%s\n", g_mv.now * .001f, q[0], q[1], q[2], o->face, mp_head, mp_turned ? " turned" : ""); } } mad2_sb_own = 0; mad2_mp_fov = 0; }
+            memcpy(o->pos, q, 12); memcpy(mp.owned, q, 12); mp.own = o; mp_lost(o, P, V[1], now); if (mp_trace()) { static double t; if (now > t + .5 || now < t) { t = now; fprintf(stderr, "mad1play %8.3f at %.0f %.0f %.0f facing %.0f camera %.0f%s\n", g_mv.now * .001f, q[0], q[1], q[2], o->face, mp_head, mp_turned ? " turned" : ""); } } mad2_sb_own = 0; mad2_mp_fov = 0; }
         else { mp_our[0].comb = 0; if (mp.own && mp_trace()) fprintf(stderr, "mad1play %8.3f the script has %s\n", g_mv.now * .001f, mp.own->name); mp.own = NULL; mp_pl_off(); }
         mp_walker(mp.own);
     }

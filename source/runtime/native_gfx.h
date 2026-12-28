@@ -359,6 +359,8 @@ static void gfx_trace(int kind, unsigned slot, u32 *args) {
     static u32 rs[256]; static unsigned nat, nbl;
     if (kind == 1 && slot == 57 && args[1] < 256) rs[args[1]] = args[2];
     if (kind == 1 && slot >= 81 && slot <= 84 && (int)mad2_native_presents == mad2_gfx.trace) { nat += rs[15] != 0; nbl += rs[27] != 0; }
+    { static unsigned cu[4][3]; if (kind == 1 && slot >= 81 && slot <= 84 && (int)mad2_native_presents == mad2_gfx.trace) cu[rs[22] & 3][rs[27] ? 2 : rs[15] ? 1 : 0]++;
+      if (kind == 1 && slot == 17 && (int)mad2_native_presents == mad2_gfx.trace) for (int i = 1; i < 4; i++) fprintf(stderr, "gfx: cull mode %d (1 none, 2 clockwise, 3 the other): %u solid, %u with holes, %u blended draws\n", i, cu[i][0], cu[i][1], cu[i][2]); }
     if (kind == 1 && slot == 17 && (int)mad2_native_presents == mad2_gfx.trace) fprintf(stderr, "gfx: %u draws alpha-tested (func %u ref %u), %u blended\n", nat, rs[25], rs[24], nbl);
     if (kind != 1 || (int)mad2_native_presents != mad2_gfx.trace) return;
     if (slot >= 81 && slot <= 84) { if (mad2_mirror_effective_persp()) np++; else no++; return; }
