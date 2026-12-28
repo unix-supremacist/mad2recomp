@@ -1,9 +1,10 @@
 # Changes
 
-## Next
+## 1.0 beta 2 rc17
 
 - **FSR and XeSS** for the 64-bit Windows program with the renderer Direct3D 11: in the launcher's row **Anti-aliasing**, with **Render scale** for the quality. AMD's and Intel's files are not in the
-  package; the launcher downloads them from their makers when you press Enter on the row. Without them, or if they do not run, the game uses TAA. Tried in Proton only so far
+  package; the launcher downloads them from their makers when you press Enter on the row. Without them, or if they do not run, the game uses TAA. Tried in Proton only so far, on a
+  Radeon RX 6600, where AMD's library takes FSR 3.1.5. DLSS is not in yet
 
 ## 1.0 beta 2 rc16
 

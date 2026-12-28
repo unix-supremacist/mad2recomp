@@ -29,7 +29,7 @@ support, the demo levels, restored costumes, new cheats, a new Volcano Rave song
      libxss1:i386 libudev1:i386 libpulse0:i386`
    - Fedora: `sudo dnf install glibc.i686 vulkan-loader.i686 mesa-vulkan-drivers.i686 libX11.i686 libXext.i686 libXfixes.i686
      libXcursor.i686 libXi.i686 libXrandr.i686 libXScrnSaver.i686 systemd-libs.i686 pulseaudio-libs.i686`
-2. Download `mad2recomp-1.0-beta2-rc16-x86_64.AppImage`, make it executable (file manager: *Properties*, or `chmod +x`) and start it.
+2. Download `mad2recomp-1.0-beta2-rc17-x86_64.AppImage`, make it executable (file manager: *Properties*, or `chmod +x`) and start it.
 3. Go on with *Install* below.
 
 The AppImage brings its own compiler. It works in `~/.local/share/mad2recomp` (about 2 GB with the language files; mods go to `mods/` there).
@@ -47,7 +47,7 @@ You need 64-bit Windows 10 or 11.
 Known limit: letters like ä or ж in a path are not tested and may fail. That goes for the folder of the recomp, the game folder and your
 Windows user name (the settings are in `%AppData%\mad2recomp-launcher`).
 
-1. Unpack `mad2recomp-1.0-beta2-rc16-windows.zip` into a normal folder (not `Program Files`) and start `mad2launcher.exe`.
+1. Unpack `mad2recomp-1.0-beta2-rc17-windows.zip` into a normal folder (not `Program Files`) and start `mad2launcher.exe`.
 2. Go on with *Install* below.
 
 The row **Renderer** chooses what draws, and which program runs:
@@ -58,6 +58,7 @@ The row **Renderer** chooses what draws, and which program runs:
 | DXVK (Vulkan) | what the Linux version uses; may be faster or slower, depending on the graphics driver. Needs a driver with Vulkan 1.3; without one the game notices at the start and takes Direct3D 9 |
 | Direct3D 11 | our own backend on Windows' own Direct3D 11: new, for trying out. The first minutes can hitch while it compiles the shaders; it keeps them |
 | Direct3D 11, DXVK | the same backend on DXVK's Direct3D 11 (Vulkan) |
+| Direct3D 11, 64-bit | the only one with **FSR** and **XeSS** (row *Anti-aliasing*). They are files of AMD and Intel, not part of this project: choose one and press Enter, and the launcher downloads it from its maker |
 | The four with "64-bit" | the same with the new 64-bit program. For trying out: about as fast (2 % slower in our test), but new. The first time, press **Install** once more, which compiles it |
 
 ## Install
