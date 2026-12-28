@@ -1,4 +1,5 @@
 /* Another body for a player's double (native_twoplayers.h). LOCAL test, not in the published repository.
+ * (Watering Hole: the hippo comes from Wooing Gloria, tools/fold/hippo_figure.py.)
  * The double plays and is not seen; a figure without a script (the level's own Cutscene_lion ...) stands where it stands and takes its pose. The two skeletons have other bones with other axes, so no rotation is
  * copied: for each bone that both have, how far it has turned away from its rest in the double (as the body sees it) turns the figure's bone away from its own rest. Rests come from the skeletons' inverse
  * joint matrices. Arms and legs that rest in another direction are first turned into the double's. Bones only the figure has keep their rest (face, some fingers).
@@ -8,9 +9,9 @@
 #define FG_BONES 128
 struct fg_rig { u32 sk; int n, parent[FG_BONES], num[FG_BONES]; char raw[FG_BONES][24], base[FG_BONES][20], side[FG_BONES]; float bind[FG_BONES][9], at[FG_BONES][3], off[FG_BONES][3]; };
 static struct fg_rig fg_rig[8]; static int fg_rigs;
-static struct fg_map { u32 s, t; int from[FG_BONES]; float fix[FG_BONES][9]; } fg_map[8]; static int fg_maps;
+static struct fg_map { u32 s, t; int got, from[FG_BONES]; float fix[FG_BONES][9]; } fg_map[8]; static int fg_maps;
 u32 mad2_tp_pose;
-static struct fg_one { u32 comb, figcomb; int have, n; float w[FG_BONES][9], root[3]; const struct fg_rig *src; } fg_one[3];
+static struct fg_one { u32 comb, figcomb; int have, ok, bad; float w[FG_BONES][9], root[3]; const struct fg_rig *src; } fg_one[3];
 static void fg_mul(const float *a, const float *b, float *o) { float r[9]; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) r[3 * i + j] = a[3 * i] * b[j] + a[3 * i + 1] * b[3 + j] + a[3 * i + 2] * b[6 + j]; memcpy(o, r, 36); }
 static void fg_mult(const float *a, const float *b, float *o) { float r[9]; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) r[3 * i + j] = a[3 * i] * b[3 * j] + a[3 * i + 1] * b[3 * j + 1] + a[3 * i + 2] * b[3 * j + 2]; memcpy(o, r, 36); }      /* a * b turned over */
 static void fg_tmul(const float *a, const float *b, float *o) { float r[9]; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) r[3 * i + j] = a[i] * b[j] + a[3 + i] * b[3 + j] + a[6 + i] * b[6 + j]; memcpy(o, r, 36); }      /* a turned over * b */
@@ -49,7 +50,7 @@ static struct fg_map *fg_pair(const struct fg_rig *s, const struct fg_rig *t) {
         for (int c = 0; c < 3; c++) { u[c] = t->at[b][c] - t->at[a][c]; v[c] = s->at[y][c] - s->at[x][c]; lu += u[c] * u[c]; lv += v[c] * v[c]; } lu = sqrtf(lu); lv = sqrtf(lv); if (lu < 1e-5f || lv < 1e-5f) continue; for (int c = 0; c < 3; c++) { u[c] /= lu; v[c] /= lv; }
         fg_turn(u, v, m->fix[a]); if (mad2_tp.lg) fprintf(stderr, "mad2-two: %s rests %.0f degrees from %s\n", t->raw[a], acosf(fminf(1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2])) * 57.2958f, s->raw[x]);
         if (l == 1) { int w = fg_find(t, follow[0][0], d, -1); if (w) for (int i = w; i < t->n; i++) { int g = i; while (g > w) g = t->parent[g]; if (g == w) memcpy(m->fix[i], m->fix[a], 36); } } }
-    fprintf(stderr, "mad2-two: %d of %d bones of the figure follow; at rest:%s\n", got, t->n - 1, left); return m;
+    m->got = got; fprintf(stderr, "mad2-two: %d of %d bones of the figure follow; at rest:%s\n", got, t->n - 1, left); return m;
 }
 static u32 fg_comb(u32 a) { u32 h = a ? ch_rd(a + CH_BODY) : 0; return h ? ch_rd(h + 0x6c) : 0; }
 void mad2_tp_posehook(u32 comb) {
@@ -57,9 +58,9 @@ void mad2_tp_posehook(u32 comb) {
         u32 sk = rd32(comb + 0xc), arr = rd32(comb + 0x14); const struct fg_rig *r = sk && arr ? fg_get(sk) : 0; if (!r) return; float *M = (float *)(xrc_mem + arr);
         if (comb == o->comb) {
             static const float one[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }; memcpy(o->w[0], one, 36); for (int i = 1; i < r->n; i++) { const float *m = M + 16 * i; float l[9] = { m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10] }; fg_unit(l); fg_mul(l, o->w[r->parent[i]], o->w[i]); }
-            memcpy(o->root, M + 28, 12); o->src = r; o->have = 1; for (int i = 1; i < r->n; i++) for (int j = 0; j < 11; j++) M[16 * i + j] = 0;      /* itself not seen */
+            memcpy(o->root, M + 28, 12); o->src = r; o->have = 1; if (o->ok) for (int i = 1; i < r->n; i++) for (int j = 0; j < 11; j++) M[16 * i + j] = 0;      /* itself not seen */
             return; }
-        if (!o->have || !o->src) return; struct fg_map *m = fg_pair(o->src, r); if (!m) return; static float W[FG_BONES][9]; memcpy(W[0], o->w[0], 36);
+        if (!o->have || !o->src) return; struct fg_map *m = fg_pair(o->src, r); if (!m || m->got < 20) { o->bad = 1; return; } o->ok = 1; static float W[FG_BONES][9]; memcpy(W[0], o->w[0], 36);
         for (int i = 1; i < r->n; i++) { int f = m->from[i], p = r->parent[i]; float L[9], *D = M + 16 * i;
             if (f) { float d[9]; fg_tmul(o->src->bind[f], o->w[f], d); fg_mul(r->bind[i], m->fix[i], W[i]); fg_mul(W[i], d, W[i]); fg_mult(W[i], W[p], L); }
             else if (p) { fg_mult(r->bind[i], r->bind[p], L); fg_mul(L, W[p], W[i]); } else { memcpy(L, r->bind[i], 36); memcpy(W[i], L, 36); }
@@ -70,7 +71,7 @@ void mad2_tp_posehook(u32 comb) {
 static const char *fg_want; static u32 fg_got;
 static void fg_look(u32 a) { if (fg_got || !ch_isactor(a) || rd32(a + CH_SCRIPT) || !rd32(a + CH_MODEL)) return; if (!strncasecmp(ch_base(ch_name(rd32(a + CH_MODEL))), fg_want, strlen(fg_want))) fg_got = a; }
 static u32 fg_template(u32 p1) {
-    static const char *const W[][2] = { { "Player_Alex", "Lion_" }, { "Player_Gloria", "Moto" }, { "Player_Melman", "Giraffe_" } }; const char *s = ch_base(ch_name(rd32(p1 + CH_SCRIPT))); fg_got = 0;
-    for (int i = 0; i < 3; i++) if (!strncasecmp(s, W[i][0], strlen(W[i][0]))) { fg_want = W[i][1]; ch_walk(fg_look); } return fg_got; }
+    static const char *const W[][2] = { { "Player_Alex", "Lion_" }, { "Player_Gloria", "Hippo1_" }, { "Player_Gloria", "HippoAnna" }, { "Player_Gloria", "Moto" }, { "Player_Melman", "Giraffe_" } }; const char *s = ch_base(ch_name(rd32(p1 + CH_SCRIPT))); fg_got = 0;
+    for (int i = 0; i < 5 && !fg_got; i++) if (!strncasecmp(s, W[i][0], strlen(W[i][0]))) { fg_want = W[i][1]; ch_walk(fg_look); } return fg_got; }
 static void fg_forget(void) { fg_rigs = fg_maps = 0; memset(fg_one, 0, sizeof fg_one); mad2_tp_pose = 0; }
 #endif

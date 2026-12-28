@@ -8,7 +8,7 @@
 #ifndef NATIVE_TWOPLAYERS_H
 #define NATIVE_TWOPLAYERS_H
 enum { TP_MAPPING = 0x4a0a2024, TP_RECEIVER = 0x4a0a25c8, TP_MAX = 3 };      /* ScriptController::_logicalMapping: which of the machine's controllers is number 1, 2 ...; OpCode::_opCodeReceiver */
-struct tp_one { u32 a, fig; int good, frames, gone, far, done, nofig; };
+struct tp_one { u32 a, fig, ges; int good, frames, gone, far, done, nofig, geswait; };
 static struct { volatile int on, call, players, figures; float leash; int lg; u32 f[4], c[4], var, facing, vk, vu, f_clone, base; struct tp_one one[TP_MAX]; int wait, lost, fails; unsigned loads; u32 mgr; int oldmap[4], mapped; char msg[120]; } mad2_tp = { .leash = 25, .players = 2, .figures = 1 };
 static u32 dl_var(const char *name);      /* native_doors.h */
 #include "native_figures.h"
@@ -36,6 +36,7 @@ static u32 tp_facing(void) {      /* AddClone wants an angle as a script gives i
 }
 /* is it still one of the level's actors? What was removed may be gone from memory */
 static u32 tp_want; static int tp_seen; static void tp_look(u32 a) { if (a == tp_want) tp_seen = 1; }
+static u32 tp_wants[3 * TP_MAX]; static int tp_found; static void tp_lookall(u32 a) { for (int i = 0; i < 3 * TP_MAX; i++) if (tp_wants[i] == a) tp_found |= 1 << i; }
 static int tp_there(u32 a) { if (!a) return 0; tp_want = a; tp_seen = 0; ch_walk(tp_look); return tp_seen && ch_isactor(a); }
 static u32 tp_iconvar(void) {      /* the variable "Character Icon": it refers to a picture, so dl_var does not know it. Looked for once in a level */
     static u32 o, str; static unsigned loads = ~0u; if (loads == (unsigned)mad2_cv_loads) return o && t60_ok(o, 0x28) && rd32(o + 8) == str ? o : 0; loads = (unsigned)mad2_cv_loads; o = 0;
@@ -50,16 +51,27 @@ static void tp_first(u32 p1) {      /* what a character's script notes down abou
     if (v && rd32(v + 0x24) != icon && icon && t60_ok(icon, 0x20)) ch_assign(v + 0x24, icon);
     if (x && rd32(x + 0x24) != index) wr32(x + 0x24, index);
 }
-static void tp_drop(int k) { struct tp_one *o = &mad2_tp.one[k]; u32 a = o->a, f = o->fig; memset(o, 0, sizeof *o); memset(&fg_one[k], 0, sizeof fg_one[k]); mad2_tp_who[k] = 0; if (tp_there(f) && ch_state(f) < 3) ch_remove(f); if (tp_there(a)) { if (ch_state(a) < 3) ch_remove(a); ch_assign(a + CH_CTRL, 0); } }
+static void tp_drop(int k) { struct tp_one *o = &mad2_tp.one[k]; u32 a = o->a, f = o->fig, g = o->ges; memset(o, 0, sizeof *o); memset(&fg_one[k], 0, sizeof fg_one[k]); mad2_tp_who[k] = 0; if (tp_there(f) && ch_state(f) < 3) ch_remove(f); if (tp_there(g) && ch_state(g) < 3) ch_remove(g); if (tp_there(a)) { if (ch_state(a) < 3) ch_remove(a); ch_assign(a + CH_CTRL, 0); } }
 static void tp_dropall(int wait) { for (int k = 0; k < TP_MAX; k++) if (mad2_tp.one[k].a) tp_drop(k); mad2_tp.wait = wait; mad2_tp.lost = 0; }
 static void tp_forget(int wait) { memset(mad2_tp.one, 0, sizeof mad2_tp.one); memset(mad2_tp_who, 0, sizeof mad2_tp_who); mad2_tp.wait = wait; mad2_tp.lost = 0; mad2_tp.facing = 0; mad2_tp.fails = 0; fg_forget(); }
 static u32 tp_clone(u32 what, u32 by, const float *at) {      /* by: whoever runs the step (nobody does between two ticks) */
     memcpy(xrc_mem + mad2_tp.var, at, 12); u32 was = rd32(TP_RECEIVER); wr32(TP_RECEIVER, by); u32 a = CH_CALL(mad2_tp.f_clone, what, mad2_tp.var, mad2_tp.facing); wr32(TP_RECEIVER, was); return a; }
+/* The characters' own moves ask for "gestures" (from the Wii); with a pad they are copies of its buttons, made by one ControllerGestureEvaluator for each controller. In the story the game's ControllerManager starts
+ * one for the first controller only: one more for each player, in the same way (its variable "controller" says whose). */
+static u32 tp_geoff; static u32 tp_geslot(u32 a) { u32 l = ch_rd(a + CH_VARS); int n = ch_count(l); for (int i = 0; i < n; i++) { u32 v = ch_get(l, i); if (!v || strcmp(ch_name(v), "controller")) continue; for (u32 o = 0x10; o <= 0x30; o += 4) for (int j = 0; j < 4 && t60_ok(v + o, 4); j++) if (rd32(v + o) == mad2_tp.c[j]) { tp_geoff = o; return v + o; } if (tp_geoff && !rd32(v + tp_geoff)) return v + tp_geoff; /* a new one: empty */ } return 0; }
+static u32 tp_ges1; static void tp_lookges(u32 a) { u32 q; if (tp_ges1 || !ch_isactor(a) || ch_state(a) > 1 || strncasecmp(ch_base(ch_name(rd32(a + CH_SCRIPT))), "ControllerGestureEvaluator", 26)) return; for (int k = 0; k < TP_MAX; k++) if (a == mad2_tp.one[k].ges) return; if ((q = tp_geslot(a)) && rd32(q) == mad2_tp.c[0]) tp_ges1 = a; }
+static void tp_gesture(int k) {
+    struct tp_one *o = &mad2_tp.one[k]; u32 q; if (o->ges) { if ((q = tp_geslot(o->ges)) && rd32(q) != mad2_tp.c[k + 1]) ch_assign(q, mad2_tp.c[k + 1]); return; }
+    if (o->geswait > 0) { o->geswait--; return; } o->geswait = 60; tp_ges1 = 0; ch_walk(tp_lookges); if (!tp_ges1) { static int s; if (!s++) fprintf(stderr, "mad2-two: no gesture evaluator to copy\n"); return; }
+    u32 g = tp_clone(tp_ges1, tp_ges1, ob_at(tp_ges1)); if (!ch_isactor(g)) return; if (!(q = tp_geslot(g))) { fprintf(stderr, "mad2-two: a gesture evaluator without a controller\n"); ch_remove(g); o->geswait = 1 << 30; return; }
+    ch_assign(q, mad2_tp.c[k + 1]); wr32(g + 0x12c, 0); o->ges = g; if (mad2_tp.lg) fprintf(stderr, "mad2-two: gestures of player %d: %08x\n", k + 2, g); }
 static void tp_figure(int k, u32 p1) {
     struct tp_one *o = &mad2_tp.one[k]; struct fg_one *g = &fg_one[k]; if (!mad2_tp.figures) { if (o->fig) { u32 f = o->fig; o->fig = 0; memset(g, 0, sizeof *g); if (tp_there(f) && ch_state(f) < 3) ch_remove(f); } return; }
     if (!o->fig) { static unsigned looked; if (o->nofig) return; u32 t = fg_template(p1); if (!t) { o->nofig = 1; if (looked != mad2_tp.loads) { looked = mad2_tp.loads; fprintf(stderr, "mad2-two: no other body for %s in this level\n", ch_name(p1)); } return; }
-        u32 f = tp_clone(t, o->a, ob_at(o->a)); if (!ch_isactor(f)) { o->nofig = 1; return; } o->fig = f; fprintf(stderr, "mad2-two: player %d looks like %s\n", k + 2, ch_base(ch_name(rd32(t + CH_MODEL)))); }
-    memcpy(xrc_mem + o->fig + CH_ORIGIN, xrc_mem + o->a + CH_WORLD, 64); memcpy(xrc_mem + o->fig + CH_WORLD, xrc_mem + o->a + CH_WORLD, 64); u32 f = ch_state(o->fig) < 2 ? fg_comb(o->fig) : 0; if (f != g->figcomb) g->have = 0; g->comb = fg_comb(o->a); g->figcomb = f; mad2_tp_pose = 1;
+        u32 f = tp_clone(t, o->a, ob_at(o->a)); if (!ch_isactor(f)) { o->nofig = 1; return; } o->fig = f; wr32(f + 0x12c, 0);      /* always awake: a double that falls asleep far from the first player is deleted */
+        fprintf(stderr, "mad2-two: player %d looks like %s\n", k + 2, ch_base(ch_name(rd32(t + CH_MODEL)))); }
+    if (g->bad) { u32 f = o->fig; tp_say("player %d keeps the first one's looks: another kind of body", k + 2); o->fig = 0; o->nofig = 1; memset(g, 0, sizeof *g); if (tp_there(f) && ch_state(f) < 3) ch_remove(f); return; }
+    memcpy(xrc_mem + o->fig + CH_ORIGIN, xrc_mem + o->a + CH_WORLD, 64); memcpy(xrc_mem + o->fig + CH_WORLD, xrc_mem + o->a + CH_WORLD, 64); u32 f = ch_state(o->fig) < 2 ? fg_comb(o->fig) : 0; if (f != g->figcomb) g->have = g->ok = 0; g->comb = fg_comb(o->a); g->figcomb = f; mad2_tp_pose = 1;
 }
 static void tp_add(int k, u32 p1) {
     if (!mad2_tp.facing && !(mad2_tp.facing = tp_facing())) { tp_say("no Spawn step in this level"); mad2_tp.wait = 600; return; }
@@ -93,15 +105,17 @@ static void mad2_tp_service(XCtx *c) {      /* before every handleEvents of the 
     if (any && (!p1 || p1 != mad2_tp.base)) { if (++mad2_tp.lost >= (p1 ? 1 : 3) && mad2_in_play()) { tp_dropall(60); return; } } else mad2_tp.lost = 0;      /* the totem takes the first one away and brings somebody else: new doubles then */
     if (mad2_tp.wait > 0) { mad2_tp.wait--; return; }
     if (!p1 || ch_p.t || ch_state(p1) != 0 || !rd32(p1 + CH_BODY) || !mad2_in_play()) return;
+    tp_found = 0; for (int k = 0; k < TP_MAX; k++) { tp_wants[k] = mad2_tp.one[k].a; tp_wants[TP_MAX + k] = mad2_tp.one[k].fig; tp_wants[2 * TP_MAX + k] = mad2_tp.one[k].ges; } if (any) ch_walk(tp_lookall);      /* the engine deletes doubles of its own accord: never touch one that is gone */
     int want = mad2_tp.call; mad2_tp.call = 0; if (mad2_tp.fails > 6) return;
     for (int k = 0; k < TP_MAX; k++) { struct tp_one *o = &mad2_tp.one[k];
         if (k + 2 > mad2_tp.players) { if (o->a) tp_drop(k); continue; }
         if (!o->a) { tp_add(k, p1); mad2_tp.wait = mad2_tp.wait > 20 ? mad2_tp.wait : 20; return; }
-        if (beat % 30 == k && o->fig && !tp_there(o->fig)) { o->fig = 0; memset(&fg_one[k], 0, sizeof fg_one[k]); }
-        if (beat % 30 == k && !tp_there(o->a)) { memset(o, 0, sizeof *o); mad2_tp_who[k] = 0; tp_say("player %d is gone", k + 2); mad2_tp.wait = 60; mad2_tp.fails++; return; }
+        if (o->ges && (!(tp_found >> (2 * TP_MAX + k) & 1) || !ch_isactor(o->ges))) o->ges = 0;
+        if (o->fig && (!(tp_found >> (TP_MAX + k) & 1) || !ch_isactor(o->fig))) { o->fig = 0; memset(&fg_one[k], 0, sizeof fg_one[k]); }
+        if (!(tp_found >> k & 1) || !ch_isactor(o->a)) { memset(o, 0, sizeof *o); mad2_tp_who[k] = 0; tp_say("player %d is gone", k + 2); mad2_tp.wait = 60; mad2_tp.fails++; return; }
         int st = ch_state(o->a); if (rd32(o->a + CH_CTRL) == mad2_tp.c[0]) ch_assign(o->a + CH_CTRL, mad2_tp.c[k + 1]);
         if (!o->done) { o->good = st == 0 && rd32(o->a + CH_BODY) ? o->good + 1 : 0; if (o->good >= 10) { o->done = 1; tp_say("player %d plays", k + 2); } else if (--o->frames <= 0) { tp_say("player %d did not come alive (state %d)", k + 2, st); tp_drop(k); mad2_tp.wait = 120; mad2_tp.fails++; } continue; }
-        if (st >= 2) { if (++o->gone > 30) { tp_say("player %d was taken away", k + 2); tp_drop(k); mad2_tp.wait = 60; } continue; } o->gone = 0; tp_figure(k, p1);
+        if (st >= 2) { if (++o->gone > 30) { tp_say("player %d was taken away", k + 2); tp_drop(k); mad2_tp.wait = 60; } continue; } o->gone = 0; tp_gesture(k); tp_figure(k, p1);
         float *a = ob_at(p1), *b = ob_at(o->a), x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; o->far = mad2_tp.leash > 0 && x * x + y * y + z * z > mad2_tp.leash * mad2_tp.leash ? o->far + 1 : 0;
         if (want || o->far > 45) { float m[16]; tp_beside((float *)(xrc_mem + p1 + CH_WORLD), k, m); tp_put(o->a, m + 12); o->far = 0; }
     }
