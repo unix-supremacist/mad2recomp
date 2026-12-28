@@ -287,7 +287,7 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 		}
 	}
 	// adb keeps the PC's file rights; the app is another user than adb
-	for _, d := range []string{"game", "input", "override", "extra", "settings.txt"} {
+	for _, d := range []string{"game", "input", "override", "extra", "settings.txt", "my-settings.txt", "saves"} { // saves: copied there by hand
 		_ = run("shell", "chmod", "-R", "a+rwX", phoneFiles+"/"+d)
 	}
 	progress(100, "ready: start Mad2 Recomp on the phone")

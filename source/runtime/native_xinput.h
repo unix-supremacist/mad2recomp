@@ -521,6 +521,7 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
     state[6]=(u8)((sn.lt>0 ? (unsigned)sn.lt : 0u)*255u/32767u);
     state[7]=(u8)((sn.rt>0 ? (unsigned)sn.rt : 0u)*255u/32767u);
     mad2_xi_put16(state+8,(u16)sn.ax[0]);
+    if (index == 0 && g_touch.nudge > 0) { g_touch.nudge--; mad2_xi_put16(state + 8, 32000); }      /* the game writes "Press Esc" until it has seen a controller move */
     mad2_xi_put16(state+10,(u16)mad2_xi_invert_y(sn.ax[1]));
     mad2_xi_put16(state+12,(u16)sn.ax[2]);
     mad2_xi_put16(state+14,(u16)mad2_xi_invert_y(sn.ax[3]));

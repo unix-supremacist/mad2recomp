@@ -17,8 +17,9 @@ static const struct Mad2TouchKey mad2_touch_keys[] = {      /* the ones the game
 #define MAD2_TOUCH_NKEYS (int)(sizeof mad2_touch_keys / sizeof *mad2_touch_keys)
 #define MAD2_TOUCH_STICK .15f
 struct Mad2Finger { u64 id; int used, what, menu; float x, y, x0, y0; };      /* what: a key + 1, or a stick; menu: 1 not decided, 2 drags, 3 scrolls */
-static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready, screen, mouse; float w, h; struct { float x, y; int n; } tap; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
+static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready, screen, mouse; float w, h; struct { float x, y; int n; } tap; long long hold[MAD2_TOUCH_NKEYS]; int nudge; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
 
+static long long mad2_touch_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000LL + t.tv_nsec / 1000000; }
 static float mad2_touch_unit(void) { float u = g_touch.w * .5625f < g_touch.h ? g_touch.w * .5625f : g_touch.h; return u * g_touch.size / 100.f; }
 static void mad2_touch_place(const struct Mad2TouchKey *k, float *x, float *y, float *r) { float u = mad2_touch_unit(); *x = k->ax * g_touch.w + k->dx * u; *y = k->ay * g_touch.h + k->dy * u; *r = k->r * u; }
 static void mad2_touch_settings(void) {      /* also when the settings page changes one */
@@ -27,12 +28,12 @@ static void mad2_touch_settings(void) {      /* also when the settings page chan
     g_touch.mode = 2;
 #endif
     if (e && *e) g_touch.mode = !strcmp(e, "auto") ? 2 : atoi(e) != 0;
-    g_touch.shown = g_touch.mode != 0;
+    g_touch.shown = g_touch.mode != 0; if (!g_touch.ready && g_touch.mode == 2) g_touch.nudge = 200;
     if ((e = (getenv)("MAD2_TOUCH_SIZE")) && atoi(e) >= 50 && atoi(e) <= 150) g_touch.size = atoi(e);
     if ((e = (getenv)("MAD2_TOUCH_ALPHA")) && atoi(e) >= 5 && atoi(e) <= 100) g_touch.alpha = atoi(e);
 }
 static void mad2_touch_init(void) {
-    if (g_touch.ready) return; g_touch.ready = 1; mad2_touch_settings();
+    if (g_touch.ready) return; mad2_touch_settings(); g_touch.ready = 1;
 #ifdef __ANDROID__
     g_touch.screen = 1;
 #else
@@ -64,6 +65,7 @@ static void mad2_touch_finger(u64 id, int kind, float x, float y) {      /* kind
         if (!g_touch.shown) { g_touch.shown = 1; goto out; }      /* the first touch only brings the controls */
         f->what = mad2_touch_hit(x, y);
         if (f->what && mad2_touch_keys[f->what - 1].what == TC_MENU) { if (g_menu.enabled == 1) g_menu.toggle_pending = 1; f->what = 0; goto out; }
+        if (f->what) g_touch.hold[f->what - 1] = mad2_touch_ms() + 80;      /* a tap can be shorter than the time between two looks at the controller */
         if (!f->what) { f->what = x < g_touch.w * .45f ? TC_LSTICK : TC_RSTICK; for (int i = 0; i < 10; i++) if (&g_touch.f[i] != f && g_touch.f[i].used && g_touch.f[i].what == f->what) f->what = 0; }
     } else if (f->menu) {
         if (!g_menu.open) { if (kind == 2) f->used = 0; goto out; }
@@ -93,7 +95,7 @@ static int mad2_touch_event(const SDL_Event *ev) {
 }
 static void mad2_touch_script(void) {
     static struct { int at, len, state; float x, y, x1, y1; } s[64]; static int n = -1; static long long t0;
-    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); long long now = t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+    long long now = mad2_touch_ms();
     if (n < 0) { n = 0; t0 = now; const char *e = getenv("MAD2_TOUCH_SCRIPT");
         while (e && *e && n < 64) { int k = sscanf(e, "%d+%d=%f,%f>%f,%f", &s[n].at, &s[n].len, &s[n].x, &s[n].y, &s[n].x1, &s[n].y1); if (k < 4) break; if (k < 6) s[n].x1 = s[n].x, s[n].y1 = s[n].y; n++; e = strchr(e, ';'); if (e) e++; } }
     for (int i = 0; i < n; i++) {
@@ -110,6 +112,7 @@ static int mad2_touch_pad(u16 *mask, s16 *ax, int pad_used) {
         if (f->what >= TC_LSTICK) { float x = (f->x - f->x0) / full, y = (f->y - f->y0) / full, d = hypotf(x, y); if (d > 1) x /= d, y /= d; if (d < .12f) x = y = 0;
             int o = f->what == TC_RSTICK ? 2 : 0; ax[o] = (s16)(x * 32767); ax[o + 1] = (s16)(y * 32767); continue; }
         *mask |= (u16)mad2_touch_keys[f->what - 1].what; }
+    {   long long now = mad2_touch_ms(); for (int i = 0; i < MAD2_TOUCH_NKEYS; i++) if (g_touch.hold[i] > now) any = 1, *mask |= (u16)mad2_touch_keys[i].what; }
     if (any || (g_touch.mode == 2 && g_touch.shown)) mad2_kb_used = 0;
     if (g_touch.mode == 2 && pad_used && !any) g_touch.shown = 0;
     int shown = g_touch.shown; pthread_mutex_unlock(&g_touch.mu); return shown;
