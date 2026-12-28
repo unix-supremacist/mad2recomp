@@ -50,6 +50,14 @@ Windows user name (the settings are in `%AppData%\mad2recomp-launcher`).
 1. Unpack `mad2recomp-1.0-beta2-rc11-windows.zip` into a normal folder (not `Program Files`) and start `mad2launcher.exe`.
 2. Go on with *Install* below.
 
+The row **Renderer** chooses what draws, and which program runs:
+
+| Renderer | |
+|---|---|
+| Direct3D 9 | Windows' own; the normal choice |
+| DXVK (Vulkan) | what the Linux version uses; may be faster or slower, depending on the graphics driver. Needs a driver with Vulkan 1.3; without one the game takes Direct3D 9 by itself |
+| Direct3D 9, 64-bit and DXVK, 64-bit | the same with the new 64-bit program. For trying out: it is about a tenth slower so far. The first time, press **Install** once more, which compiles it |
+
 ## Install
 
 1. **Game folder**: the one with `Mad2.exe`.

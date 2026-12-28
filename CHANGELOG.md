@@ -4,6 +4,8 @@
 
 - **TAA is much sharper while you move.** It only knew that the camera turned, not that it walked, so the ground and the grass smeared. Now it knows both
 - TAA follows what moves by itself: characters with their fur, and objects. They no longer blur or leave a trail
+- **Windows: DXVK can draw instead of Windows' own Direct3D 9** (launcher, row Renderer). Worth a try if the game runs slowly. Without a graphics driver that can do it, the game takes Direct3D 9 by itself
+- **Windows: a 64-bit program**, for trying out (same row). It is needed for newer graphics techniques later; so far it is about a tenth slower than the 32-bit one, which stays the normal choice
 
 ## 1.0 beta 2 rc13
 

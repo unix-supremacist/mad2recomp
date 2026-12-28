@@ -15,8 +15,9 @@ From this tree: install Go and what the README lists, run `./launcher/build.sh`,
    When building: `MAD2_KEEP=check` makes a program that checks the registers, `MAD2_KEEP=0`, `MAD2_SHORT=0`, `MAD2_PROFILE=0` leave a step out.
    `Mad2.exe` itself is copy-protected, so its small start-up code is in the tree already translated (`source/demo-exe`, from the demo).
 3. **Compiling.** clang builds that and `source/runtime/` (Windows API, Direct3D through DXVK, sound, input, mods) as one 32-bit program.
+   On Windows there is a 64-bit one too (`bin64/`, with `linux_runtime64.c` like the Android app): the game's 32-bit addresses live in one 4 GB block.
 
-Options: `--jobs N`, `--windows` (cross-compile `bin/mad2-retail.exe`; also needs `i686-w64-mingw32-gcc`; on Windows the compiler in `toolchain/` is used), `CLANG=` another compiler,
+Options: `--jobs N`, `--windows` (cross-compile `bin/mad2-retail.exe`; also needs `i686-w64-mingw32-gcc`; on Windows the compiler in `toolchain/` is used), `--windows --x64` (`bin64/mad2-retail.exe`; needs `x86_64-w64-mingw32-gcc`), `CLANG=` another compiler,
 `toolchain/` in this folder (as in the AppImage) is used before the compiler of the system on Linux, too,
 `--android` (`bin/mad2.apk`; needs the Android SDK and NDK, see `docs/ANDROID-NOTES.md`).
 Runtime options are environment variables; `run-retail.sh` shows the common ones. `MAD2_VERBOSE=1` logs a lot more.
