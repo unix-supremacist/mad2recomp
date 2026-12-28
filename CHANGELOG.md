@@ -37,6 +37,9 @@
 - **Jungle Banquet: the mud slides** run all the way down into the mud, with the camera behind the player; before, the warp to them sent the player off in the wrong direction and out of the level
 - **First game's story: Gloria's peppers work**, and with them everything else that asks who was touched (health, vehicles, crates …)
 - **First game's story: the mango scene** (Mysterious Jungle) runs to its end
+- **Shuffleboard: Big Louie, Crocky, Wilbur and King Foosa** play too, as in the first game, with its own models and moves. All eight say something after a hanger (on Tiki the five) and when they win. The level is
+  converted once more on the first start
+- **Shuffleboard against the computer**: easy, medium or hard, in its menu. It plays blue, goes for the far fields and knocks your pucks off
 - First game's story: in a scene only those who take part are in the picture; the player stood about in it as a second Marty or Alex
 
 - Launcher: a controller that does not answer (a Steam Controller Puck that lost its connection) no longer keeps the window from opening; it is tested apart and tried again later. Esc and View no longer close the launcher while a

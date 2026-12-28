@@ -641,12 +641,13 @@ static void mad2_mp_hud(u32 dev, u32 w, u32 h)
     GFX1(mp.blk, 5);
 }
 /* ---- every call of the game to the device comes by here ---- */
+static void mad2_sr_world(u32 dev);          /* native_mad1riders.h */
 static void mad2_mp_hook(int kind, unsigned slot, u32 self, u32 *args)
 {
-    if (!mp.on || kind != 1) return; if (slot == 16) { mp_drop(); return; } if (!mp.run) return;
+    if ((!mp.on && sr_n <= 0) || kind != 1) return; if (slot == 16) { mp_drop(); return; } if (!mp.run && sr_n <= 0) return;
     if (slot == 94 && args[1] == 0 && args[3] >= 4 && args[2] > 0x10000) { float m[4][4]; memcpy(m, (const void *)G2H(args[2]), 64); if (mad2_mirror_is_vp(m)) { memcpy(mp.vp, m, 64); mp.have_vp = 1; } }
     if (slot >= 81 && slot <= 84 && mad2_mirror_effective_persp()) mp.persp++;
-    if (slot == 43 && args[3] == 2 && mp.persp) { mp.persp = 0; if (++mp.clears == mp.clears_was) mp_world(self); }
+    if (slot == 43 && args[3] == 2 && mp.persp) { mp.persp = 0; if (++mp.clears == mp.clears_was) { if (sr_n > 0) mad2_sr_world(self); else mp_world(self); } }
     if (slot == 17) { mp.clears_was = mp.clears; mp.clears = mp.persp = 0; mp.have_vp = 0; }
 }
 /* ---- a level begins, a picture goes by ---- */

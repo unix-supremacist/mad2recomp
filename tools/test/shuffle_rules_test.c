@@ -1,7 +1,7 @@
 /* gcc -O2 -Wall -o /tmp/t tools/test/shuffle_rules_test.c -lm && /tmp/t : rules and physics of the first game's shuffleboard (source/runtime/native_mad1shuffle_rules.h) */
 #include <stdio.h>
 #include <stdlib.h>
-#include "../../source/runtime/native_mad1shuffle_rules.h"
+#include "../../source/runtime/native_mad1shuffle_cpu.h"
 static int bad; static struct sb_game g;
 #define OK(c, ...) do { if (!(c)) { bad++; printf("FAIL %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static void fields(int board) {
@@ -19,7 +19,7 @@ static struct sb_puck *toss(float x, float aim, float power, float fps) {
     OK(g.state == SBG_SHOW, "still moving"); return g.p + k;
 }
 static void next(float fps) { for (int i = 0; i < 20 * fps && g.state != SBG_AIM && g.state != SBG_WIN; i++) { sbg_run(&g, 1 / fps, 0, 0, 0, 0); seen |= g.events; } }
-int main(void) {
+int main(int argc, char **argv) {
     /* the first game: a toss at 58 % ends 116 feet away, 97 % goes over the end, about 84 % ends on the three */
     fields(SBB_POOL); sbg_start(&g, SBB_POOL, 9); OK(g.side == 0, "red begins");
     struct sb_puck *p = toss(0, 0, 1, 60); OK(p->st == SBP_GONE, "full power stays on");
@@ -67,5 +67,14 @@ int main(void) {
     int won[2] = { 0 }, rounds = 0, big = 0; srand(1);
     for (int n = 0; n < 60; n++) for (int b = 0; b < 3; b++) { fields(b); g.front = n / 2 & 1; sbg_start(&g, b, n & 1 ? 15 : 9); int k = 0; while (g.state != SBG_WIN && k++ < 4000) { toss((rand() % 200 - 100) / 40.f, (rand() % 200 - 100) / 70.f, .6f + rand() % 30 / 100.f, 60); next(60); } OK(g.state == SBG_WIN && g.score[g.won] >= g.target, "no end"); won[g.won]++; rounds += g.round; if (g.gain > big) big = g.gain; }
     printf("180 games: red %d, blue %d, %.1f rounds each, best round %d\n", won[0], won[1], rounds / 180., big); OK(won[0] > 50 && won[1] > 50, "one side always wins");
+    /* the computer: every level finishes its games, a better one wins more often and fouls less */
+    static const int pair[][2] = { { SBC_EASY, SBC_MEDIUM }, { SBC_MEDIUM, SBC_HARD }, { SBC_EASY, SBC_HARD } }; int N = argc > 1 ? atoi(argv[1]) : 8, lost[4] = { 0 }, all[4] = { 0 }, pts[4] = { 0 }, slow = 0;
+    for (int k = 0; k < 3; k++) { int w = 0, m = 0; for (int b = 0; b < 3; b++) for (int n = 0; n < N; n++, m++) {
+        int lv[2] = { pair[k][n & 1], pair[k][!(n & 1)] }, was = 0; fields(b); g.front = n >> 1 & 1; sbg_start(&g, b, 9); sbc.seed = (unsigned)(n * 77 + b * 7 + k); sbc.turn = 0; const float fps = n % 3 ? 60 : 30; long i = 0;
+        for (; g.state != SBG_WIN && i < 60 * 60 * 40; i++) { float mv = 0, tu = 0; int pr = 0, L = lv[g.side]; if (g.state <= SBG_POWER) sbc_play(&g, L, 1 / fps, 4, &mv, &tu, &pr); if (g.state == SBG_AIM && g.t > slow / 100.) slow = (int)(g.t * 100);
+            sbg_run(&g, 1 / fps, mv, tu, pr, 0); if (g.events & SBE_TOSS) was = g.now, all[L]++; if (g.events & SBE_REST) { int p = sbg_points(&g, g.p[was].x, g.p[was].z); if (g.p[was].st == SBP_LIVE && p) pts[L] += p; else lost[L]++; } }
+        OK(g.state == SBG_WIN, "level %d against %d on board %d never ends", lv[0], lv[1], b); w += lv[g.won] == pair[k][1]; }
+        printf("computer %d against %d: %d of %d games to %d\n", pair[k][0], pair[k][1], w, m, pair[k][1]); OK(w > m / 2, "the better one loses"); }
+    for (int l = 1; l < 4; l++) printf("level %d: %.2f points a toss, %d %% wasted\n", l, (float)pts[l] / all[l], 100 * lost[l] / all[l]); printf("longest turn %.1f s\n", slow / 100.);
     printf(bad ? "%d FAILED\n" : "all fine\n", bad); return bad != 0;
 }

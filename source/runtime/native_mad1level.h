@@ -16,6 +16,7 @@ static char mad2_ml_dir[1100], mad2_ml_story[1100];          /* the open level's
 #define MAD2_SB_LEVEL "Minigame_HotDurian"
 #include "native_mad1shuffle.h"
 #include "native_mad1play.h"
+#include "native_mad1riders.h"
 /* the path of a level that is about to be opened (mad2_mg_open's twin); 1 = open `full` instead */
 static int mad2_ml_open(const char *path, char *full, size_t n) {
     const char *b = strrchr(path, '/'), *dir = mad2_ml_dir, *own = getenv(mad2_m1_mode(1) == 3 ? "MAD2_MAD1RAVE" : "MAD2_MAD1SHUFFLE"); float shift[16][10]; int has = 0; if (!*mad2_ml_story) snprintf(mad2_ml_story, sizeof mad2_ml_story, "%s", getenv("MAD2_MAD1LEVEL") ? getenv("MAD2_MAD1LEVEL") : ""); b = b ? b + 1 : path; size_t l = strlen(b);

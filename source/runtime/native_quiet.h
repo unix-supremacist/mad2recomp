@@ -25,7 +25,7 @@ static void mad2_cave_reload(u32 dev) {        /* the state mad2_cave_hook keeps
 static void mad2_dq_watch(void) {              /* after each picture */
     const int cave = !mad2_cave.want ? 0 : mad2_cave.in ? 2 : 1, turn = mad2_mirror_active();
     static int vp = -1; if (vp < 0) vp = getenv("MAD2_TRACE_VP") || getenv("MAD2_NO_QUIET");      /* (to compare) */
-    const int quiet = !vp && mad2_dq.plain && cave < 2 && !turn && !mad2_mir.active_now && !mad2_mir.verbose && !mad2_gfx.on && !mp.on && !mad2_no2d;
+    const int quiet = !vp && mad2_dq.plain && cave < 2 && !turn && !mad2_mir.active_now && !mad2_mir.verbose && !mad2_gfx.on && !mp.on && !mad2_sr_shown() && !mad2_no2d;
     if (mad2_mir.warm) mad2_mir.warm--;
     if (quiet != mad2_dq.quiet) { mad2_dq.quiet = quiet; if (!quiet) mad2_mirror_reload(mad2_dq.self); }
     if (cave != mad2_dq.cave) { if (cave == 2) mad2_cave_reload(mad2_dq.self); else if (mad2_dq.cave == 2 && mad2_cave.dev) cave_draw(); mad2_dq.cave = cave; }      /* (cave_draw outside the caves puts everything back) */

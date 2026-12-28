@@ -31,7 +31,7 @@ const (
 )
 
 // levels whose result changed since the others' did: only these are made again (the numbers stay when storyVersion is raised)
-var storyNewer = map[string]int{"shuffle": 1}
+var storyNewer = map[string]int{"shuffle": 2}
 
 type storyLevel struct {
 	key, name, stream string
@@ -1416,7 +1416,13 @@ func makeStory(stream, donor, dir string, lv storyLevel) (string, error) {
 			return "", err
 		}
 		music, _ := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(stream)), "Streams", "Music", "shuffleAudioStreamMU.rws")) // plays without it too
-		if snd, err := shuffleSounds(raw, music); err != nil {
+		speech, _ := os.ReadFile(mad1File(filepath.Join(filepath.Dir(filepath.Dir(stream)), "Streams", "US"), "shuffleAudioStreamUS.rws"))
+		if kit, err := shuffleRiderKit(raw); err != nil { // the four friends play without the others too
+			notes += fmt.Sprintf("no riders of the first game: %v\n", err)
+		} else if err := os.WriteFile(filepath.Join(tmp, "Waterhole.riders"), kit, 0o644); err != nil {
+			return "", err
+		}
+		if snd, err := shuffleSounds(raw, music, speech); err != nil {
 			notes += fmt.Sprintf("no sounds: %v\n", err)
 		} else if err := os.WriteFile(filepath.Join(tmp, "Waterhole.snd"), snd, 0o644); err != nil {
 			return "", err

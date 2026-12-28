@@ -255,6 +255,73 @@ func shuffleClips() (r []mad1Clip) {
 	return
 }
 
+// shuffleRiders4: the four players of the first game who have no figure in this one. They keep their own models and animations, drawn by the runtime (native_mad1riders.h).
+var shuffleRiders4 = []struct {
+	who, model string
+	clips      [9]string // in the order of shuffleMoves
+}{
+	{"Big Louie", "hambone", [9]string{"SB_hambone_ready_state", "SB_hambone_move_Rt", "SB_hambone_move_Lt", "SB_hambone_fire", "SB_hambone_ride", "SB_hambone_collison_front", "SB_hambone_settle", "SB_hambone_drop", "SB_hambone_celebrate"}},
+	{"Crocky", "crockie", [9]string{"SB_crockie_ready_state", "SB_crockie_move_Rt", "SB_crockie_move_Lt", "SB_crockie_fire", "SB_crockie_ride", "SB_crockie_collision_front", "SB_crockie_settle", "SB_crockie_drop", "SB_crockie_celebrate"}},
+	{"Wilbur", "hog", [9]string{"SB_hog_ready_state", "SB_hog_Rt", "SB_hog_Lt", "SB_hog_fire", "SB_hog_ride", "SB_hog_collison_front", "SB_hog_settle", "SB_hog_drop", "hog_celebrate"}},
+	{"King Foosa", "BossFossa", [9]string{"SB_BossFossa_ready_state", "SB_BossFossa_move_Rt", "SB_BossFossa_move_Lt", "SB_BossFossa_fire", "SB_BossFossa_ride", "SB_BossFossa_collision_front", "SB_BossFossa_settle", "SB_BossFossa_drop", "BossFossa_celebrate"}},
+}
+var shuffleMoves = [9]string{"ready", "right", "left", "fire", "ride", "front", "settle", "drop", "win"}
+
+// shuffleRiderKit: those four as a kit (m1kit.go): models named after the player, animations "player:move", and the pictures the models use.
+func shuffleRiderKit(raw []byte) (kit []byte, err error) {
+	defer golfCatch(&err)
+	w := &kitWriter{}
+	w.WriteString("M1KT")
+	_ = binary.Write(w, binary.LittleEndian, uint32(kitVersion))
+	as, _ := m1Assets(raw)
+	get := func(kind, name string) []byte {
+		for _, x := range as {
+			if x.kind == kind && strings.EqualFold(strings.TrimSuffix(strings.TrimSuffix(x.name, ".dff"), ".anm"), name) {
+				return x.data
+			}
+		}
+		golfFail("%s is missing", name)
+		return nil
+	}
+	tex, done := m1Textures(raw), map[string]bool{}
+	for _, r := range shuffleRiders4 {
+		b, e := kitModel(get("rwID_CLUMP", r.model))
+		if e != nil {
+			golfFail("%s: %v", r.model, e)
+		}
+		w.part("MDL ", r.who, b)
+		joints := gu32(b, 16) >> 8
+		if joints == 0 { // all of them
+			joints = gu32(b, 0)
+		}
+		for i := range gu32(b, 4) { // the materials: name [32], color, first, count
+			name := cString(b[20+100*gu32(b, 0)+44*i:][:32])
+			var m *rgba
+			for k, x := range tex {
+				if strings.EqualFold(k, name) {
+					m = x
+				}
+			}
+			if m == nil || done[strings.ToLower(name)] {
+				continue
+			}
+			done[strings.ToLower(name)] = true
+			w.part("TEX ", name, kitPicture(m))
+		}
+		for i, c := range r.clips {
+			b, e := kitAnim(get("rwID_HANIMANIMATION", c))
+			if e != nil {
+				golfFail("%s: %v", c, e)
+			}
+			if n := gu32(b, 0); n != joints {
+				golfFail("%s moves %d joints, %s has %d", c, n, r.model, joints)
+			}
+			w.part("ANM ", r.who+":"+shuffleMoves[i], b)
+		}
+	}
+	return w.Bytes(), nil
+}
+
 // plusSign draws the + the big letters of the first game do not have: hollow and as thick as they are.
 func plusSign(h int) *rgba {
 	const w, arm, half, line = 22, 9.5, 3.6, 1.8
@@ -464,7 +531,7 @@ func shuffleDecals(parts map[string]*m1Part) {
 
 // shuffleSounds packs the sounds of the level (16 bit, stored plainly in its wave dictionary) and the three boards' music:
 // 'SBSN' u32 count; entry: char name[24], u32 rate, u32 samples; then all samples one after the other, one channel.
-func shuffleSounds(raw, music []byte) (out []byte, err error) {
+func shuffleSounds(raw, music, speech []byte) (out []byte, err error) {
 	defer golfCatch(&err)
 	var ent, pcm bytes.Buffer
 	n := 0
@@ -536,6 +603,15 @@ func shuffleSounds(raw, music []byte) (out []byte, err error) {
 				pack = append(pack, music[o:o+min(used, size-len(pack))]...)
 			}
 			put(s, rate, imaXbox(pack))
+		}
+	}
+	if len(speech) > 0 { // what the players say: "goodshot_who1" to 3, "victory1_who"
+		if e := kitMusic(speech, func(name string, rate, _, _ int, b []byte) {
+			if strings.HasPrefix(name, "goodshot_") || strings.HasPrefix(name, "victory1_") {
+				put(name, rate, imaXbox(b))
+			}
+		}); e != nil {
+			golfFail("the voices: %v", e)
 		}
 	}
 	out = append(out, "SBSN"...)

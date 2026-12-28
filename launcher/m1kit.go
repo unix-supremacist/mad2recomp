@@ -538,6 +538,17 @@ func farGround(raw []byte) (b []byte) {
 	return
 }
 
+func kitPicture(m *rgba) []byte {
+	b, clear := make([]byte, len(m.p)), 0
+	for i := 0; i < len(b); i += 4 {
+		b[i], b[i+1], b[i+2], b[i+3] = m.p[i+2], m.p[i+1], m.p[i], m.p[i+3]
+	}
+	if m.clear() {
+		clear = 1
+	}
+	return append(le32(nil, m.w, m.h, clear), b...)
+}
+
 // makeKit: raw = the .stream, streams = its sound streams (may be missing: silence then).
 func makeKit(raw []byte, streams ...[]byte) (kit []byte, notes string, err error) {
 	defer golfCatch(&err)
@@ -561,14 +572,7 @@ func makeKit(raw []byte, streams ...[]byte) (kit []byte, notes string, err error
 		switch x.kind {
 		case "rwID_TEXDICTIONARY":
 			for name, m := range m1Textures(x.data) {
-				b, clear := make([]byte, len(m.p)), 0
-				for i := 0; i < len(b); i += 4 {
-					b[i], b[i+1], b[i+2], b[i+3] = m.p[i+2], m.p[i+1], m.p[i], m.p[i+3]
-				}
-				if m.clear() {
-					clear = 1
-				}
-				w.part("TEX ", name, append(le32(nil, m.w, m.h, clear), b...))
+				w.part("TEX ", name, kitPicture(m))
 				n["pictures"]++
 			}
 		case "rwID_CLUMP":
