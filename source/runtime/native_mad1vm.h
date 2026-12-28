@@ -516,7 +516,7 @@ static int mv_exec(void)
             mvh_player(g_mv.self); } return r->flags & 7;
         case O_FOV: {
             int e1, e2, q = 0; o = g_mv.self; h = 0;
-            for (e1 = 5; e1 <= 11 && !q; e1 += 6) for (e2 = 5; e2 <= 11 && !q; e2 += 6) { int w = e1 + e2 + 4, l = r->len - w - 2, x; if ((e1 == 11 && d[0] != 2) || (e2 == 11 && d[e1] != 2) || (l != 5 && l != 11) || d[w] > 5 || d[r->len - 1] > 1) continue; x = (int)(mv_u32(d + e1 + e2) >> 14); if (!(x < g_mv.sc->next || (x >= 0x3fc0d && x - 0x3fc0d < g_mv.sc->nloc) || x >= 0x3fffa)) continue; q = 1;
+            for (e1 = 5; e1 <= 11 && !q; e1 += 6) for (e2 = 5; e2 <= 11 && !q; e2 += 6) { int w = e1 + e2 + 4, l = r->len - w - 2, x; if ((e1 == 11 && d[0] != 2) || (e2 == 11 && d[e1] != 2) || (l != 5 && l != 11) || (l == 11 && d[w + 1] != 2) || d[w] > 5 || d[r->len - 1] > 1) continue; x = (int)(mv_u32(d + e1 + e2) >> 14); if (!(x < g_mv.sc->next || (x >= 0x3fc0d && x - 0x3fc0d < g_mv.sc->nloc) || x >= 0x3fffa)) continue; q = 1;
                 h = mv_angle(d, e1 == 11, 1, &ok); v[1] = mv_rhs(d + e1, e2 == 11, &ok); v[2] = mv_rhs(d + w + 1, l == 11, &ok); b = mv_resolve(mv_u32(d + e1 + e2), &s) ? mv_deref(s.o) : 0; i = d[w]; }
             if (!q || !ok || !b || !o) return mv_skip(r);
             { M1Obj *was = g_mv.subset, *sub = mv_newset(M1_ACTOR, "subset"), *one[1]; float *keys = 0; M1Obj **l = b->kind == M1_SET ? b->it : one; one[0] = b; n = b->kind == M1_SET ? b->nit : 1;

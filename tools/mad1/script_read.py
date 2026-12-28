@@ -95,7 +95,7 @@ class Script:
             for e1 in (5, 11):                       # angle, width, target, comparison, range, mode: take the split that comes out even
                 for e2 in (5, 11):
                     o = e1 + e2 + 4
-                    if (e1 == 11 and d[0] != 2) or (e2 == 11 and d[e1] != 2) or len(d) - o - 2 not in (5, 11) or d[o] > 5 or d[-1] > 1 or not self.valid(struct.unpack_from('<I', d, e1 + e2)[0]): continue
+                    if (e1 == 11 and d[0] != 2) or (e2 == 11 and d[e1] != 2) or len(d) - o - 2 not in (5, 11) or (len(d) - o - 2 == 11 and d[o + 1] != 2) or d[o] > 5 or d[-1] > 1 or not self.valid(struct.unpack_from('<I', d, e1 + e2)[0]): continue
                     return 'when %s within %s of %s, distance %s %s%s' % (R(e1 + e2), self.term(d, e1, e2 == 11)[0], self.term(d, 0, e1 == 11)[0], REL[d[o]], self.term(d, o + 1, len(d) - o - 2 == 11)[0], ' and seen' if d[-1] else '')
         if op == 'print': return 'print ' + repr(d[5:5 + d[4]].decode('latin1'))
         if op in ('if/else', 'print', None) or len(d) < 4: return (op or 'block') + (' ' + d.hex() if d else '')

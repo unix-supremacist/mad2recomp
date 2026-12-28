@@ -445,3 +445,5 @@ Not there yet: golf water is not see-through; seagulls, dragonflies, moles, butt
 **A reference set to "message value"** (`$X -> message value`) is whoever sent the message, not the number that came with it: the fish a fish ran into, the actor a hook hangs on. **`Next Level Auto Load` = 14** is the first game's map. An end of a level raises `furthest_level_unlocked` first; a lost last life and the guards of Penguin Mutiny do not. Here the first leads to the next level (line `N key` of the area file), the second to the same one again.
 
 **Tests that play by themselves:** `MAD2_MP_FISH=1` (fishing; `=4` begins with the things to fetch), `MAD2_MP_ACE=1` (plane game), `MAD2_MP_COPS=1` (cop game), `MAD2_MP_VARS="name=value@55"` (a script variable at a second of the script).
+
+**"check fov"** (angle, width, target, comparison, range, seen): the first three values may have a second part, so a record can be cut in more than one way. A value with two parts always begins with type 2 (a variable); with that rule every record of all levels has exactly one cut. Before it 20 of them were read wrongly (target "controlled" as the distance -32768).
