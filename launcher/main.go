@@ -517,7 +517,7 @@ func (u *ui) adjust(row, dir int) {
 		c.WinRenderer = winRenderers[wrap(c.winIndex(), len(winRenderers))][0]
 		c.apply()
 		if canBuild(u.root) && !recompBuilt(u.root) {
-			u.run.setStatus("The 64-bit program is made on this PC once: press Install (a few minutes). It is new and a little slower; for trying out.")
+			u.run.setStatus("The 64-bit program is made on this PC once: press Install (a few minutes). It is new; for trying out.")
 		} else {
 			u.run.setStatus("")
 		}

@@ -344,7 +344,7 @@ static u32 mad2_native_create9(u32 sdk) {
     u32 obj = 0;
 #ifdef _WIN32
     char own[MAX_PATH + 16]; UINT sl = GetSystemDirectoryA(own, MAX_PATH); snprintf(own + sl, sizeof own - sl, "\\d3d9.dll");
-again:
+    if (getenv("MAD2_DXVK_LIB") && !mad2_win_d3d_works(lib)) { fprintf(stderr, "mad2-native-d3d: %s does not work on this PC (no graphics driver with what it needs?), taking Windows' own Direct3D 9\n", lib); lib = own; }
 #endif
     mad2_native_dxvk = dlopen(lib, RTLD_NOW | RTLD_GLOBAL);
 #ifdef MAD2_HOST64
@@ -355,9 +355,8 @@ again:
     Create9 fn = mad2_native_dxvk ? (Create9)dlsym(mad2_native_dxvk, "Direct3DCreate9") : NULL;
     if (fn) obj = fn(sdk);
 #endif
-    if (!obj) fprintf(stderr, "mad2-native-d3d: %s: %s\n", lib, !mad2_native_dxvk ? dlerror() : !fn ? "no Direct3DCreate9" : "Direct3DCreate9 gave nothing (no graphics driver with what it needs)");
+    if (!obj) fprintf(stderr, "mad2-native-d3d: %s: %s\n", lib, !mad2_native_dxvk ? dlerror() : !fn ? "no Direct3DCreate9" : "Direct3DCreate9 gave nothing");
 #ifdef _WIN32
-    if (!obj && getenv("MAD2_DXVK_LIB") && lib != own) { fprintf(stderr, "mad2-native-d3d: DXVK does not work on this PC, taking Windows' own Direct3D 9\n"); lib = own; goto again; }      /* by its whole path: the name alone would find DXVK's again */
     fprintf(stderr, "mad2-native-d3d: drawing with %s\n", lib);
 #endif
     if (!mad2_native_dxvk) die("load native32 DXVK");

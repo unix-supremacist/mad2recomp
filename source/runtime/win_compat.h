@@ -212,6 +212,40 @@ static DWORD WINAPI mad2_win_hang_thread(LPVOID arg) {
 #ifndef setenv
 static int setenv(const char *k, const char *v, int overwrite) { if (!overwrite && getenv(k)) return 0; return _putenv_s(k, v); }
 #endif
+/* Does this d3d9.dll work here? DXVK ends the whole program when no graphics card has what it needs (an exception nobody catches), so a second
+ * process of this program tries it first: with MAD2_D3D_PROBE set it only makes the object, asks how many cards it knows, and ends. */
+static void mad2_win_probe_abort(int sig) { (void)sig; TerminateProcess(GetCurrentProcess(), 3); }
+__attribute__((constructor(101))) static void mad2_win_d3d_probe(void) {
+    char lib[MAX_PATH];
+    DWORD n = GetEnvironmentVariableA("MAD2_D3D_PROBE", lib, sizeof lib);
+    if (!n || n >= sizeof lib) return;
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    HMODULE m = LoadLibraryA(lib);
+    const char *crt[] = { "ucrtbase.dll", "msvcrt.dll" };          /* abort() must not show its window */
+    for (int i = 0; i < 2; i++) {
+        HMODULE c = GetModuleHandleA(crt[i]);
+        void *(__cdecl *sig)(int, void (*)(int)) = c ? (void *(__cdecl *)(int, void (*)(int)))GetProcAddress(c, "signal") : NULL;
+        if (sig) sig(22 /* SIGABRT */, mad2_win_probe_abort);
+    }
+    void *(WINAPI *make)(UINT) = m ? (void *(WINAPI *)(UINT))GetProcAddress(m, "Direct3DCreate9") : NULL;
+    void *o = make ? make(32) : NULL;
+    UINT cards = o ? ((UINT (WINAPI *)(void *))(*(void ***)o)[4])(o) : 0;       /* IDirect3D9::GetAdapterCount */
+    TerminateProcess(GetCurrentProcess(), cards ? 0 : 2);
+}
+static int mad2_win_d3d_works(const char *lib) {
+    char exe[MAX_PATH]; STARTUPINFOA si = { sizeof si }; PROCESS_INFORMATION pi; DWORD code = 1;
+    if (!GetModuleFileNameA(NULL, exe, sizeof exe)) return 1;
+    SetEnvironmentVariableA("MAD2_D3D_PROBE", lib);
+    BOOL ok = CreateProcessA(exe, NULL, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    SetEnvironmentVariableA("MAD2_D3D_PROBE", NULL);
+    if (!ok) return 1;                                             /* cannot ask: then just try */
+    if (WaitForSingleObject(pi.hProcess, 20000) != WAIT_OBJECT_0) TerminateProcess(pi.hProcess, 4);
+    else GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    if (code) fprintf(stderr, "mad2-native-d3d: trying %s gave code %lu\n", lib, (unsigned long)code);
+    return code == 0;
+}
+
 /* Windows has no run.sh: apply the same defaults it exports (never overriding what the caller already set) and make the
  * recomp root (the folder above bin\\) the working directory so input/ and override/ resolve. Layout:
  *   <root>\\bin\\mad2.exe | mad2-retail.exe, SDL3.dll, libvkd3d-shader-1.dll   <root>\\input\\  <root>\\override[-retail]\\
