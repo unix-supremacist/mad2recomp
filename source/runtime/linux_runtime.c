@@ -756,6 +756,7 @@ static int mad2_env_on(const char *name);
 #include "native_camdrop.h"
 static void mad2_mouse_apply_capture(void);
 #include "native_menu.h"
+#include "native_touch.h"
 
 /* ---- boot progress --------------------------------------------------
  * The demo load streams ~132 MB of level archive and takes 30-120 s; tell
@@ -1394,6 +1395,8 @@ static void mad2_pump_keys(unsigned esp_scratch) {
     (void)esp_scratch;
 }
 #include "native_lua.h"
+#define MAD2_TOUCH_DRAW
+#include "native_touch.h"
 #include "native_cursor_draw.h"
 /* Diagnostic engine-hotkey deliveries (MAD2_BOOT_EVENT*). Present enqueues;
  * the import dispatcher drains, so no guest code runs inside Present. */

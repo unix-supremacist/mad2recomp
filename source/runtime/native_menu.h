@@ -166,6 +166,7 @@ typedef struct {
 } Mad2MenuState;
 
 static Mad2MenuState g_menu;
+static int mad2_touch_event(const SDL_Event *ev); static void mad2_touch_init(void); static void mad2_touch_draw(u32 dev, u32 w, u32 h);      /* native_touch.h */
 static struct { u16 b; s16 ly, ry; } mad2_ui_pad[4];      /* what the controllers hold, also while a menu keeps it from the game (native_xinput.h) */
 
 /* Lua modloader hooks (native_lua.h is included after native_menu.h). */
@@ -397,6 +398,7 @@ static void mad2_menu_mouse_ui(float *x, float *y) { mad2_menu_mouse(x, y); if (
 
 static bool SDLCALL mad2_menu_event_watch(void *userdata, SDL_Event *ev) {
     (void)userdata;
+    if (ev && mad2_touch_event(ev)) return true;
     if (!g_menu.enabled || !ev) return true;
     if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode == g_menu.toggle_sc) {
         if (!ev->key.repeat) g_menu.toggle_pending = 1;
@@ -569,7 +571,7 @@ static void mad2_menu_init_sdl(void) {
     g_menu.get_window_size = (bool (SDLCALL *)(SDL_Window *, int *, int *))dlsym(mad2_native_sdl, "SDL_GetWindowSize");
     g_menu.get_scancode_from_name = (SDL_Scancode (SDLCALL *)(const char *))dlsym(mad2_native_sdl, "SDL_GetScancodeFromName");
     g_menu.get_scancode_name = (const char *(SDLCALL *)(SDL_Scancode))dlsym(mad2_native_sdl, "SDL_GetScancodeName");
-    (void)g_menu.dummy_filter_unused;
+    (void)g_menu.dummy_filter_unused; mad2_touch_init();
     if (g_menu.add_event_watch) g_menu.add_event_watch(mad2_menu_event_watch, NULL);
 }
 
@@ -1403,6 +1405,7 @@ static void mad2_menu_on_endscene(u32 dev) {
     /* Lua mods run every frame even when the Nuklear menu is closed/disabled. */
     mad2_lua_on_frame(dev, w, h, dt);
     mad2_ach_hud(dev, w, h, dt);
+    mad2_touch_draw(dev, w, h);
 
     if (g_menu.enabled != 1) return;
     if (g_menu.toggle_pending) {
