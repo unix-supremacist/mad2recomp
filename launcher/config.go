@@ -58,6 +58,7 @@ type Config struct {
 
 	FirstGame  string `json:"first_game_dir"`   // Madagascar (2005), "" = none: its animations for the cheat First Game Moves
 	Story      string `json:"first_game_level"` // start in this level of it (storyLevels), "" = off
+	AdbDir     string `json:"adb_dir"`          // folder of Google's platform-tools
 	InstallDir string `json:"install_dir"`      // where Install puts the game
 	Language   string `json:"language"`         // MAD2_LANGUAGE, "" = English
 	demo       bool   // start in the demo's title screen (installed copies)

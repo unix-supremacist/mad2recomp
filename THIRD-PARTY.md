@@ -25,7 +25,8 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | in the launcher | purego 0.11.3 | Apache 2.0, `licenses/purego-Apache-2.0.txt` |
 | Windows: `toolchain/` | clang and lld 23 and the MinGW-w64 headers and libraries of llvm-mingw 20261215 | Apache 2.0 with LLVM exception; MinGW-w64: ZPL and others, `toolchain/licenses/` |
 | Windows: `toolchain/bin/ld.exe` | GNU binutils 2.47 with the changes of w64devkit 2.12.1 | GPL 3 or later, `toolchain/licenses/` |
-| AppImage: `toolchain/` | clang 23 of llvm-mingw 20261215 | Apache 2.0 with LLVM exception, `toolchain/licenses/` |
+| AppImage: `toolchain/` | clang and lld 23 of llvm-mingw 20261215 | Apache 2.0 with LLVM exception, `toolchain/licenses/` |
+| `toolchain/android` and two files in `toolchain/lib` | headers and link libraries of Android's C library, compiler-rt and libunwind, from the Android NDK r27c | Apache 2.0 and BSD (compiler-rt, libunwind: Apache 2.0 with LLVM exception); Linux headers: GPL 2 with the syscall note; `toolchain/licenses/Android-NDK.txt` |
 | AppImage: `toolchain/bin/ld` | GNU binutils 2.47, unchanged | GPL 3 or later, `toolchain/licenses/` |
 | AppImage: `toolchain/sysroot` | 32-bit glibc 2.36, libgcc 12 and Linux headers of Debian 12 | LGPL 2.1 or later; GPL 3 with the GCC runtime exception; GPL 2 with the syscall note |
 | AppImage: `toolchain/lib/libz.so.1`, `libzstd.so.1` | zlib, Zstandard (Debian 12) | zlib; BSD |

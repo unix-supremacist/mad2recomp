@@ -49,6 +49,7 @@ const (
 	rFirst
 	rStory
 	rExtra
+	rPhone
 	rDest
 	rInstall
 	rPlay
@@ -59,7 +60,7 @@ const (
 // lite is set at build time (-X main.lite=1) for playtest builds: no patch packs, no install.
 var lite string
 
-var rowLabels = [nRows]string{"Resolution", "Display mode", "Monitor", "Quality", "Anti-aliasing", "Render scale", "Shaders", "Shadows", "Shadow distance", "Draw distance", "Detail distance", "Water Caves", "VSync", "Frame cap", "Game logic", "Audio", "Language", "Keyboard", "Button icons", "Renderer", "HUD (ultrawide)", "Patches", "Mods", "Game folder", "First game", "First game level", "Extra languages", "Install to", "Install", "", ""}
+var rowLabels = [nRows]string{"Resolution", "Display mode", "Monitor", "Quality", "Anti-aliasing", "Render scale", "Shaders", "Shadows", "Shadow distance", "Draw distance", "Detail distance", "Water Caves", "VSync", "Frame cap", "Game logic", "Audio", "Language", "Keyboard", "Button icons", "Renderer", "HUD (ultrawide)", "Patches", "Mods", "Game folder", "First game", "First game level", "Extra languages", "Android phone", "Install to", "Install", "", ""}
 
 const (
 	winW, winH = 800, 974 // fits a screen 1080 high with a panel
@@ -83,12 +84,15 @@ type runner struct {
 	busy        bool // preparing patches before launch
 	installing  bool
 	instMsg     string
+	jobName     string // what is running instead of an install (phone.go)
 	instStop    bool
 }
 
 // occupied says what keeps the game files in use, "" when nothing does. Call with r.mu held.
 func (r *runner) occupied() string {
 	switch {
+	case r.installing && r.jobName != "":
+		return r.jobName + " is still running (row Android phone)."
 	case r.installing:
 		return "The install is still running; wait for it, or press Install to stop it."
 	case r.running:
@@ -188,7 +192,7 @@ func (r *runner) start(root string, c Config) error {
 func (r *runner) install(root string, c Config, finished chan<- string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.installing {
+	if r.installing && r.jobName == "" {
 		r.instStop = true
 		r.status = "Stopping the install..."
 		return
@@ -283,6 +287,11 @@ type ui struct {
 	showMods bool
 	modsAt   time.Time
 	modsText string
+
+	showPhone bool // the page Android phone (phone.go)
+	phoneSel  int
+	adb       string
+	adbAt     time.Time
 }
 
 // folderPick is the answer of a folder dialog and the row it was opened from.
@@ -417,6 +426,8 @@ func (u *ui) value(row int) string {
 			return "Built in"
 		}
 		return fmt.Sprintf("%s (%d packs)", onoff(c.Patch), len(activePacks(u.root, c)))
+	case rPhone:
+		return "[Make and send the app]"
 	case rMods:
 		return u.modsValue()
 	case rDir:
@@ -592,6 +603,10 @@ func (u *ui) activate(row int) {
 		}()
 	case rMods:
 		u.mods, u.modSel, u.showMods = listMods(u.root), 0, true
+	case rPhone:
+		if lite == "" {
+			u.showPhone, u.phoneSel, u.hover, u.adbAt = true, pMake, -1, time.Time{}
+		}
 	case rDir, rDest, rFirst, rExtra:
 		u.run.mu.Lock()
 		why := u.run.occupied()
@@ -639,6 +654,11 @@ func (u *ui) pick(p folderPick) {
 	if p.row == rDest {
 		u.cfg.InstallDir = installTarget(p.dir)
 		u.run.setStatus("Press Install to put the game in " + shorten(u.cfg.InstallDir, 60))
+	} else if p.row == rPhone {
+		u.cfg.AdbDir, u.adbAt = p.dir, time.Time{}
+		if findAdb(u.root, u.cfg) == "" {
+			u.run.setStatus("There is no adb in that folder.")
+		}
 	} else if p.row == rExtra {
 		u.run.addLanguage(u.root, p.dir, readInstall(u.cfg.InstallDir) != nil)
 		return
@@ -779,6 +799,10 @@ func (u *ui) drawMods() {
 }
 
 func (u *ui) onKey(sc uint32) {
+	if u.showPhone {
+		u.phoneKey(sc)
+		return
+	}
 	if u.showMods {
 		u.modsKey(sc)
 		return
@@ -823,6 +847,13 @@ func (u *ui) onKey(sc uint32) {
 func isButton(row int) bool { return row == rMods || row >= rDir && row != rStory }
 
 func (u *ui) onClick(x, y float32) {
+	if u.showPhone {
+		if i := u.phoneAt(x, y); i >= 0 {
+			u.phoneSel = i
+			u.phoneActivate(i)
+		}
+		return
+	}
 	if u.showMods {
 		if i := u.modAt(x, y); i >= 0 {
 			u.modSel = i
@@ -864,6 +895,10 @@ func (u *ui) draw() {
 	g.color(150, 155, 170)
 	g.text(12, 25, versionText())
 
+	if u.showPhone {
+		u.drawPhone(status)
+		return
+	}
 	if u.showMods {
 		u.drawMods()
 		sdlRenderPresent(g.r)
@@ -958,7 +993,9 @@ func (u *ui) handle(ev *event) {
 			u.onKey(ev.scancode())
 		}
 	case evMouseMotion:
-		if u.showMods {
+		if u.showPhone {
+			u.hover = u.phoneAt(ev.mouseX()/scale, ev.mouseY()/scale)
+		} else if u.showMods {
 			u.hover = u.modAt(ev.mouseX()/scale, ev.mouseY()/scale)
 		} else {
 			u.hover = u.rowAt(ev.mouseX()/scale, ev.mouseY()/scale)
@@ -1032,6 +1069,7 @@ func main() {
 	shot := flag.String("screenshot", "", "render one frame to this .bmp and exit (use SDL_VIDEODRIVER=offscreen)")
 	shotSel := flag.Int("shot-select", 0, "row to highlight for --screenshot")
 	shotMods := flag.Bool("shot-mods", false, "with --screenshot: the Mods page")
+	shotPhone := flag.Bool("shot-phone", false, "with --screenshot: the Android phone page")
 	mkPatch := flag.String("make-patch", "", "NAME ARCHIVE ENTRY NEWFILE: add NEWFILE as a delta of ENTRY inside ARCHIVE (relative to the game folder) to patches/NAME")
 	mkGame := flag.String("patch-game", "retail", "game the new patch is for (retail|demo)")
 	mkDesc := flag.String("patch-desc", "", "description for --make-patch")
@@ -1134,7 +1172,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "mad2launcher:", err)
 			os.Exit(1)
 		}
-		if err := toPhone(root, *abi, cfg); err != nil {
+		if err := toPhone(root, *abi, cfg, printProgress(), func() bool { return false }); err != nil {
 			fmt.Fprintln(os.Stderr, "mad2launcher:", err)
 			os.Exit(1)
 		}
@@ -1230,6 +1268,7 @@ func main() {
 	u := &ui{g: gfx{rend}, win: win, cfg: cfg, root: root, run: &runner{}, sel: rPlay, hover: -1, folder: make(chan folderPick, 1), done: make(chan string, 1)}
 	if *shot != "" {
 		u.sel = *shotSel
+		u.showPhone = *shotPhone
 		if *shotMods {
 			u.activate(rMods)
 		}

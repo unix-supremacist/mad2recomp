@@ -934,18 +934,23 @@ func parallel(workers, n int, f func(int) error) error {
 	return first
 }
 
+// printProgress shows each step once, for the command line.
+func printProgress() func(int, string) {
+	last := ""
+	return func(p int, now string) {
+		if s := fmt.Sprintf("%3d%% %s", p, now); s != last {
+			last = s
+			fmt.Println(s)
+		}
+	}
+}
+
 // cliBuild is --build: the first half of the Install button.
 func cliBuild(root, game, pc, android string, jobs int) error {
 	if game == "" {
 		return errors.New("tell me where the game is: --build --game FOLDER")
 	}
-	last := ""
-	err := buildRecomp(root, game, pc, android, jobs, func(p int, now string) {
-		if s := fmt.Sprintf("%3d%% %s", p, now); s != last {
-			last = s
-			fmt.Println(s)
-		}
-	}, func() bool { return false })
+	err := buildRecomp(root, game, pc, android, jobs, printProgress(), func() bool { return false })
 	if err == nil {
 		if android != "" {
 			fmt.Println("made", apkPath(root, android))

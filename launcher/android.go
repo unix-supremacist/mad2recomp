@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 )
 
 // The Android app: the same translated code, compiled for the phone's 64-bit ARM processor into libmain.so, in an APK with SDL's activity.
@@ -170,30 +171,38 @@ func listFiles(src, dst string, batch map[string][]string) error {
 }
 
 // toPhone installs the app and copies what it needs over USB (adb). Saved games on the phone are left alone; a second run copies only what changed.
-func toPhone(root, abi string, cfg Config) error {
-	adb := firstTool("adb")
+func toPhone(root, abi string, cfg Config, progress func(int, string), cancel func() bool) error {
+	adb := findAdb(root, cfg)
 	if adb == "" {
-		adb = filepath.Join(androidSDK(), "platform-tools", "adb"+exeSuffix())
+		return errors.New("Google's adb tool is missing: download the SDK Platform-Tools (" + platformTools + "), unpack them and choose their folder")
 	}
-	run := func(show bool, args ...string) error {
-		c := toolCommand(context.Background(), adb, args...)
-		if show {
-			c.Stdout, c.Stderr = os.Stdout, os.Stderr
-			return c.Run()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() { // a copy of a gigabyte can be stopped, too
+		for ctx.Err() == nil {
+			if cancel() {
+				stop()
+			}
+			time.Sleep(200 * time.Millisecond)
 		}
-		if msg, err := c.CombinedOutput(); err != nil {
+	}()
+	run := func(args ...string) error {
+		c := toolCommand(ctx, adb, args...)
+		if msg, err := c.CombinedOutput(); ctx.Err() != nil {
+			return ctx.Err()
+		} else if err != nil {
 			return fmt.Errorf("adb %s: %v\n%s", args[0], err, tail(msg, 800))
 		}
 		return nil
 	}
 	if !exists(apkPath(root, abi)) {
-		return errors.New("there is no bin/mad2.apk yet: --build --android makes it")
+		return errors.New("the app is not made yet: press Make first (command line: --build --android)")
 	}
 	gd := findGameDir(root, cfg)
 	if gd == "" || !exists(filepath.Join(gd, "Mad2Demo.exe")) {
 		return errors.New("the phone gets the installed game: use Install in the launcher first, then choose that folder as the Game folder")
 	}
-	if err := run(false, "get-state"); err != nil {
+	if err := run("get-state"); err != nil {
 		return fmt.Errorf("no phone: switch on USB debugging on it, connect it, and allow this computer there (%v)", err)
 	}
 	env, err := launchEnv(root, cfg)
@@ -233,8 +242,8 @@ func toPhone(root, abi string, cfg Config) error {
 		}
 	}
 	sort.Slice(push, func(i, j int) bool { return push[i][1] < push[j][1] })
-	fmt.Println("installing the app")
-	if err := run(false, "install", "-r", apkPath(root, abi)); err != nil {
+	progress(0, "installing the app")
+	if err := run("install", "-r", apkPath(root, abi)); err != nil {
 		return err
 	}
 	batch := map[string][]string{} // folder on the phone: files (file by file, so that linked ones arrive as what they point to)
@@ -248,28 +257,39 @@ func toPhone(root, abi string, cfg Config) error {
 		order = append(order, d)
 	}
 	sort.Strings(order)
+	size := func(files []string) (n int64) {
+		for _, f := range files {
+			if st, err := os.Stat(f); err == nil {
+				n += st.Size()
+			}
+		}
+		return n
+	}
+	var total, done int64
 	for _, d := range order {
-		fmt.Printf("copying %s (%d files)\n", d, len(batch[d]))
-		if err := run(false, "shell", "mkdir", "-p", phoneFiles+"/"+d); err != nil {
+		total += size(batch[d])
+	}
+	for _, d := range order {
+		if err := run("shell", "mkdir", "-p", phoneFiles+"/"+d); err != nil {
 			return err
 		}
 		for l := batch[d]; len(l) > 0; {
-			n, size := min(len(l), 50), int64(0)
-			for _, f := range l[:n] {
-				if st, err := os.Stat(f); err == nil {
-					size += st.Size()
-				}
+			n, now := 1, size(l[:1])
+			for n < min(len(l), 50) && now < 100<<20 { // (progress moves after each of these)
+				now += size(l[n : n+1])
+				n++
 			}
-			if err := run(size > 50<<20, append(append([]string{"push", "--sync"}, l[:n]...), phoneFiles+"/"+d+"/")...); err != nil {
+			progress(int(done*100/max(1, total)), fmt.Sprintf("%.1f of %.1f GB, %s", float64(done)/1e9, float64(total)/1e9, d))
+			if err := run(append(append([]string{"push", "--sync"}, l[:n]...), phoneFiles+"/"+d+"/")...); err != nil {
 				return fmt.Errorf("copying %s: %v (is there enough space on the phone?)", d, err)
 			}
-			l = l[n:]
+			l, done = l[n:], done+now
 		}
 	}
 	// adb keeps the PC's file rights; the app is another user than adb
 	for _, d := range []string{"game", "input", "override", "extra", "settings.txt"} {
-		_ = run(false, "shell", "chmod", "-R", "a+rwX", phoneFiles+"/"+d)
+		_ = run("shell", "chmod", "-R", "a+rwX", phoneFiles+"/"+d)
 	}
-	fmt.Println("ready: start Mad2 Recomp on the phone (its log: " + phoneFiles + "/mad2.log)")
+	progress(100, "ready: start Mad2 Recomp on the phone")
 	return nil
 }

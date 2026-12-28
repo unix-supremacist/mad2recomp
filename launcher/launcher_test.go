@@ -163,6 +163,7 @@ func TestKeyboardNavigationAndPersistence(t *testing.T) {
 	u.handle(keyEv(scLeft)) // and back
 	u.handle(keyEv(scUp))   // -> Install
 	u.handle(keyEv(scUp))   // -> Install to
+	u.handle(keyEv(scUp))   // -> Android phone
 	u.handle(keyEv(scUp))   // -> Extra languages
 	u.handle(keyEv(scUp))   // -> First game level
 	u.handle(keyEv(scUp))   // -> First game

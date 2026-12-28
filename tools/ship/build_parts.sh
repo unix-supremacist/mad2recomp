@@ -59,6 +59,12 @@ cp -r $L/i686-w64-mingw32/lib $T/i686-w64-mingw32/; tar cf - -C $L --exclude=inc
 cp $L/LICENSE.TXT $T/licenses/LLVM-and-mingw-w64.txt; cp work/w64/COPYING.MinGW-w64-runtime.txt $T/licenses/mingw-w64-runtime.txt
 bsdtar -xOf dl/binutils-2.47.tar.xz binutils-2.47/COPYING3 > $T/licenses/binutils-GPL-3.txt
 
+# --- for the Android app: lld for the AppImage's clang too, and the part of the Android NDK that clang needs (an installed one: ANDROID_NDK_HOME)
+cp work/llvm-linux/bin/lld linux/toolchain/bin/ld.lld
+N=$ANDROID_NDK_HOME
+if [ -z "$N" ]; then curl -sfL -C - -o dl/ndk-r27c.zip https://dl.google.com/android/repository/android-ndk-r27c-linux.zip; unzip -q -o dl/ndk-r27c.zip -d work; N=$P/work/android-ndk-r27c; fi
+bash "$HERE/android_sysroot.sh" "$N" "$P/linux/toolchain" "$P/windows/toolchain"
+
 # --- sources of the LGPL and GPL parts, offered next to the release
 cp dl/vkd3d-2.0.tar.xz dl/vkd3d-1.18.tar.xz dl/binutils-2.47.tar.xz dl/wine-11.23.tar.xz dl/type2-runtime-20251108.tar.gz dl/fuse-3.15.0.tar.xz dl/squashfuse-0.5.2.tar.gz sources/; cp work/setup.sh work/vkd3d_linux.sh work/vkd3d_windows.sh sources/
 tar cJf sources/w64devkit-2.12.1-binutils-patches.tar.xz -C work/w64 Dockerfile src/binutils
