@@ -78,7 +78,7 @@ static const char *const ach_gn[] = { "Progression_Stage", "Jeep_Complete", "Rit
     "DF_Minigames_Minigolf_Hole_1", "DF_Minigames_Minigolf_Hole_2", "DF_Minigames_Minigolf_Hole_3",
     "VolcanoRave_BestDiff_Angel", "VolcanoRave_BestDiff_DanceLike", "VolcanoRave_BestDiff_Hulelam", "VolcanoRave_BestDiff_IkoIko", "VolcanoRave_BestDiff_Shango",
     "BestDifficulty_Diving", "BestDifficulty_Soccer", "BestDifficulty_HotDurian", "BestDifficulty_MusicalChairs", "BestDifficulty_JuicyJuicy", "BestDifficulty_Cardmatch", "BestDifficulty_VolcanoRave", "BestDifficulty_DrMelman", "BestDifficulty_AnimalChess",
-    "CompletedGoals", "GoalLists", "Monkey_CubeConfigs", "Monkey_ClothingConfigs", "Coins Spent", "start_point", "Save Point Island Fever", "Save_Point_P2L", "Save_game_Index_BNW", "Save_game_Index_PS", "Save_game_Index_RoP", "Save_game_Index_WC", "Save_game_Index_Mort" };
+    "CompletedGoals", "GoalLists", "Monkey_CubeConfigs", "Monkey_ClothingConfigs", "Coins Spent", "start_point", "Save Point Island Fever", "Save_Point_P2L", "Save_game_Index_BNW", "Save_game_Index_PS", "Save_game_Index_RoP", "Save_game_Index_WC", "Save_game_Index_Mort", "Wilds_Complete", "WG_Diving_Complete" };
 static const char *const ach_lv[19] = { 0, "01_IslandFever", "02_PrepareForLaunch", "03_BraveNewWild", "04_Waterhole", "05_PenguinSafari", "06_PlaneRepair", "07_RitesOfPassage", "08_JeepChase", "09_WooingGloria", "10_VolcanoRave", "11_MortsAdventures",
     "12_DamBusters", "13_Minigolf", "14_WaterCaves", "15_DrMelman", "16_MartyRace", "17_PenguinGetaway", "18_PrepareForLaunchPlane" };
 enum { ACH_GN = sizeof ach_gn / sizeof *ach_gn, ACH_G0 = ACH_GN + 36, ACH_G = ACH_G0 + 120 };      /* the last ones: what the shop sells (ach_words) */
@@ -252,9 +252,16 @@ static void ach_words(const char *arg) { char w[48]; for (const char *p = arg; (
 /* ---- a level from its start to its end. It begins with the first moment of play, but only when it was opened without a checkpoint (asked for or saved); it ends with the award of the game's script or, where there is none,
  * with the level that is opened next (the pause menu's way out leads to the map). */
 static struct { char lv[64]; int whole, begun, mirror, up, asked; double t0; } ach_run;
+/* Where the scripts of the level will begin: a chosen checkpoint (start_point, which they set back to 0) goes before the saved one. The number of the beginning is not always 0: 1 is right behind the first scene in some, and a level
+ * that has been finished has a number of its own, at its beginning again. */
+static int ach_sp;      /* start_point in the step before: the scripts may have taken it already */
 static int ach_fresh(const char *lv) {
-    static const struct { const char *lv, *save; } S[] = { { "IslandFever", "Save Point Island Fever" }, { "Prepare2Launch", "Save_Point_P2L" }, { "BraveNewWild", "Save_game_Index_BNW" }, { "penguins", "Save_game_Index_PS" }, { "RitesOfPassage", "Save_game_Index_RoP" }, { "Watercaves", "Save_game_Index_WC" }, { "Morts_Adventure", "Save_game_Index_Mort" } };
-    if (!ach_gready || !ach_go("start_point") || ach_gv("start_point")) return 0; for (unsigned i = 0; i < sizeof S / sizeof *S; i++) if (!strcasecmp(S[i].lv, lv) && ach_gv(S[i].save)) return 0; return 1; }
+    static const struct { const char *lv, *save; int lo, hi, again; } S[] = { { "IslandFever", "Save Point Island Fever", 0, 0, 0 }, { "Prepare2Launch", "Save_Point_P2L", 0, 0, 0 }, { "BraveNewWild", "Save_game_Index_BNW", 0, 0, 0 }, { "penguins", "Save_game_Index_PS", 0, 1, 0 },
+        { "penguins2", "Save_game_Index_PS", 0, 7, 0 }, { "RitesOfPassage", "Save_game_Index_RoP", 0, 1, 0 }, { "Watercaves", "Save_game_Index_WC", 0, 0, 5 }, { "Morts_Adventure", "Save_game_Index_Mort", 0, 1, 0 } };
+    if (!ach_gready || !ach_go("start_point")) return 0; int sp = ach_gv("start_point"); if (!sp) sp = ach_sp; int at = sp, k = -1;
+    for (unsigned i = 0; i < sizeof S / sizeof *S; i++) if (!strcasecmp(S[i].lv, lv)) { k = (int)i; if (sp <= 0) at = ach_gv(S[i].save); }
+    if (!strcasecmp(lv, "IslandFever") && sp == 1) at = 0; if (!strcasecmp(lv, "Prepare2Launch") && at >= 5 && at < 20) at = 0; if (!strcasecmp(lv, "BraveNewWild") && ach_gv("Wilds_Complete") > 0) at = 0; if (!strcasecmp(lv, "Wooing_Gloria")) at = sp > 1 || (!sp && ach_gv("WG_Diving_Complete") > 0);
+    int ok = k < 0 ? !at : (at >= S[k].lo && at <= S[k].hi) || (S[k].again && at == S[k].again); if (ach.lg) fprintf(stderr, "mad2-ach: %s will start at %d (chosen %d)%s\n", lv, at, sp, ok ? ": its beginning" : ""); return ok; }
 static const char *const ach_mlv[9] = { "IslandFever", "Prepare2Launch_Plane", "BraveNewWild", "penguins", "penguins2", "ConvoyChase", "RitesOfPassage", "Watercaves", "Wooing_Gloria" };
 static void ach_mirrored(const char *lv) {
     int plane = !strcasecmp(lv, "Prepare2Launch_Plane"); if (!ach_run.begun || !ach_run.mirror || (plane ? !ach_run.up : !ach_run.whole)) return; for (int i = 0; i < 9; i++) if (!strcasecmp(ach_mlv[i], lv)) ach_mark("mirror_story", i, lv); }
@@ -291,6 +298,7 @@ static void ach_watch(int play) {
         if (!all) base = hit; hit -= base;
         if (e && !end) {      /* the song is over */
             u32 r = ach_lo(AW_RAVE, "Current Track"), t = 0; for (u32 q = 0x20; r && q <= 0x24 && strncmp(ch_name(t), "Track_", 6); q += 4) t = ch_rd(r + q);
+            if (ach.lg) for (int i = 0; i < 2; i++) { u32 one = ach_actor(AW_DANCER, i), v = one ? ach_vo(one, "notes hit total") : 0, set = ach_lo(AW_RAVE, "Dancers"), l; int first = set && ach_list(ch_rd(set + 0x20), &l) > 0 && (rd32(l) == one || ch_rd(rd32(l) + 0x24) == one); if (v) fprintf(stderr, "mad2-ach: dancer <%s>: %d notes%s\n", ch_name(one), ach_num(rd32(v + 0x24)), first ? ", player 1" : ""); }
             if (ach.lg && r) fprintf(stderr, "mad2-ach: track %x: %x <%s> %x <%s> %x\n", r, rd32(r + 0x1c), ch_name(rd32(r + 0x20)), rd32(r + 0x20), ch_name(rd32(r + 0x24)), rd32(r + 0x24));
             if (ach.lg) fprintf(stderr, "mad2-ach: %s is over: %d of %d notes, difficulty %d, %d players\n", ch_name(t), hit, all, hard, ach_l_(AW_RAVE, "RAVE Players"));
             if (!strcmp(ch_name(t), "Track_Samba") && all > 0 && hit == all && hard >= 1 && ach_l_(AW_RAVE, "RAVE Players") == 1) ach_give(ach_find("samba_perfect"), "Samba"); }
@@ -354,7 +362,7 @@ static void mad2_ach_service(XCtx *c) {      /* before every handleEvents of the
     if (ach.dirty && mad2_game_clock != ach.saved && (ach.dirty > 1 || ach_tick % 300 == 0)) { ach.saved = mad2_game_clock; pthread_mutex_lock(&ach_mu); ach_save(); pthread_mutex_unlock(&ach_mu); }
     { static int done; const char *g = getenv("MAD2_ACH_GIVE"); if (g && !done && mad2_game_clock > 20) { done = 1; char b[400]; snprintf(b, sizeof b, "%s", g); for (char *q = strtok(b, ","); q; q = strtok(NULL, ",")) ach_give(ach_find(q), "a test"); } }
     if (!ach_gready || ach_foreign()) return; int play = mad2_in_play() && ach_tick > 180 && strncasecmp(mad2_cv_level, "title", 5);      /* (the title looks into every saved game) */
-    ach_watch(mad2_in_play() && strncasecmp(mad2_cv_level, "title", 5));
+    ach_sp = ach_gv("start_point"); ach_watch(mad2_in_play() && strncasecmp(mad2_cv_level, "title", 5));
     for (int i = 0; i < ach_mad2; i++) {
         struct ach *a = &ach_a[i]; if (!a->test || (a->when && !a->want)) continue;
         int own = a->test == ach_t_soccer || a->test == ach_t_juicy || a->test == ach_t_race || a->test == ach_t_diving || a->test == ach_t_clinic || a->test == ach_t_match || a->test == ach_t_golf || a->test == ach_t_banana || a->test == ach_t_pepper;      /* what lasts a moment is looked at in every step */

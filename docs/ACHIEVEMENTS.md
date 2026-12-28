@@ -41,16 +41,16 @@ What exactly counts:
 
 | | |
 |---|---|
-| Out of Africa | from the first moment of play in Welcome to Africa until The Watering Hole is opened, by the last scene or by leaving after a replay. Scenes count, the pause menu does not. From the start of the level: not from a checkpoint |
+| Out of Africa | from when Welcome to Africa has loaded until The Watering Hole is opened, by the last scene or by the way out in a replay. Scenes count, the pause menu does not. From the start of the level, not from a checkpoint; once the level is finished it always starts at its beginning |
 | Small but Swift | the same for Mort's Adventure, until the level is won |
-| Through the Looking Glass | nine parts, in any order: each level from its start to its end with Mirror Mode on in every moment of play. Prepare to Launch and the plane behind it are one part, Penguin Caper and Penguin Getaway two. Rites of Passage, Water Caves and Wooing Gloria have to be finished, leaving early does not count |
+| Through the Looking Glass | nine parts, in any order: each level from its start to its end with Mirror Mode on in every moment of play. Prepare to Launch and the plane behind it are one part, Penguin Caper and Penguin Getaway two. Rites of Passage, Water Caves and Wooing Gloria have to be finished, leaving early does not count. A saved game in which Rites of Passage or Wooing Gloria is finished opens them in another way: these two need a newer one, or Checkpoint Select in Wooing Gloria |
 | Goal Oriented | all 94 goals of the game in one saved game |
 | Four of a Kind | all 101 monkeys and all 1600 coins in each of the four saved games. Each is noted when it is loaded and played; one that is started anew has to be done again |
 | Good With Monkeys | is 101 now, with Pietro (Volcano Rave, Samba de Amigos). Who had it already keeps it |
 | Monkey Mosh Pit | 3 monkeys caught in songs on hard, over all. A monkey that is caught does not come back in that saved game, a new one has them again |
 | Samba King | one player, every note, normal or hard |
 | Mango Harvest, Fruit Stand, Doctor of the Century | counted over all saved games. The mangoes that the dodgeball game hands back do not count |
-| Cheat Sheet, Nothing to Declare | what can be bought. Cheats that Chaos Mode lends do not count, here and for He Cheated |
+| Cheat Sheet, Nothing to Declare | what can be bought. Cheats unlocked by their codes count as well. Cheats that Chaos Mode lends do not count, here and for He Cheated |
 | Monkey Stylist | every one of the 101 monkeys has something in its room or something on |
 | I Like to Move It | a song counts when it is finished, on medium or hard |
 | Smooth Slider | one player against the computer on hard, once on each of the three boards |

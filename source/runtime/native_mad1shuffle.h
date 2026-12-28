@@ -182,11 +182,11 @@ static void mad2_sb_voice(int who, int won) {
     else if (who > 5) snprintf(n, sizeof n, "goodshot_%s123", sb_voice_of[who]); else snprintf(n, sizeof n, "goodshot_%s%d", sb_voice_of[who], (last = (last + 1 + rand() % 2) % 3) + 1);
     mad2_sb_snd(n, 1, 0);
 }
-/* test: MAD2_SB_WHO="4,7": these two play. MAD2_SB_CPU="3,1": the computer plays red and blue, as well as this. MAD2_SB_AUTO="board points x:aim:power x:aim:power ..." plays by itself, the tosses again and again; ends in the winner's picture and starts anew after 6 s */
+/* test: MAD2_SB_WHO="4,7": these two play. MAD2_SB_CPU="3,1": the computer plays red and blue, as well as this. MAD2_SB_AUTO="board points x:aim:power x:aim:power ..." plays by itself, the tosses again and again; ends in the winner's picture and starts anew after 6 s. MAD2_SB_LEAD=N: red begins that game with N points */
 static int mad2_sb_auto(int *press) {
     static const char *e; static float t[32][3]; static int n = -1, b, pts, k; if (n < 0) { n = 0; e = getenv("MAD2_SB_AUTO"); int c = 0; if (e && sscanf(e, "%d %d%n", &b, &pts, &c) == 2) for (e += c; n < 32 && sscanf(e, "%f:%f:%f%n", t[n], t[n] + 1, t[n] + 2, &c) == 3; e += c) n++; }
     if (!n) return 0;
-    if (sb_u.ui == SBU_MENU) { if (sb_u.t > 4) sb_u.board = b % 3, sb_u.pts = pts, k = 0, mad2_sb_start(); return 1; }
+    if (sb_u.ui == SBU_MENU) { if (sb_u.t > 4) sb_u.board = b % 3, sb_u.pts = pts, k = 0, mad2_sb_start(), sb_g.score[0] = getenv("MAD2_SB_LEAD") ? atoi(getenv("MAD2_SB_LEAD")) : 0; return 1; }
     if (sb_u.cpu[!!sb_g.side] && sb_g.state < SBG_WIN) return 1;
     if (sb_g.state == SBG_AIM && sb_g.t > 1) { sb_g.x = t[k % n][0]; sb_g.aim = t[k % n][1]; *press = 1; }
     if (sb_g.state == SBG_POWER && sb_g.t > .4) { sb_g.state = SBG_RUN; sb_g.t = 0; sb_g.power = t[k % n][2]; k++; }

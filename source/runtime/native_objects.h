@@ -32,6 +32,13 @@ static void ob_look(u32 a) {
         for (int i = 0; i < mad2_ob.n; i++) if (mad2_ob.o[i].a == a) return;
         struct ob_one *o = &mad2_ob.o[mad2_ob.n++]; o->a = a; o->kind = ob_scripts[k].kind; o->id = rd32(a + 0xe4); memcpy(o->home, xrc_mem + a + CH_ORIGIN + 0x30, 12); return; }
 }
+/* a coin that the player gets in spite of the repulser (achievement). Its number becomes 1000 then; those of an earlier visit are marked when the level has begun, wherever the player is */
+static void ob_caught(const float *pl) {
+    if (!(mad2_ob.on >> OB_COIN & 1) || mad2_cv_lent[CV_COINREPULSER]) return;
+    for (int i = 0; i < mad2_ob.n; i++) { struct ob_one *o = &mad2_ob.o[i]; if (o->kind != OB_COIN || !t60_ok(o->a, 0x170)) continue; u32 id = rd32(o->a + 0xe4); const float *p = ob_at(o->a);
+        if (id == 1000 && o->id != 1000 && hypotf(p[0] - pl[0], p[2] - pl[2]) < 6) { extern void mad2_ach_repulsed(int); mad2_ach_repulsed(0); } o->id = id; }
+    static double at = -1; if (at < 0) { const char *e = getenv("MAD2_COIN_TEST"); at = e ? atof(e) : 1e9; } if (mad2_game_clock > at && mad2_game_clock < at + 2) for (int k = 0; k < 2; k++) for (int i = 0; i < mad2_ob.n; i++) if (mad2_ob.o[i].kind == OB_COIN && (k || ch_state(mad2_ob.o[i].a) < 2) && mad2_ob.o[i].id != 1000) { ob_put(mad2_ob.o[i].a, pl); return; }      /* test: from that second on a coin comes to the player */
+}
 static void ob_repulse(const float *pl, float dt) {
     static int lg = -1; if (lg < 0) lg = getenv("MAD2_OBJECT_LOG") ? atoi(getenv("MAD2_OBJECT_LOG")) : 0; static double next; int say = lg && mad2_game_clock >= next; if (say) next = mad2_game_clock + 1;
     if (say && lg > 1) { int t[OB_KINDS][5] = { { 0 } }; for (int i = 0; i < mad2_ob.n; i++) t[mad2_ob.o[i].kind][(unsigned)ch_state(mad2_ob.o[i].a) % 5]++;
@@ -40,7 +47,6 @@ static void ob_repulse(const float *pl, float dt) {
         struct ob_one *o = &mad2_ob.o[i]; if (!(mad2_ob.on >> o->kind & 1) || !t60_ok(o->a, 0x170)) continue;
         float p[3]; memcpy(p, ob_at(o->a), 12); float x = p[0] - pl[0], z = p[2] - pl[2], d = sqrtf(x * x + z * z); int moved = 0;
         if (say && lg > 1 && d < 12) fprintf(stderr, "mad2-objects: %s state %d, %.1f m away, %.1f above\n", ch_name(o->a), ch_state(o->a), d, p[1] - pl[1]);
-        if (o->kind == OB_COIN) { u32 id = rd32(o->a + 0xe4); if (id == 1000 && o->id != 1000 && !mad2_cv_lent[CV_COINREPULSER]) { extern void mad2_ach_repulsed(int); mad2_ach_repulsed(0); } o->id = id; }      /* 1000 = it was collected */
         if ((unsigned)ch_state(o->a) > 1) continue;
         if (d < OB_RANGE && fabsf(p[1] - pl[1]) < 6.f && d > ob_kind[o->kind].reach) {
             float s = ob_kind[o->kind].speed * dt / d; p[0] += x * s; p[2] += z * s; moved = 1;
@@ -94,6 +100,7 @@ static void mad2_ob_service(XCtx *c) {      /* before every handleEvents of the 
     if (!mad2_place_mgr) return;
     if (!mad2_ob.vec && !(mad2_ob.vec = guest_try_alloc(16))) return;
     if (mad2_ob.ask) { mad2_ob.ask = 0; if (mad2_in_play()) { mad2_ob.done = ob_shuffle(mad2_ob.seed); fprintf(stderr, "mad2-objects: %d objects changed places\n", mad2_ob.done); } if (!on) return; }
+    if (was && mad2_in_play()) { u32 q = ch_player(); if (q) ob_caught(ob_at(q)); }
     static int tick; if (!was || ++tick >= 60) { tick = 0; mad2_ob.n = 0; ch_walk(ob_look); }      /* (new ones come up, others end) */
     was = 1; u32 p = ch_player(); if (!p || dt <= 0 || !mad2_in_play()) return;
     ob_repulse(ob_at(p), dt > .1 ? .1f : (float)dt); was = on != 0;
