@@ -159,11 +159,14 @@ typedef struct {
 
     char category[64];
     int dump_done;
+    int which;               /* 0 = the recomp menu, 1 = the achievements, a window of their own */
+    u32 ach_sc; char ach_name[32]; volatile u32 armed; volatile int ach_pending, ach_close;      /* its key; opens and closes when a key is let go, so that the game never sees it */
     unsigned long long last_frame_ns;
     float fps;
 } Mad2MenuState;
 
 static Mad2MenuState g_menu;
+static struct { u16 b; s16 ly, ry; } mad2_ui_pad[4];      /* what the controllers hold, also while a menu keeps it from the game (native_xinput.h) */
 
 /* Lua modloader hooks (native_lua.h is included after native_menu.h). */
 static int mad2_lua_page_count(void);
@@ -178,7 +181,10 @@ static void mad2_lua_on_frame(u32 dev, u32 w, u32 h, double dt);
 static void mad2_mp_hud(u32 dev, u32 w, u32 h);          /* native_mad1play.h */
 static void mad2_sb_hud(u32 dev, u32 w, u32 h);          /* native_mad1shuffle.h */
 static void mad2_ach_hud(u32 dev, u32 w, u32 h, double dt);      /* native_achievements.h */
-static void mad2_ach_page(struct nk_context *ctx);
+static void mad2_ach_window(struct nk_context *ctx, int w, int h, float dt);
+static int mad2_ach_on(void);
+static void mad2_ach_key(u32 scancode, int down);
+static void mad2_ach_pad(u16 held, u16 pressed, float stick);
 static int mad2_lua_mod_count(void);
 static const char *mad2_lua_mod_id(int i);
 static const char *mad2_lua_mod_name(int i);
@@ -375,7 +381,8 @@ static void mad2_menu_init_ui(void) {
     nk_input_begin(&g_menu.ctx);
     snprintf(g_menu.category, sizeof g_menu.category, "%s", "Graphics");
     const char *page = getenv("MAD2_MENU_PAGE");
-    if (page && *page) snprintf(g_menu.category, sizeof g_menu.category, "%s", page);
+    if (page && !strcasecmp(page, "Achievements")) g_menu.which = 1;
+    else if (page && *page) snprintf(g_menu.category, sizeof g_menu.category, "%s", page);
 }
 
 /* ---- SDL event capture ------------------------------------------------- */
@@ -394,6 +401,14 @@ static bool SDLCALL mad2_menu_event_watch(void *userdata, SDL_Event *ev) {
     if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode == g_menu.toggle_sc) {
         if (!ev->key.repeat) g_menu.toggle_pending = 1;
         return true;
+    }
+    {   /* the achievements: Tab, and Esc closes them */
+        int k = ev->type == SDL_EVENT_KEY_DOWN || ev->type == SDL_EVENT_KEY_UP, here = g_menu.open && g_menu.which == 1; u32 sc = k ? (u32)ev->key.scancode : 0;
+        if (k && ((sc == g_menu.ach_sc && (!g_menu.open || here)) || (sc == SDL_SCANCODE_ESCAPE && here)) && mad2_ach_on()) {
+            if (ev->type == SDL_EVENT_KEY_UP) { if (g_menu.armed == sc) { g_menu.armed = 0; if (here) g_menu.ach_close = 1; else g_menu.ach_pending = 1; } }
+            else if (!ev->key.repeat) g_menu.armed = ev->key.mod & (SDL_KMOD_ALT | SDL_KMOD_CTRL | SDL_KMOD_GUI) ? 0 : sc;      /* (Alt+Tab is the desktop's) */
+            return true;
+        }
     }
     if (!g_menu.open) return true;
     Mad2MenuEv me;
@@ -470,7 +485,7 @@ static void mad2_menu_set_open(int open) {
     if (open) {
         mad2_menu_evq_clear();
         g_menu.toggle_pending = 0;
-        if (g_menu.start_text_input && mad2_native_window)
+        if (g_menu.start_text_input && mad2_native_window && !g_menu.which)
             g_menu.start_text_input((SDL_Window *)MAD2_SDLWIN);
         mad2_mouse_apply_capture();
         /* Seed Nuklear's pointer with the current SDL mouse position. */
@@ -493,6 +508,17 @@ static void mad2_menu_set_open(int open) {
         mad2_mouse_apply_capture();
         mad2_menu_log("menu closed\n");
     }
+}
+
+/* The achievements with a controller: Select opens and closes them, when it is let go; together with Start it belongs to others (igt_timer.lua). */
+static void mad2_menu_pad(void) {
+    static u16 was; static int sel, back; u16 b = 0; int ly = 0; for (int i = 0; i < 4; i++) { b |= mad2_ui_pad[i].b; if (abs(mad2_ui_pad[i].ly) > abs(ly)) ly = mad2_ui_pad[i].ly; if (abs(mad2_ui_pad[i].ry) > abs(ly)) ly = mad2_ui_pad[i].ry; }
+    u16 down = b & ~was, up = was & ~b; was = b; const int here = g_menu.open && g_menu.which == 1; if (!mad2_ach_on()) return;
+    if (down & 0x20) sel = 1; if (b & 0x10) sel = 0;
+    if (up & 0x20 && sel) { sel = 0; if (here) g_menu.ach_close = 1; else if (!g_menu.open) g_menu.ach_pending = 1; }
+    if (!here) { back = 0; return; }
+    if (down & 0x2000) back = 1; if (up & 0x2000 && back) back = 0, g_menu.ach_close = 1;
+    mad2_ach_pad(b, down, abs(ly) < 8000 ? 0 : ly / 32767.f);
 }
 
 /* ---- key parsing ------------------------------------------------------- */
@@ -558,6 +584,7 @@ static void mad2_menu_on_device(u32 dev, u32 w, u32 h) {
             pthread_mutex_init(&g_menu.ev_mu, NULL);
             mad2_menu_init_sdl();
             g_menu.toggle_sc = mad2_menu_parse_key(getenv("MAD2_MENU_KEY"), g_menu.toggle_name, sizeof g_menu.toggle_name);
+            { const char *k = getenv("MAD2_ACH_KEY"); g_menu.ach_sc = mad2_menu_parse_key(k && *k ? k : "tab", g_menu.ach_name, sizeof g_menu.ach_name); }
             mad2_menu_init_ui();
             mad2_d3d_dedupe_reset();
             mad2_menu_log("overlay ready: toggle=%s (sc=%u)\n", g_menu.toggle_name, g_menu.toggle_sc);
@@ -953,7 +980,6 @@ static void mad2_menu_build_ui(struct nk_context *ctx, int screen_w, int screen_
         int ncat = 0;
         cats[ncat++] = "Graphics";
         cats[ncat++] = "Mods";
-        cats[ncat++] = "Achievements";
         int npages = mad2_lua_page_count();
         for (int i = 0; i < npages && ncat < MAD2_MENU_MAX_CATEGORIES - 5; i++)
             if (mad2_lua_page_active(i)) cats[ncat++] = mad2_lua_page_title(i);
@@ -977,7 +1003,6 @@ static void mad2_menu_build_ui(struct nk_context *ctx, int screen_w, int screen_
         if (nk_group_begin(ctx, "content", NK_WINDOW_BORDER)) {
             if (!strcmp(g_menu.category, "Graphics")) mad2_menu_render_graphics(ctx);
             else if (!strcmp(g_menu.category, "Mods")) mad2_menu_render_mods(ctx);
-            else if (!strcmp(g_menu.category, "Achievements")) mad2_ach_page(ctx);
             else if (!strcmp(g_menu.category, "Runtime")) mad2_menu_render_runtime(ctx);
             else if (!strcmp(g_menu.category, "Diagnostics")) mad2_menu_render_diagnostics(ctx);
             else if (!strcmp(g_menu.category, "Help")) mad2_menu_render_help(ctx);
@@ -1382,8 +1407,12 @@ static void mad2_menu_on_endscene(u32 dev) {
     if (g_menu.enabled != 1) return;
     if (g_menu.toggle_pending) {
         g_menu.toggle_pending = 0;
-        mad2_menu_set_open(!g_menu.open);
+        int swap = g_menu.open && g_menu.which; if (swap) mad2_menu_set_open(0); g_menu.which = 0;
+        mad2_menu_set_open(swap || !g_menu.open);
     }
+    mad2_menu_pad();
+    if (g_menu.ach_pending) { g_menu.ach_pending = g_menu.ach_close = 0; if (!g_menu.open) { g_menu.which = 1; mad2_menu_set_open(1); } }
+    if (g_menu.ach_close) { g_menu.ach_close = 0; if (g_menu.which == 1) mad2_menu_set_open(0); }
     if (!g_menu.open) return;
     if (!g_menu.ui_ready || !g_menu.dev) return;
     if (!g_menu.gfx_ready) {
@@ -1394,10 +1423,11 @@ static void mad2_menu_on_endscene(u32 dev) {
     Mad2MenuEv evs[64];
     unsigned n;
     while ((n = mad2_menu_evq_drain(evs, 64)) > 0)
-        for (unsigned i = 0; i < n; i++) mad2_menu_feed_event(&g_menu.ctx, &evs[i]);
+        for (unsigned i = 0; i < n; i++) if (g_menu.which && evs[i].type == MAD2_MEV_KEY) mad2_ach_key(evs[i].scancode, evs[i].down); else mad2_menu_feed_event(&g_menu.ctx, &evs[i]);
 
     nk_input_end(&g_menu.ctx);
-    mad2_menu_build_ui(&g_menu.ctx, (int)(w / g_menu.scale), (int)(h / g_menu.scale));
+    if (g_menu.which) mad2_ach_window(&g_menu.ctx, (int)(w / g_menu.scale), (int)(h / g_menu.scale), (float)dt);
+    else mad2_menu_build_ui(&g_menu.ctx, (int)(w / g_menu.scale), (int)(h / g_menu.scale));
     mad2_menu_draw(&g_menu.ctx, dev, w, h);
     nk_input_begin(&g_menu.ctx);
 }

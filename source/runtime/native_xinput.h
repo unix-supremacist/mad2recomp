@@ -621,6 +621,11 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
         mad2_xi_put16(state + 8, (u16)mad2_xi_inv16(mad2_xi_lds16(state + 8)));
         mad2_xi_put16(state + 12, (u16)mad2_xi_inv16(mad2_xi_lds16(state + 12)));
     }
+    if (apply_overrides) {      /* Select belongs to the achievements (native_menu.h): the game itself only has debugging on it. MAD2_ACH_PAD=0 leaves it alone */
+        static int own = -1; if (own < 0) { const char *e = getenv("MAD2_ACH_PAD"); own = !(e && *e == '0'); } u16 bm; memcpy(&bm, state + 4, 2);
+        mad2_ui_pad[index & 3].b = own ? bm : bm & ~0x20; mad2_ui_pad[index & 3].ly = mad2_xi_lds16(state + 10); mad2_ui_pad[index & 3].ry = mad2_xi_lds16(state + 14);
+        if (own && mad2_ach_on() && g_menu.enabled == 1) mad2_xi_put16(state + 4, bm & (u16)~0x20);
+    }
     if (mad2_menu_is_open()) memset(state + 4, 0, 12);   /* overlay owns input while open */
     {   /* First Game Moves: on a ledge A/B/X/Y belong to the move; a button stays hidden until it is let go (native_mad1moves.h) */
         extern u16 mad2_m1_pad[4], mad2_m1_hide[4]; extern int mad2_m1_hold; u16 bm; memcpy(&bm, state + 4, 2); mad2_m1_pad[index & 3] = bm;

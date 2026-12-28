@@ -289,6 +289,7 @@ static void mad2_mad1_shuffle(void) {
           tf = t < 9 ? t : 0; }
         if (g->events & SBE_ADD) { char c[12] = "chaching"; if (g->gain > 1) snprintf(c, sizeof c, "chaching%d", g->gain > 5 ? 5 : g->gain); mad2_sb_snd(c, .9f, 0); }
         { static int zone; int n = g->state == SBG_SLIDE || g->state == SBG_SHOW ? sbg_counts(g, g->now) : 0; if (g->events & SBE_TOSS) zone = 0; if (n && n != zone) mad2_sb_snd("chachingscoreareas", .7f, 0), zone = n; }          /* over the next field */
+        if (g->events & SBE_WIN && !sb_u.cpu[0] && sb_u.cpu[1] == 3 && !g->won) { extern void mad2_ach_shuffle(int); mad2_ach_shuffle(g->board); }
         if (g->events & SBE_WIN) mad2_sb_snd("victorymusic", 1, 0), mad2_sb_voice(sb_u.who[g->won], 1);
         if (g->events & SBE_REST) {
             int n = sbg_counts(g, g->now);          /* only what it is really worth: by the first game's rule that is nothing behind a puck of the other side */

@@ -13,7 +13,7 @@ enum { OB_COIN, OB_MONKEY, OB_DURIAN, OB_CUB, OB_FRUIT, OB_KINDS };
 static const struct { const char *script; int kind; } ob_scripts[] = { { "Generic_Coin.ai", OB_COIN }, { "MonkeyPickup.ai", OB_MONKEY }, { "Veggie5.ai", OB_DURIAN }, { "RoP_Cub.ai", OB_CUB }, { "Pepper.ai", OB_FRUIT }, { "Marty_GrassPickup.ai", OB_FRUIT } };
 static const struct { int cheat, magnet; float speed, reach; int leash; } ob_kind[OB_KINDS] = {      /* reach: from here on it is caught (a coin slides to the player from 7 feet on by itself) */
     { CV_COINREPULSER, CV_COINMAGNET, 8.f, 2.2f, 1 }, { CV_MONKEYREPULSER, CV_MONKEYMAGNET, 8.f, 1.6f, 1 }, { CV_DURIANREPULSER, CV_DURIAN, 4.f, 1.f, 0 }, { CV_CUBREPULSER, CV_CUBMAGNET, 3.f, 1.2f, 0 }, { CV_FRUITREPULSER, CV_FRUITMAGNET, 8.f, 1.2f, 1 } };
-static struct { struct ob_one { u32 a; int kind; float home[3]; } o[OB_MAX]; int n, on; unsigned loads; u32 mgr, vec; volatile int ask, done; unsigned seed; } mad2_ob;      /* ask: a shuffle is wanted; done: how many changed places in the last one */
+static struct { struct ob_one { u32 a; int kind; u32 id; float home[3]; } o[OB_MAX]; int n, on; unsigned loads; u32 mgr, vec; volatile int ask, done; unsigned seed; } mad2_ob;      /* ask: a shuffle is wanted; done: how many changed places in the last one */
 
 /* a level is being played: no title, no menu, not paused, no scene */
 static int g_mouse_capture_want;
@@ -30,7 +30,7 @@ static void ob_look(u32 a) {
     const char *s = ch_base(ch_name(ch_rd(a + CH_SCRIPT))); if (!*s) return;
     for (unsigned k = 0; k < sizeof ob_scripts / sizeof *ob_scripts; k++) if (!strcasecmp(s, ob_scripts[k].script)) {
         for (int i = 0; i < mad2_ob.n; i++) if (mad2_ob.o[i].a == a) return;
-        struct ob_one *o = &mad2_ob.o[mad2_ob.n++]; o->a = a; o->kind = ob_scripts[k].kind; memcpy(o->home, xrc_mem + a + CH_ORIGIN + 0x30, 12); return; }
+        struct ob_one *o = &mad2_ob.o[mad2_ob.n++]; o->a = a; o->kind = ob_scripts[k].kind; o->id = rd32(a + 0xe4); memcpy(o->home, xrc_mem + a + CH_ORIGIN + 0x30, 12); return; }
 }
 static void ob_repulse(const float *pl, float dt) {
     static int lg = -1; if (lg < 0) lg = getenv("MAD2_OBJECT_LOG") ? atoi(getenv("MAD2_OBJECT_LOG")) : 0; static double next; int say = lg && mad2_game_clock >= next; if (say) next = mad2_game_clock + 1;
@@ -40,6 +40,7 @@ static void ob_repulse(const float *pl, float dt) {
         struct ob_one *o = &mad2_ob.o[i]; if (!(mad2_ob.on >> o->kind & 1) || !t60_ok(o->a, 0x170)) continue;
         float p[3]; memcpy(p, ob_at(o->a), 12); float x = p[0] - pl[0], z = p[2] - pl[2], d = sqrtf(x * x + z * z); int moved = 0;
         if (say && lg > 1 && d < 12) fprintf(stderr, "mad2-objects: %s state %d, %.1f m away, %.1f above\n", ch_name(o->a), ch_state(o->a), d, p[1] - pl[1]);
+        if (o->kind == OB_COIN) { u32 id = rd32(o->a + 0xe4); if (id == 1000 && o->id != 1000 && !mad2_cv_lent[CV_COINREPULSER]) { extern void mad2_ach_repulsed(int); mad2_ach_repulsed(0); } o->id = id; }      /* 1000 = it was collected */
         if ((unsigned)ch_state(o->a) > 1) continue;
         if (d < OB_RANGE && fabsf(p[1] - pl[1]) < 6.f && d > ob_kind[o->kind].reach) {
             float s = ob_kind[o->kind].speed * dt / d; p[0] += x * s; p[2] += z * s; moved = 1;

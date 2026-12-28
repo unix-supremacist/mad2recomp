@@ -11,19 +11,19 @@
 #define NATIVE_ACHIEVEMENTS_H
 #include <time.h>
 #define ACH_MAX 512
-struct ach { const char *id, *name, *text; int points, award; int (*test)(const char *arg, int *have, int *want); const char *arg; long long when; int have, want, mod; };      /* mod: made by a mod; its have/want are the mod's */
+struct ach { const char *id, *name, *text; int points, award; int (*test)(const char *arg, int *have, int *want); const char *arg; long long when; int have, want, mod, m1; long long keep; };      /* mod: made by a mod; its have/want are the mod's. m1: of the first game's minigames, only listed with the player's copy of it. keep: a count or a set of bits that no saved game knows, kept in the file */
 static struct ach ach_a[ACH_MAX]; static volatile int ach_n; static int ach_mad2;      /* the first ach_mad2 are the game's own */
 static pthread_mutex_t ach_mu = PTHREAD_MUTEX_INITIALIZER;
 static struct { int off, notices, lg, dirty, ready; double saved; char file[1200]; char *others; } ach = { .notices = 1 };
 static struct { int q[ACH_MAX]; volatile int in, out; double t; } ach_q;      /* waiting to be shown */
 
-/* ---- the file: "id <tab> seconds since 1970 <tab> have <tab> want", 0 seconds = not yet; lines of mods that are not there today are kept as they are */
+/* ---- the file: "id <tab> seconds since 1970 <tab> have <tab> want <tab> keep", 0 seconds = not yet; lines of mods that are not there today are kept as they are */
 static int ach_find(const char *id) { for (int i = 0; i < ach_n; i++) if (!strcmp(ach_a[i].id, id)) return i; return -1; }
 static void ach_path(void) {
     const char *e = getenv("MAD2_ACH_FILE"); if (e && *e) { snprintf(ach.file, sizeof ach.file, "%s", e); return; }
     char d[1100]; mad2_save_dir(d, sizeof d); snprintf(ach.file, sizeof ach.file, "%s/achievements.txt", d);
 }
-static void ach_take(struct ach *a, const char *line) { long long w = 0; int h = 0, n = 0; if (sscanf(line, "%lld\t%d\t%d", &w, &h, &n) >= 1) { a->when = w; if (a->mod) { a->have = h; if (n > 0) a->want = n; } } }
+static void ach_take(struct ach *a, const char *line) { long long w = 0, k = 0; int h = 0, n = 0; if (sscanf(line, "%lld\t%d\t%d\t%lld", &w, &h, &n, &k) >= 1) { a->when = w; a->keep = k; if (a->mod) { a->have = h; if (n > 0) a->want = n; } } }
 static char *ach_line(const char *id) {      /* the line of an id nobody has asked for yet */
     size_t n = strlen(id); for (char *p = ach.others; p && *p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : 0) if (!strncmp(p, id, n) && p[n] == '\t') return p; return 0;
 }
@@ -35,7 +35,7 @@ static void ach_load(void) {
 static void ach_save(void) {      /* with ach_mu held; written beside it and renamed, so that a crash leaves the old one */
     char t[1210]; snprintf(t, sizeof t, "%s.new", ach.file); FILE *f = fopen(t, "wb"); if (!f) { static int once; if (!once++) fprintf(stderr, "mad2-ach: cannot write %s\n", t); return; }
     fprintf(f, "# achievements: id, when (seconds since 1970), how far\n#notices\t%d\n", ach.notices);
-    for (int i = 0; i < ach_n; i++) if (ach_a[i].when || (ach_a[i].mod && ach_a[i].have)) fprintf(f, "%s\t%lld\t%d\t%d\n", ach_a[i].id, ach_a[i].when, ach_a[i].have, ach_a[i].want);
+    for (int i = 0; i < ach_n; i++) if (ach_a[i].when || ach_a[i].keep || (ach_a[i].mod && ach_a[i].have)) fprintf(f, "%s\t%lld\t%d\t%d\t%lld\n", ach_a[i].id, ach_a[i].when, ach_a[i].have, ach_a[i].want, ach_a[i].keep);
     for (char *p = ach.others; p && *p; ) { char *e = strchr(p, '\n'); size_t n = e ? (size_t)(e - p) : strlen(p); char id[80]; size_t k = strcspn(p, "\t\n"); if (*p != '#' && k && k < n && k < sizeof id) { memcpy(id, p, k); id[k] = 0; if (ach_find(id) < 0) fprintf(f, "%.*s\n", (int)n, p); } p = e ? e + 1 : 0; }
     int bad = fflush(f) || ferror(f); if (fclose(f) || bad) { remove(t); return; }
 #ifdef _WIN32
@@ -49,6 +49,18 @@ static int ach_give(int i, const char *why) {      /* 1 = it is new */
     if (fresh) fprintf(stderr, "mad2-ach: unlocked \"%s\" (%s)\n", ach_a[i].name, why);
     return fresh;
 }
+/* What only counts from now on (ach_t_count: a number, ach_t_bits: a set of things, each once). Reports of the game's thread */
+static int ach_t_count(const char *arg, int *have, int *want), ach_t_bits(const char *arg, int *have, int *want);
+static void ach_init(void);
+static struct ach *ach_self;      /* the one whose test runs */
+static void ach_show(struct ach *a) { int bits = a->test == ach_t_bits; if (!bits && a->test != ach_t_count) return; a->want = atoi(a->arg); a->have = bits ? __builtin_popcountll((unsigned long long)a->keep) : (int)a->keep; if (a->have > a->want) a->have = a->want; }
+static void ach_keep(const char *id, long long keep, const char *why) {
+    int i = ach_find(id); if (i < 0 || ach.off) return; struct ach *a = &ach_a[i]; if (a->when || a->keep == keep) return; a->keep = keep; ach_show(a);
+    if (ach.lg) fprintf(stderr, "mad2-ach: %s: %d of %d (%s)\n", id, a->have, a->want, why); if (a->want > 0 && a->have >= a->want) ach_give(i, why); else ach.dirty = 1 + (a->test == ach_t_bits);
+}
+static void ach_add(const char *id, int n, const char *why) { int i = ach_find(id); if (i >= 0) ach_keep(id, ach_a[i].keep + n, why); }
+static void ach_mark(const char *id, int bit, const char *why) { int i = ach_find(id); if (i >= 0) ach_keep(id, ach_a[i].keep | 1ll << bit, why); }
+static int ach_hidden(const struct ach *a) { static int have = -1; if (have < 0) { const char *r = getenv("MAD2_MAD1RAVE"), *s = getenv("MAD2_MAD1SHUFFLE"); have = (r && *r) || (s && *s); } return a->m1 && !have && !a->when; }
 /* A mod's: also again after the mod was loaded anew. Returns its number or -1 */
 static int ach_define(const char *id, const char *name, const char *text, int points, int want) {
     if (!*id || strlen(id) > 70 || strpbrk(id, "\t\r\n #")) return -1;
@@ -65,32 +77,33 @@ static const char *const ach_gn[] = { "Progression_Stage", "Jeep_Complete", "Rit
     "SavedStats_LongestFall", "SavedStats_CutscenesWatched", "SavedStats_CutscenesSkipped", "best_for_9", "MonkeyIDs", "Minigame Launch Mode", "Goal Failed", "Tournament Mode Active", "option_bonusHoles_disable", "DF_Minigames_Minigolf_Stop",
     "DF_Minigames_Minigolf_Hole_1", "DF_Minigames_Minigolf_Hole_2", "DF_Minigames_Minigolf_Hole_3",
     "VolcanoRave_BestDiff_Angel", "VolcanoRave_BestDiff_DanceLike", "VolcanoRave_BestDiff_Hulelam", "VolcanoRave_BestDiff_IkoIko", "VolcanoRave_BestDiff_Shango",
-    "BestDifficulty_Diving", "BestDifficulty_Soccer", "BestDifficulty_HotDurian", "BestDifficulty_MusicalChairs", "BestDifficulty_JuicyJuicy", "BestDifficulty_Cardmatch", "BestDifficulty_VolcanoRave", "BestDifficulty_DrMelman", "BestDifficulty_AnimalChess" };
+    "BestDifficulty_Diving", "BestDifficulty_Soccer", "BestDifficulty_HotDurian", "BestDifficulty_MusicalChairs", "BestDifficulty_JuicyJuicy", "BestDifficulty_Cardmatch", "BestDifficulty_VolcanoRave", "BestDifficulty_DrMelman", "BestDifficulty_AnimalChess",
+    "CompletedGoals", "GoalLists", "Monkey_CubeConfigs", "Monkey_ClothingConfigs", "Coins Spent", "start_point", "Save Point Island Fever", "Save_Point_P2L", "Save_game_Index_BNW", "Save_game_Index_PS", "Save_game_Index_RoP", "Save_game_Index_WC", "Save_game_Index_Mort" };
 static const char *const ach_lv[19] = { 0, "01_IslandFever", "02_PrepareForLaunch", "03_BraveNewWild", "04_Waterhole", "05_PenguinSafari", "06_PlaneRepair", "07_RitesOfPassage", "08_JeepChase", "09_WooingGloria", "10_VolcanoRave", "11_MortsAdventures",
     "12_DamBusters", "13_Minigolf", "14_WaterCaves", "15_DrMelman", "16_MartyRace", "17_PenguinGetaway", "18_PrepareForLaunchPlane" };
-enum { ACH_GN = sizeof ach_gn / sizeof *ach_gn, ACH_G = ACH_GN + 36 };
+enum { ACH_GN = sizeof ach_gn / sizeof *ach_gn, ACH_G0 = ACH_GN + 36, ACH_G = ACH_G0 + 120 };      /* the last ones: what the shop sells (ach_words) */
 static struct { char name[48]; u32 o, s; } ach_g[ACH_G]; static volatile int ach_gready, ach_gbusy;
-static u32 ach_vt_value, ach_vt_set, ach_vt_check, ach_vt_assign, ach_vt_flow, ach_vt_script, ach_f_platform, ach_f_award;
+static u32 ach_vt_value, ach_vt_set, ach_vt_check, ach_vt_assign, ach_vt_flow, ach_vt_script, ach_f_platform, ach_f_award, ach_vt_place;
 static void *ach_gscan(void *x) {
     (void)x; u32 top = g_heap_top - 0x100u; int found = 0;
     for (u32 a = 0x80000000u; a < top && ach_vt_value; a += 4) {
         u32 v = rd32(a); if (v != ach_vt_value && v != ach_vt_set) continue; u32 s = rd32(a + 8); if (s < 0x80000000u || s >= top) continue; const char *n = (const char *)xrc_mem + s;
         if (!memchr(n, 0, 48)) continue;
-        for (int i = 0; i < ACH_G; i++) if (!ach_g[i].o && !strcmp(n, ach_g[i].name)) { ach_g[i].s = s; __sync_synchronize(); ach_g[i].o = a; found++; }
+        for (int i = 0; i < ACH_G; i++) if (!ach_g[i].o && *ach_g[i].name && !strcmp(n, ach_g[i].name)) { ach_g[i].s = s; __sync_synchronize(); ach_g[i].o = a; found++; }
     }
-    if (ach.lg) { fprintf(stderr, "mad2-ach: %d of %d variables of the saved game found\n", found, ACH_G); for (int i = 0; i < ACH_G; i++) if (!ach_g[i].o) fprintf(stderr, "mad2-ach: no %s\n", ach_g[i].name); }
+    if (ach.lg) { fprintf(stderr, "mad2-ach: %d of %d variables of the saved game found\n", found, ACH_G); for (int i = 0; i < ACH_G; i++) if (!ach_g[i].o && *ach_g[i].name) fprintf(stderr, "mad2-ach: no %s\n", ach_g[i].name); }
     ach_gready = 1; ach_gbusy = 0; return NULL;
 }
 static u32 ach_go(const char *name) {      /* the object; 0 = not there */
-    for (int i = 0; i < ACH_G; i++) if (!strcmp(ach_g[i].name, name)) { u32 o = ach_g[i].o; if (!o) return 0; if (o < g_heap_top - 0x40u && rd32(o + 8) == ach_g[i].s) return o; ach_gready = 0; return 0; }
+    for (int i = 0; i < ACH_G; i++) if (*ach_g[i].name && !strcmp(ach_g[i].name, name)) { u32 o = ach_g[i].o; if (!o) return 0; if (o < g_heap_top - 0x40u && rd32(o + 8) == ach_g[i].s) return o; ach_gready = 0; return 0; }
     return 0;
 }
 static int ach_num(u32 v) { float f; memcpy(&f, &v, 4); s32 i = (s32)v; if (i > -(1 << 20) && i < 1 << 20) return i; return f == f && fabsf(f) < 1e9f ? (int)floorf(f) : 0; }      /* a variable holds an int or a float */
 static int ach_gv(const char *name) { u32 o = ach_go(name); return o ? ach_num(rd32(o + 0x24)) : 0; }
 
 /* ---- the scripts of the level: the checks to open, and those the tests look into */
-enum { AW_SOCCER, AW_HIPPO, AW_RACE, AW_RACER, AW_DIVE, AW_GOLF, AW_CLINIC, AW_MATCH, AW_MONKEY, AW_GLORIA, AW_N };
-static const char *const ach_ws[AW_N] = { "Soccer Master NEW GOALIES.ai", "HippoMaster.ai", "RaceController.ai", "EnemyRacer.ai", "Diving_BoardPlacement_QuickPlayMaster.ai", "golfBall_havok.ai", "DR_MEL_UI_controls.ai", "Match_Card_Game.ai", "MonkeyGallery_Monkey.ai", "Player_Gloria.ai" };
+enum { AW_SOCCER, AW_HIPPO, AW_RACE, AW_RACER, AW_DIVE, AW_GOLF, AW_CLINIC, AW_MATCH, AW_MONKEY, AW_GLORIA, AW_ALEX, AW_DODGE, AW_RAVE, AW_DANCER, AW_N };
+static const char *const ach_ws[AW_N] = { "Soccer Master NEW GOALIES.ai", "HippoMaster.ai", "RaceController.ai", "EnemyRacer.ai", "Diving_BoardPlacement_QuickPlayMaster.ai", "golfBall_havok.ai", "DR_MEL_UI_controls.ai", "Match_Card_Game.ai", "MonkeyGallery_Monkey.ai", "Player_Gloria.ai", "Player_Alex.ai", "RoP_DodgeballMaster.ai", "Rave_TrackReader.ai", "Rave_Dancer.ai" };
 #define AW_MAX 128
 static struct { u32 a[AW_MAX]; int n; u32 script; } ach_w[AW_N];
 static struct { u32 s, name; } ach_seen[2048]; static int ach_nseen; static struct { int scripts, awards, opened; char what[400]; } ach_l;
@@ -127,7 +140,7 @@ static u32 ach_actor(int w, int k) { u32 a = k < ach_w[w].n ? ach_w[w].a[k] : 0;
 static u32 ach_vo(u32 a, const char *name) { u32 d; int n = a ? ach_list(rd32(a + CH_VARS), &d) : 0; for (int i = 0; i < n; i++) { u32 v = rd32(d + 4 * i); if (v && !strcmp(ch_name(v), name)) return v; } return 0; }      /* a variable of the script itself */
 static int ach_v(int w, const char *name) { u32 o = ach_vo(ach_actor(w, 0), name); return o ? ach_num(rd32(o + 0x24)) : 0; }
 static u32 ach_in(u32 p, const char *name, int depth) {      /* the variable of the level that this operand of a step means */
-    if (p < 0x80000000u || !t60_ok(p, 0x28)) return 0; if (rd32(p) == ach_vt_value || rd32(p) == ach_vt_set) return !strcmp(ch_name(p), name) ? p : 0; if (depth > 3) return 0;
+    if (p < 0x80000000u || !t60_ok(p, 0x28)) return 0; if (rd32(p) == ach_vt_value || rd32(p) == ach_vt_set || (ach_vt_place && rd32(p) == ach_vt_place)) return !strcmp(ch_name(p), name) ? p : 0; if (depth > 3) return 0;
     if (rd32(p + 8) >= 0x80000000u) { u32 r = ach_in(rd32(p + 8), name, depth + 1); return r ? r : ach_in(rd32(p + 0x10), name, depth + 1); }
     u32 d; int n = ach_list(p, &d); for (int i = 0; i < n && i < 8; i++) { u32 r = ach_in(rd32(d + 4 * i), name, depth + 1); if (r) return r; } return 0;
 }
@@ -151,9 +164,11 @@ static int ach_t_hole(const char *arg, int *have, int *want) { (void)arg; if (ac
 static int ach_t_nine(const char *arg, int *have, int *want) { (void)arg; (void)have; (void)want; u32 o = ach_go("best_for_9"); int v = o ? ach_num(rd32(o + 0x24)) : 27; return v > 8 && v < 27; }      /* 27 is what it begins with */
 static int ach_t_scenes(const char *arg, int *have, int *want) { *want = atoi(arg); *have = ach_gv("SavedStats_CutscenesWatched") - ach_gv("SavedStats_CutscenesSkipped"); return *have >= *want; }
 static int ach_t_arcade(const char *arg, int *have, int *want) { (void)arg; *want = 0; *have = 0; for (int i = 0; i < ACH_GN; i++) if (!strncmp(ach_gn[i], "BestDifficulty_", 15)) { ++*want; *have += ach_gv(ach_gn[i]) >= 3; } return *have == *want; }
-static int ach_t_monkeys(const char *arg, int *have, int *want) {      /* 100 places, -1 = still free; each number once (before a game is loaded they are all 0) */
+static int ach_pietro(void) { u32 o = mad2_cv[CV_PIETRO].obj; int v = o ? (int)rd32(o + 0x24) : 0; return v > 0 && v < 3; }
+static int ach_t_monkeys(const char *arg, int *have, int *want) {      /* 100 places, -1 = still free; each number once (before a game is loaded they are all 0). The 101st, Pietro, has a variable of its own: the saved game has no place for it (Duty Free puts number 100 into the list while the gallery is open: not counted there) */
     u32 o = ach_go("MonkeyIDs"), d; int n = o ? ach_list(ch_rd(o + 0x20), &d) : 0; unsigned char seen[128] = { 0 }; *want = atoi(arg); *have = 0;
-    for (int i = 0; i < n; i++) { u32 v = rd32(d + 4 * i); int id = v ? (int)ch_rd(v + 0x24) : -1; if (id >= 0 && id < 128 && !seen[id]) { seen[id] = 1; ++*have; } }
+    for (int i = 0; i < n; i++) { u32 v = rd32(d + 4 * i); int id = v ? (int)ch_rd(v + 0x24) : -1; if (id >= 0 && id < 100 && !seen[id]) { seen[id] = 1; ++*have; } }
+    if (*have && ach_pietro()) ++*have;
     return *have >= *want;
 }
 static int ach_t_coins(const char *arg, int *have, int *want) {      /* "2,18" or "1-18": by the numbers of ach_lv */
@@ -206,22 +221,104 @@ static int ach_t_any(int w, const char *a, const char *b) { for (int i = 0; i < 
 static int ach_t_banana(const char *arg, int *have, int *want) { (void)arg; (void)have; (void)want; return ach_t_any(AW_MONKEY, "eating banana", 0); }
 static int ach_t_pepper(const char *arg, int *have, int *want) { (void)arg; (void)have; (void)want; return ach_t_any(AW_GLORIA, "got pepper", "pepper charge state"); }
 
+static int ach_t_count(const char *arg, int *have, int *want) { *want = atoi(arg); *have = (int)ach_self->keep; return *have >= *want; }
+static int ach_t_bits(const char *arg, int *have, int *want) { *want = atoi(arg); *have = __builtin_popcountll((unsigned long long)ach_self->keep); return *have >= *want; }
+/* everything in one saved game, all four of them: one that has been started anew since does not count any more */
+static int ach_t_saves(const char *arg, int *have, int *want) {
+    (void)arg; int h, w, s = mad2_cv_open_slot; if (s >= 0 && s < 4) { int full = ach_t_monkeys("101", &h, &w) && ach_t_coins("1-18", &h, &w); long long k = full ? ach_self->keep | 1ll << s : ach_self->keep & ~(1ll << s); if (k != ach_self->keep) ach_self->keep = k, ach.dirty = 2; }
+    *want = 4; *have = __builtin_popcountll((unsigned long long)ach_self->keep); return *have == 4; }
+/* the game keeps the number of every goal that was reached, in a list as long as the list of the goals */
+static int ach_t_goals(const char *arg, int *have, int *want) { (void)arg; u32 o = ach_go("CompletedGoals"), d; int n = o ? ach_list(ch_rd(o + 0x20), &d) : 0; *want = n; *have = 0; for (int i = 0; i < n; i++) { u32 v = rd32(d + 4 * i); if (v && ch_rd(v + 0x24)) ++*have; } return n > 40 && *have == n; }
+/* the gallery: 8 numbers for the room of each monkey (0 = which room, 1 to 6 = what stands in it, 7 = the door while it is missing), 3 for its clothes (1 hat, 2 neck) */
+static int ach_t_gallery(const char *arg, int *have, int *want) {
+    (void)arg; *want = 101; *have = 0; u32 a = ach_go("Monkey_CubeConfigs"), b = ach_go("Monkey_ClothingConfigs"), m = ach_go("MonkeyIDs"), da, db, dm; unsigned char seen[101] = { 0 };
+    if (!a || !b || !m || ach_list(ch_rd(a + 0x20), &da) < 808 || ach_list(ch_rd(b + 0x20), &db) < 303) return 0; int n = ach_list(ch_rd(m + 0x20), &dm);
+    for (int i = 0; i <= n; i++) { u32 v = i < n ? rd32(dm + 4 * i) : 0; int id = i == n ? ach_pietro() ? 100 : -1 : v ? (int)ch_rd(v + 0x24) : -1, on = 0; if (id < 0 || id >= (i == n ? 101 : 100) || seen[id]) continue; seen[id] = 1;
+        for (int k = 1; k < 7; k++) on |= ach_num(ch_rd(rd32(da + 4 * (id * 8 + k)) + 0x24)) > 0; for (int k = 1; k < 3; k++) on |= ach_num(ch_rd(rd32(db + 4 * (id * 3 + k)) + 0x24)) > 0; *have += on; }
+    return *have >= 101; }
+/* what Duty Free and the pause menu sell (tools/content/pausepage.py, build_shop.py); 0 = not bought, 1 = off, 2 = on */
+#define ACH_CHEATS "Cheat_Marty_SprintJuice DF_Invincible_Alex DF_Invincible_Gloria DF_Invincible_Marty DF_Gloria_Pepper_Charge DF_Giant_Frogs DF_Gloria_swims_backwards DF_Invisible_Zooster DF_Alex_Fast_Mango " \
+    "Cheat_GiantMangoes Cheat_Penguin_Mangoes DF_Gloria_Buttbounce Cheat_Debug_FixThePlane Cheat_Debug_VolcanoRave Cheat_Debug_Upwarp Cheat_MirrorMode Cheat_Switcher Cheat_CoinMagnet Cheat_MonkeyMagnet Cheat_DurianMagnet Cheat_CubMagnet Cheat_FruitMagnet Cheat_CoinRepulser Cheat_MonkeyRepulser Cheat_DurianRepulser Cheat_CubRepulser Cheat_FruitRepulser Cheat_FreeCam Cheat_AlexClaws Cheat_MartyKick Cheat_SkipMonkeys Cheat_MortMangoes Cheat_PalMort DF_Minigames_Minigolf_Stop Cheat_Golf72Stop Cheat_GolfStopNow Cheat_Mad1Moves_Alex Cheat_Mad1Moves_Marty Cheat_Mad1Moves_Gloria Cheat_Mad1Moves_Melman Cheat_GiveCoins"
+#define ACH_GOODS "DF_Monkey_Gallery DF_Photo_Album DF_Video_1 DF_Video_2 DF_Video_4 DF_Video_5 DF_Alex_Foam_Finger DF_Alex_Fruit_Hat DF_Gloria_Snorkel DF_Gloria_Swimwear DF_Marty_Sunglasses DF_Marty_Hat DF_Melman_Witchdoctor " \
+    "DF_Melman_Clockhead DF_MotoMoto_Mustache DF_Julien_Crown Cheat_Hat_Skipper Cheat_Hat_Private Cheat_Hat_Kowalski Cheat_Hat_Rico DF_Minigames_Diving_Extra_1 DF_Minigames_Diving_Extra_2 DF_Minigames_Minigolf_Hole_1 " \
+    "DF_Minigames_Minigolf_Hole_2 DF_Minigames_Minigolf_Hole_3 DF_Minigames_Animal_Chess_SunTzu DF_Minigames_Volcano_Rave_Song_1 DF_Minigames_Volcano_Rave_Song_2 DF_Minigames_Volcano_Rave_Song_3 " \
+    "DF_Minigames_Volcano_Rave_Song_4 DF_Minigames_CardMatch_Extra_1"
+static const char *ach_word(const char *p, char *w, size_t n) { while (*p == ' ') p++; size_t k = strcspn(p, " "); if (!k) return NULL; snprintf(w, n, "%.*s", (int)k, p); return p + k; }
+static int ach_lent(const char *name) { for (int i = 0; i < cl_n; i++) if (cl[i].on && !strcmp(cl[i].name, name)) return 1; return 0; }
+static int ach_t_bought(const char *arg, int *have, int *want) { char w[48]; *have = *want = 0; for (const char *p = arg; (p = ach_word(p, w, sizeof w)); ) { int v = ach_gv(w); ++*want; *have += v >= 1 && v <= 2 && !ach_lent(w); } return *have == *want; }
+static int ach_t_cheat(const char *arg, int *have, int *want) { char w[48]; (void)have; (void)want; for (const char *p = arg; (p = ach_word(p, w, sizeof w)); ) if (ach_gv(w) == 2 && !ach_lent(w)) return 1; return 0; }
+static void ach_words(const char *arg) { char w[48]; for (const char *p = arg; (p = ach_word(p, w, sizeof w)); ) { int i = ACH_G0, k; for (k = 0; k < i; k++) if (!strcmp(ach_g[k].name, w)) break; if (k < i) continue; while (i < ACH_G && *ach_g[i].name && strcmp(ach_g[i].name, w)) i++; if (i < ACH_G) snprintf(ach_g[i].name, sizeof ach_g[i].name, "%s", w); else fprintf(stderr, "mad2-ach: no room for %s\n", w); } }
+
+/* ---- a level from its start to its end. It begins with the first moment of play, but only when it was opened without a checkpoint (asked for or saved); it ends with the award of the game's script or, where there is none,
+ * with the level that is opened next (the pause menu's way out leads to the map). */
+static struct { char lv[64]; int whole, begun, mirror, up, asked; double t0; } ach_run;
+static int ach_fresh(const char *lv) {
+    static const struct { const char *lv, *save; } S[] = { { "IslandFever", "Save Point Island Fever" }, { "Prepare2Launch", "Save_Point_P2L" }, { "BraveNewWild", "Save_game_Index_BNW" }, { "penguins", "Save_game_Index_PS" }, { "RitesOfPassage", "Save_game_Index_RoP" }, { "Watercaves", "Save_game_Index_WC" }, { "Morts_Adventure", "Save_game_Index_Mort" } };
+    if (!ach_gready || !ach_go("start_point") || ach_gv("start_point")) return 0; for (unsigned i = 0; i < sizeof S / sizeof *S; i++) if (!strcasecmp(S[i].lv, lv) && ach_gv(S[i].save)) return 0; return 1; }
+static const char *const ach_mlv[9] = { "IslandFever", "Prepare2Launch_Plane", "BraveNewWild", "penguins", "penguins2", "ConvoyChase", "RitesOfPassage", "Watercaves", "Wooing_Gloria" };
+static void ach_mirrored(const char *lv) {
+    int plane = !strcasecmp(lv, "Prepare2Launch_Plane"); if (!ach_run.begun || !ach_run.mirror || (plane ? !ach_run.up : !ach_run.whole)) return; for (int i = 0; i < 9; i++) if (!strcasecmp(ach_mlv[i], lv)) ach_mark("mirror_story", i, lv); }
+static void ach_ended(const char *lv, double limit, const char *id) {
+    if (!ach_run.begun || !ach_run.whole) return; double t = ach_clock - ach_run.t0; fprintf(stderr, "mad2-ach: %s from start to end in %.2f s\n", lv, t); if (t < limit) ach_give(ach_find(id), "in time"); }
+static void ach_newlevel(const char *now) {      /* ach_clock is still the one of the level that is left */
+    const char *old = ach_run.lv; int went = strcasecmp(old, now), up = 0;
+    if (ach.lg && *old) fprintf(stderr, "mad2-ach: %s -> %s after %.1f s%s%s\n", old, now, ach_run.begun ? ach_clock - ach_run.t0 : 0, ach_run.whole ? ", from its start" : "", ach_run.mirror ? ", mirrored" : "");
+    if (!strcasecmp(old, "BraveNewWild") && !strcasecmp(now, "Waterhole")) { ach_ended(old, 120, "africa_speedrun"); ach_mirrored(old); }
+    if (!strcasecmp(old, "penguins") && !strcasecmp(now, "penguins2")) ach_mirrored(old);
+    if (!strcasecmp(now, "Prepare2Launch_Plane")) up = ach_run.begun && ach_run.mirror && (went ? !strcasecmp(old, "Prepare2Launch") && ach_run.whole : ach_run.up);      /* one level in two files */
+    snprintf(ach_run.lv, sizeof ach_run.lv, "%s", now); ach_run.whole = ach_fresh(now); ach_run.begun = 0; ach_run.mirror = 1; ach_run.up = up; ach_run.t0 = 0;
+}
+static void ach_award(int n) {
+    static const struct { int n; const char *lv; } L[] = { { 1, "IslandFever" }, { 2, "Prepare2Launch_Plane" }, { 5, "penguins2" }, { 6, "ConvoyChase" }, { 7, "RitesOfPassage" }, { 9, "Watercaves" }, { 10, "Wooing_Gloria" }, { 8, "Morts_Adventure" } };
+    for (unsigned i = 0; i < sizeof L / sizeof *L; i++) if (L[i].n == n && !strcasecmp(L[i].lv, ach_run.lv)) { if (n == 8) ach_ended(ach_run.lv, 120, "mort_speedrun"); else ach_mirrored(ach_run.lv); }
+}
+void mad2_ach_repulsed(int monkey) { ach_give(ach_find(monkey ? "monkey_repulsed" : "coin_repulsed"), "caught it anyway"); }      /* native_objects.h */
+void mad2_ach_shuffle(int board) { ach_init(); ach_mark("shuffleboard_hard", board, "shuffleboard"); }      /* native_mad1shuffle.h: the computer has lost on Hard */
+void mad2_ach_rave(int song) { ach_init(); ach_mark("lemur_rave_songs", song, "Lemur Rave"); }      /* native_mad1play.h: 0 to 4 the first game's songs, 5 to 9 this game's */
+/* What has to be seen in the very step */
+static void ach_watch(int play) {
+    static int level, mango, cured, caught, end, coins, gifts, monkeys, slot; static unsigned long warps; static double paid = -99, given = -99; int fresh = level != ach_level; level = ach_level;
+    if (fresh) mango = -1, cured = 0, caught = 0, end = 0, monkeys = -1;
+    if (play) { if (!ach_run.begun) { ach_run.begun = 1; ach_run.t0 = ach_clock; if (ach.lg) fprintf(stderr, "mad2-ach: %s begins%s\n", ach_run.lv, ach_run.whole ? " at its start" : " somewhere in it"); } if (!mad2_cv_on(CV_MIRROR) || ach_lent("Cheat_MirrorMode")) ach_run.mirror = 0; }
+    if (mad2_oob.n_warps > warps) ach_give(ach_find("upwarp"), "upwarp"); warps = mad2_oob.n_warps;
+    if (ach_actor(AW_ALEX, 0) && ach_lo(AW_ALEX, "Alex_MangoCount")) {
+        int v = ach_l_(AW_ALEX, "Alex_MangoCount"), back = ach_actor(AW_DODGE, 0) && v == ach_v(AW_DODGE, "RememberedMangoCount") && v - mango != 5;      /* the dodgeball game takes them all away and gives them back */
+        if (mango >= 0 && v > mango && !back && v - mango <= 100) ach_add("mangos_500", v - mango, "mangoes"); mango = v; int i = ach_find("mangos_300"); if (i >= 0 && v > ach_a[i].keep) ach_keep("mangos_300", v, "mangoes at once"); }
+    if (ach_actor(AW_CLINIC, 0)) { int v = ach_l_(AW_CLINIC, "Achievement Counter"); if (v > cured && v < 1000) ach_add("patients_100", v - cured, "patients"); cured = v; }
+    if (ach_actor(AW_RAVE, 0)) {
+        u32 m = ach_vo(ach_actor(AW_RAVE, 0), "got monkey"); int c = m && ch_rd(m + 0x24) != 0, e = ach_v(AW_RAVE, "end timer"), hard = ach_l_(AW_RAVE, "Difficulty"); if (c && !caught && hard == 2) ach_add("rave_monkeys", 1, "a monkey on hard"); caught = c;
+        static int base; int all = ach_v(AW_RAVE, "total song beats"), hit = 0; u32 set = ach_lo(AW_RAVE, "Dancers"), d; if (set && ach_list(ch_rd(set + 0x20), &d) > 0) { u32 one = rd32(d), h = one ? ach_vo(one, "notes hit total") : 0; if (one && !h) h = ach_vo(ch_rd(one + 0x24), "notes hit total"); if (h) hit = ach_num(rd32(h + 0x24)); }      /* the first one is player 1 */
+        if (!all) base = hit; hit -= base;
+        if (e && !end) {      /* the song is over */
+            u32 r = ach_lo(AW_RAVE, "Current Track"), t = 0; for (u32 q = 0x20; r && q <= 0x24 && strncmp(ch_name(t), "Track_", 6); q += 4) t = ch_rd(r + q);
+            if (ach.lg && r) fprintf(stderr, "mad2-ach: track %x: %x <%s> %x <%s> %x\n", r, rd32(r + 0x1c), ch_name(rd32(r + 0x20)), rd32(r + 0x20), ch_name(rd32(r + 0x24)), rd32(r + 0x24));
+            if (ach.lg) fprintf(stderr, "mad2-ach: %s is over: %d of %d notes, difficulty %d, %d players\n", ch_name(t), hit, all, hard, ach_l_(AW_RAVE, "RAVE Players"));
+            if (!strcmp(ch_name(t), "Track_Samba") && all > 0 && hit == all && hard >= 1 && ach_l_(AW_RAVE, "RAVE Players") == 1) ach_give(ach_find("samba_perfect"), "Samba"); }
+        end = e; }
+    {   /* the shop takes 99 coins, and the cheat is there */
+        int s = ach_gv("Coins Spent"), g = ach_gv("Cheat_GiveCoins"); if (s - coins >= 99 && s - coins <= 100) paid = mad2_game_clock; if (g >= 1 && gifts < 1) given = mad2_game_clock; coins = s; gifts = g; if (fabs(paid - given) < 3 && paid > 0) { ach_give(ach_find("give_coins"), "bought"); paid = -99; } }
+    if (ach_tick % 8 == 0 && play) { int n, w; ach_t_monkeys("101", &n, &w); if (monkeys >= 0 && slot == mad2_cv_open_slot && n == monkeys + 1 && mad2_cv_on(CV_MONKEYREPULSER) && !ach_lent("Cheat_MonkeyRepulser")) mad2_ach_repulsed(1); monkeys = n; slot = mad2_cv_open_slot; }
+}
+
 /* MAD2_ACH_VARS="Player_Gloria.ai:got pepper=1@1800;...": test, that variable of the script (or of the level, when the script has none of that name) once, at that step of the level */
 static void ach_testvars(void) {
     static const char *e; static int known; if (!known) { known = 1; e = getenv("MAD2_ACH_VARS"); } if (!e) return;
     for (const char *p = e; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : 0) {
         char f[64], n[64]; int v, at; if (sscanf(p, "%63[^:;]:%63[^=;]=%d@%d", f, n, &v, &at) != 4 || at != ach_tick) continue;
+        if (!strcmp(f, "list")) { char *q = strchr(n, '/'), g[64]; if (!q) continue; snprintf(g, sizeof g, "%.*s", (int)(q - n), n); int first = atoi(q + 1), step = strchr(q + 1, '/') ? atoi(strchr(q + 1, '/') + 1) : 0; u32 o = ach_go(g), d; int c = o ? ach_list(ch_rd(o + 0x20), &d) : 0, k = 0; for (int i = first; i < c; i += step ? step : c) { u32 e2 = rd32(d + 4 * i); if (e2) wr32(e2 + 0x24, (u32)(v == -1 ? k : v)), k++; } fprintf(stderr, "mad2-ach: test, %d of %d entries of %s\n", k, c, g); continue; }      /* "list:Monkey_CubeConfigs/1/8=3@900": entry 1, 9, 17 ...; -1 = 0, 1, 2 ... */
         for (int w = 0; w < AW_N; w++) if (!strcasecmp(f, ach_ws[w])) { u32 o = ach_vo(ach_actor(w, 0), n); if (!o) o = ach_lo(w, strdup(n)); fprintf(stderr, "mad2-ach: test, %s of %s at %x = %d\n", n, f, o, v); if (o) wr32(o + 0x24, (u32)v); }
     }
 }
 /* ---- at work */
 static void ach_setup(void) {
     static const struct ach own[] = {
-#define A(id, name, text, points, award, test, arg) { id, name, text, points, award, test, arg, 0, 0, 0, 0 },
+#define A(id, name, text, points, award, test, arg) { id, name, text, points, award, test, arg, 0, 0, 0, 0, 0, 0 },
+#define M(id, name, text, points, test, arg) { id, name, text, points, 0, test, arg, 0, 0, 0, 0, 1, 0 },
 #include "native_achlist.h"
 #undef A
+#undef M
     };
-    const char *e = getenv("MAD2_ACH"), *l = getenv("MAD2_ACH_LOG"); ach.off = e && *e == '0'; ach.lg = l ? atoi(l) : 0; memcpy(ach_a, own, sizeof own); ach_n = ach_mad2 = sizeof own / sizeof *own; ach_path(); ach_load(); ach.ready = 1;
+    const char *e = getenv("MAD2_ACH"), *l = getenv("MAD2_ACH_LOG"); ach.off = e && *e == '0'; ach.lg = l ? atoi(l) : 0; memcpy(ach_a, own, sizeof own); ach_n = ach_mad2 = sizeof own / sizeof *own; ach_path(); ach_load(); for (int i = 0; i < ach_n; i++) ach_show(&ach_a[i]); ach.ready = 1;
 }
 static void ach_init(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, ach_setup); }
 static int ach_foreign(void) {      /* the first game's levels are played inside this game's */
@@ -230,33 +327,38 @@ static int ach_foreign(void) {      /* the first game's levels are played inside
 }
 void mad2_ach_set(u32 n) {      /* a script has set System.Game Achievement */
     ach_init(); if (ach.off || !n || ach_foreign()) return; if (ach.lg) fprintf(stderr, "mad2-ach: the game gives number %u\n", n);
-    for (int i = 0; i < ach_mad2; i++) if (ach_a[i].award == (int)n) { char w[32]; snprintf(w, sizeof w, "the game, %u", n); ach_give(i, w); }
+    ach_award((int)n); for (int i = 0; i < ach_mad2; i++) if (ach_a[i].award == (int)n) { char w[32]; snprintf(w, sizeof w, "the game, %u", n); ach_give(i, w); }
 }
 static void mad2_ach_service(XCtx *c) {      /* before every handleEvents of the main loop, on the game's thread */
     static unsigned loads; static u32 mgr, seen; static double was; ach_init(); if (ach.off) return; ch_init();
     if (!ach_vt_script) {
         const char *S = "ScriptInfoLib.dll"; static const char *const g[8] = { "??_7ValueInfo@TFBScriptInfo@Gap@@6B@", "??_7ScriptSet@TFBScriptInfo@Gap@@6B@", "??_7OpCheckValue@TFBScriptInfo@Gap@@6B@", "??_7OpSetValue@TFBScriptInfo@Gap@@6B@", "??_7OpFlow@TFBScriptInfo@Gap@@6B@",
             "?getPlatformToVariant@System@TFBScriptInfo@Gap@@ABEPBVigMetaObject@Core@3@AAVScriptVariant@23@@Z", "?setAchievementFromVariant@System@TFBScriptInfo@Gap@@AAE_NABVScriptVariant@23@@Z", "??_7ScriptInfo@TFBScriptInfo@Gap@@6B@" };
+        ach_vt_place = mad2_oob_export(S, "??_7PlacementReference@TFBScriptInfo@Gap@@6B@");
         u32 *to[8] = { &ach_vt_value, &ach_vt_set, &ach_vt_check, &ach_vt_assign, &ach_vt_flow, &ach_f_platform, &ach_f_award, &ach_vt_script }; for (int i = 0; i < 8; i++) if (!(*to[i] = mad2_oob_export(S, g[i]))) { fprintf(stderr, "mad2-ach: no %s\n", g[i]); ach.off = 1; return; }
-        for (int i = 0; i < ACH_G; i++) if (i < ACH_GN) snprintf(ach_g[i].name, sizeof ach_g[i].name, "%s", ach_gn[i]); else snprintf(ach_g[i].name, sizeof ach_g[i].name, "%s_%s", ach_lv[1 + (i - ACH_GN) / 2], (i - ACH_GN) & 1 ? "CoinValue" : "Coin_Collected");
+        for (int i = 0; i < ACH_G0; i++) if (i < ACH_GN) snprintf(ach_g[i].name, sizeof ach_g[i].name, "%s", ach_gn[i]); else snprintf(ach_g[i].name, sizeof ach_g[i].name, "%s_%s", ach_lv[1 + (i - ACH_GN) / 2], (i - ACH_GN) & 1 ? "CoinValue" : "Coin_Collected");
+        ach_words(ACH_CHEATS); ach_words(ACH_GOODS);
     }
     if (loads != (unsigned)mad2_cv_loads || mgr != mad2_place_mgr) {      /* another level */
         if (ach.lg && ach_l.scripts) fprintf(stderr, "mad2-ach: left a level with %d scripts, %d awards (%s ), %d checks opened\n", ach_l.scripts, ach_l.awards, ach_l.what, ach_l.opened);
-        loads = (unsigned)mad2_cv_loads; mgr = mad2_place_mgr; ach_level++; ach_tick = 0; ach_nseen = ach_nlvv = 0; memset(&ach_l, 0, sizeof ach_l); for (int i = 0; i < AW_N; i++) ach_w[i].n = 0; ach_clock = 0; was = mad2_game_clock; return;
+        loads = (unsigned)mad2_cv_loads; mgr = mad2_place_mgr; { char l[96]; pthread_mutex_lock(&mad2_cv_lvl_mu); snprintf(l, sizeof l, "%s", mad2_cv_level); pthread_mutex_unlock(&mad2_cv_lvl_mu); if (ach_run.asked != (int)loads) { ach_run.asked = (int)loads; ach_newlevel(l); } } ach_level++; ach_tick = 0; ach_nseen = ach_nlvv = 0; memset(&ach_l, 0, sizeof ach_l); for (int i = 0; i < AW_N; i++) ach_w[i].n = 0; ach_clock = 0; was = mad2_game_clock; return;
     }
     if (!mad2_place_mgr || !mad2_ch.ready || seen == t60_ticks) return; seen = t60_ticks; ach_tick++;
     { double now = mad2_game_clock; if (now > was && now < was + 1 && !mad2_paused()) ach_clock += now - was; was = now; }
     if (ach_tick < 60 ? ach_tick % 4 == 1 : ach_tick % 60 == 0) { ch_sp = (c->esp - 0x800) & ~15u; int o = ach_l.scripts; for (int i = 0; i < AW_N; i++) ach_w[i].n = 0; ch_walk(ach_look); if (ach.lg && o != ach_l.scripts) fprintf(stderr, "mad2-ach: %s: %d scripts, %d awards (%s ), %d checks opened\n", mad2_cv_level, ach_l.scripts, ach_l.awards, ach_l.what, ach_l.opened); }
     if (ach.lg > 1 && ach_tick % 300 == 0) ach_say();
+    if (ach.lg > 1 && ach_tick % 900 == 0) { for (int i = 0; i < ach_n; i++) if (ach_a[i].want > 1) fprintf(stderr, "mad2-ach:  %s %d/%d%s\n", ach_a[i].id, ach_a[i].have, ach_a[i].want, ach_a[i].when ? " unlocked" : "");
+        u32 o = ach_go("GoalLists"), d; int n = o ? ach_list(ch_rd(o + 0x20), &d) : 0; fprintf(stderr, "mad2-ach:  GoalLists has %d entries:", n); for (int i = 0; i < n; i++) fprintf(stderr, " <%s>", ch_name(rd32(d + 4 * i))); fputc('\n', stderr); }
     ach_testvars();
     if (!ach_gready && !ach_gbusy && ach_tick > 120) { static int tries; if (tries++ < 20) { ach_gbusy = 1; for (int i = 0; i < ACH_G; i++) ach_g[i].o = 0; pthread_t t; if (pthread_create(&t, NULL, ach_gscan, NULL)) ach_gbusy = 0; else pthread_detach(t); } }
-    if (ach.dirty && mad2_game_clock != ach.saved && ach_tick % 300 == 0) { ach.saved = mad2_game_clock; pthread_mutex_lock(&ach_mu); ach_save(); pthread_mutex_unlock(&ach_mu); }
+    if (ach.dirty && mad2_game_clock != ach.saved && (ach.dirty > 1 || ach_tick % 300 == 0)) { ach.saved = mad2_game_clock; pthread_mutex_lock(&ach_mu); ach_save(); pthread_mutex_unlock(&ach_mu); }
     { static int done; const char *g = getenv("MAD2_ACH_GIVE"); if (g && !done && mad2_game_clock > 20) { done = 1; char b[400]; snprintf(b, sizeof b, "%s", g); for (char *q = strtok(b, ","); q; q = strtok(NULL, ",")) ach_give(ach_find(q), "a test"); } }
     if (!ach_gready || ach_foreign()) return; int play = mad2_in_play() && ach_tick > 180 && strncasecmp(mad2_cv_level, "title", 5);      /* (the title looks into every saved game) */
+    ach_watch(mad2_in_play() && strncasecmp(mad2_cv_level, "title", 5));
     for (int i = 0; i < ach_mad2; i++) {
         struct ach *a = &ach_a[i]; if (!a->test || (a->when && !a->want)) continue;
         int own = a->test == ach_t_soccer || a->test == ach_t_juicy || a->test == ach_t_race || a->test == ach_t_diving || a->test == ach_t_clinic || a->test == ach_t_match || a->test == ach_t_golf || a->test == ach_t_banana || a->test == ach_t_pepper;      /* what lasts a moment is looked at in every step */
-        if (own ? a->when != 0 : !play || (ach_tick + i) % 32) continue; int h = 0, n = 0, ok = a->test(a->arg, &h, &n); if (n > 0) a->have = h > n ? n : h, a->want = n; if (ok && !a->when) ach_give(i, "looked up");
+        if (own ? a->when != 0 : !play || (ach_tick + i) % 32) continue; ach_self = a; int h = 0, n = 0, ok = a->test(a->arg, &h, &n); if (n > 0) a->have = h > n ? n : h, a->want = n; if (ok && !a->when) ach_give(i, "looked up");
     }
 }
 /* ---- for mods: the table `achievements` (docs/MODS.md) */
@@ -341,17 +443,42 @@ static void ach_row(struct nk_context *ctx, const struct ach *a) {
     y += lh + 2; for (const char *s = a->text; *s && lines-- > 0; y += lh) { const char *e = ach_wrap(f, s, tw, &l); nk_draw_text(cv, nk_rect(r.x + left, y, tw + 4, f->height), s, l, f, none, a->when ? nk_rgb(205, 208, 214) : nk_rgb(140, 140, 140)); s = e; }
     if (bar) { float full = wide - left - 12, part = full * (a->have > a->want ? a->want : a->have) / a->want; nk_fill_rect(cv, nk_rect(r.x + left, y + 3, full, 4), 2, nk_rgb(28, 28, 28)); if (part > 0) nk_fill_rect(cv, nk_rect(r.x + left, y + 3, part, 4), 2, nk_rgb(150, 130, 70)); }
 }
-static void mad2_ach_page(struct nk_context *ctx) {
-    ach_init(); static int show; int have = 0, pts = 0, all = 0, mods = 0, n = ach_n; for (int i = 0; i < n; i++) { all += ach_a[i].points; if (ach_a[i].when) have++, pts += ach_a[i].points; }
+/* The window: Tab or Select (native_menu.h). Its keys and buttons only come here */
+static struct { int show; float y, vel, step; nk_uint ox; unsigned char key[512]; } ach_ui;
+static int mad2_ach_on(void) { ach_init(); return !ach.off; }
+static void ach_notices(int on) { pthread_mutex_lock(&ach_mu); ach.notices = on; ach_save(); pthread_mutex_unlock(&ach_mu); }
+static void ach_tab(int d) { ach_ui.show = (ach_ui.show + d + 3) % 3; ach_ui.y = 0; }
+static void mad2_ach_key(u32 sc, int down) {
+    if (sc >= 512) return; int first = down && !ach_ui.key[sc]; ach_ui.key[sc] = (unsigned char)down; if (!down) return;
+    if (sc == SDL_SCANCODE_PAGEUP) ach_ui.step -= .85f; else if (sc == SDL_SCANCODE_PAGEDOWN) ach_ui.step += .85f; else if (sc == SDL_SCANCODE_HOME) ach_ui.y = 0; else if (sc == SDL_SCANCODE_END) ach_ui.y = 1e6f;
+    if (!first) return; if (sc == SDL_SCANCODE_LEFT || sc == SDL_SCANCODE_A || sc == SDL_SCANCODE_Q) ach_tab(-1); else if (sc == SDL_SCANCODE_RIGHT || sc == SDL_SCANCODE_D || sc == SDL_SCANCODE_E) ach_tab(1); else if (sc == SDL_SCANCODE_N) ach_notices(!ach.notices);
+}
+static void mad2_ach_pad(u16 held, u16 pressed, float stick) {      /* D-pad and either stick, LB / RB, Y */
+    ach_ui.vel = stick ? -stick : held & 1 ? -1 : held & 2 ? 1 : 0; if (pressed & 0x104) ach_tab(-1); if (pressed & 0x208) ach_tab(1); if (pressed & 0x8000) ach_notices(!ach.notices);
+}
+static void mad2_ach_window(struct nk_context *ctx, int sw, int sh, float dt) {
+    ach_init(); int have = 0, pts = 0, all = 0, mods = 0, first = 0, n = ach_n, total = 0, quit = 0; for (int i = 0; i < n; i++) if (!ach_hidden(&ach_a[i])) { total++; all += ach_a[i].points; if (ach_a[i].when) have++, pts += ach_a[i].points; }
     if (!g_menu.cup_tex && g_menu.scale > 0) { int k = (int)floorf(30 * g_menu.scale + .5f); unsigned char *px = malloc((size_t)k * k * 4); if (px) { ui_cup(px, k); if (!g_lua.dev) g_lua.dev = g_menu.dev; g_menu.cup_tex = mad2_lua_create_rgba_texture(k, k, px); free(px); } }
-    char b[400]; nk_layout_row_dynamic(ctx, 22, 1); snprintf(b, sizeof b, "%d of %d unlocked, %d of %d points", have, n, pts, all); nk_label_colored(ctx, b, NK_TEXT_LEFT, nk_rgb(255, 215, 90));
-    { nk_size v = (nk_size)have; nk_layout_row_dynamic(ctx, 12, 1); nk_progress(ctx, &v, (nk_size)(n ? n : 1), NK_FIXED); }
-    nk_layout_row_dynamic(ctx, 24, 4); static const char *const what[3] = { "All", "Unlocked", "Still to get" }; for (int i = 0; i < 3; i++) if (nk_option_label(ctx, what[i], show == i)) show = i;
-    { nk_bool on = ach.notices; nk_checkbox_label(ctx, "Notices", &on); if (!on != !ach.notices) { pthread_mutex_lock(&ach_mu); ach.notices = on; ach_save(); pthread_mutex_unlock(&ach_mu); } }
-    if (ach.off) { nk_layout_row_dynamic(ctx, 18, 1); nk_label(ctx, "Switched off (MAD2_ACH=0).", NK_TEXT_LEFT); }
-    for (int i = 0; i < n; i++) {
-        const struct ach *a = &ach_a[i]; if ((show == 1 && !a->when) || (show == 2 && a->when)) continue; if (i >= ach_mad2 && !mods++) { nk_layout_row_dynamic(ctx, 22, 1); nk_label_colored(ctx, "From mods", NK_TEXT_LEFT, nk_rgb(255, 215, 90)); }
-        ach_row(ctx, a);
+    float w = sw - 40 < 760 ? sw - 40 : 760, h = sh - 40 < 620 ? sh - 40 : 620; if (w < 320) w = 320; if (h < 240) h = 240; const struct nk_rect at = nk_rect((sw - w) / 2, (sh - h) / 2, w, h); static int of_w, of_h; const char *const T = "Achievements";
+    if (of_w != sw || of_h != sh) { if (of_w && nk_window_find(ctx, T)) nk_window_set_bounds(ctx, T, at); of_w = sw; of_h = sh; }
+    if (nk_begin(ctx, T, at, NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_TITLE | NK_WINDOW_NO_SCROLLBAR)) {
+        char b[200]; nk_layout_row_dynamic(ctx, 22, 1); snprintf(b, sizeof b, "%d of %d unlocked, %d of %d points", have, total, pts, all); nk_label_colored(ctx, b, NK_TEXT_LEFT, nk_rgb(255, 215, 90));
+        { nk_size v = (nk_size)have; nk_layout_row_dynamic(ctx, 12, 1); nk_progress(ctx, &v, (nk_size)(total ? total : 1), NK_FIXED); }
+        nk_layout_row_dynamic(ctx, 24, 5); static const char *const what[3] = { "All", "Unlocked", "Still to get" }; for (int i = 0; i < 3; i++) if (nk_option_label(ctx, what[i], ach_ui.show == i) && ach_ui.show != i) ach_ui.show = i, ach_ui.y = 0;
+        { nk_bool on = ach.notices; nk_checkbox_label(ctx, "Notices", &on); if (!on != !ach.notices) ach_notices(on); } if (nk_button_label(ctx, "Close")) quit = 1;
+        float gh = nk_window_get_content_region(ctx).h - 22 - 12 - 24 - 20 - 5 * ctx->style.window.spacing.y - 2 * ctx->style.window.padding.y; if (gh < 60) gh = 60;
+        float v = ach_ui.vel; if (ach_ui.key[SDL_SCANCODE_UP] || ach_ui.key[SDL_SCANCODE_W]) v = -1; if (ach_ui.key[SDL_SCANCODE_DOWN] || ach_ui.key[SDL_SCANCODE_S]) v = 1; ach_ui.y += v * 900 * (dt > .1f ? .1f : dt) + ach_ui.step * gh; ach_ui.step = 0; if (ach_ui.y < 0) ach_ui.y = 0;
+        nk_layout_row_dynamic(ctx, gh, 1); nk_uint oy = (nk_uint)ach_ui.y, was = oy;
+        if (nk_group_scrolled_offset_begin(ctx, &ach_ui.ox, &oy, "list", NK_WINDOW_BORDER)) {
+            for (int i = 0; i < n; i++) {
+                const struct ach *a = &ach_a[i]; if (ach_hidden(a) || (ach_ui.show == 1 && !a->when) || (ach_ui.show == 2 && a->when)) continue; const char *head = a->m1 && !first++ ? "The first game's minigames" : i >= ach_mad2 && !mods++ ? "From mods" : NULL;
+                if (head) { nk_layout_row_dynamic(ctx, 22, 1); nk_label_colored(ctx, head, NK_TEXT_LEFT, nk_rgb(255, 215, 90)); } ach_row(ctx, a);
+            }
+            nk_group_scrolled_end(ctx); if (oy != was) ach_ui.y = (float)oy;      /* the mouse, or there is no more */
+        }
+        nk_layout_row_dynamic(ctx, 20, 1); if (mad2_kb_used) snprintf(b, sizeof b, "Up / Down: scroll     Left / Right: which ones     N: notices     %s or Esc: close", g_menu.ach_name); else snprintf(b, sizeof b, "Stick or D-pad: scroll     LB / RB: which ones     Y: notices     B or Select: close");
+        nk_label_colored(ctx, b, NK_TEXT_CENTERED, nk_rgb(160, 160, 160));
     }
+    nk_end(ctx); if (quit) g_menu.ach_close = 1; if (g_menu.ach_close) memset(ach_ui.key, 0, sizeof ach_ui.key);
 }
 #endif
