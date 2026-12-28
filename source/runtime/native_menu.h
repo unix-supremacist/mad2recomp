@@ -943,6 +943,7 @@ static void mad2_menu_build_ui(struct nk_context *ctx, int screen_w, int screen_
     if (w < 320.0f) w = 320.0f;
     if (h < 240.0f) h = 240.0f;
     float x = (screen_w - w) * 0.5f, y = (screen_h - h) * 0.5f;
+    static int of_w, of_h; if (of_w != screen_w || of_h != screen_h) { if (of_w && nk_window_find(ctx, "Mad2 Debug Menu (Recomp)")) nk_window_set_bounds(ctx, "Mad2 Debug Menu (Recomp)", nk_rect(x, y, w, h)); of_w = screen_w; of_h = screen_h; }      /* another size of the picture: into the middle, and it fits */
     if (nk_begin(ctx, "Mad2 Debug Menu (Recomp)", nk_rect(x, y, w, h),
                  NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE | NK_WINDOW_TITLE)) {
         struct nk_rect bounds = nk_window_get_bounds(ctx);

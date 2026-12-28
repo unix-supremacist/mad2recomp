@@ -5,6 +5,9 @@
 - **New mod Randomizer.** Any level can be anywhere, mini-games in the story and story levels in the arcade included. It is drawn when a new game begins and belongs to that save; every drawing can be finished. Coins and
   monkeys trade places inside their level, and if you like the crocodiles and lions of the Watering Hole too. Recomp menu (`), page Randomizer: switch it on and start a new game. The map shows where you have been, and the page
   can show the whole route. See docs/MODS.md
+- **The picture follows the window.** Drag the window to any size while you play: the picture and the displays follow at once, without loading anything. (In the two fullscreen modes the picture has the size you chose.)
+- **Video options in play.** Pause > Options now has the entry "Video". Another resolution counts at once, in a window and in both fullscreen modes, and the list has all usual sizes that fit on your monitor instead of a few.
+  Another quality needs the level loaded anew: the game says so first, and with "Yes" the level starts again. On the title it is as it was. The next start from the launcher has the launcher's resolution again
 - For mods: `vars` (the scripts' variables), `objects.shuffle` and `objects.remove`, the events `level_request`, `level_start`, `save_new` and `save_write`, `modloader.change_level`, `modloader.save_slot`, and smooth letters with `hud.write`
 
 ## 1.0 beta 2 rc9
