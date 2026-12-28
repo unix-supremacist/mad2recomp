@@ -62,7 +62,9 @@ static void m1_apply(const struct m1clip *c, float t, int loop, float w, const f
     }
 }
 int mad2_sb_pose(u32 comb, float *M, u32 bones);          /* native_mad1shuffle.h: the riders */
+static int cw_pose(u32 comb);                              /* native_claws.h */
 void mad2_pose_hook(u32 comb) {
+    if (mad2_pose_for > 1 && cw_pose(comb)) return;
     if (mad2_pose_for == 1) { u32 sk_ = rd32(comb + 0xc), ar_ = rd32(comb + 0x14), bl_ = sk_ ? rd32(sk_ + 0xc) : 0; if (ar_ && bl_) mad2_sb_pose(comb, (float *)(xrc_mem + ar_), rd32(bl_ + 8)); return; }
     u32 sk = rd32(comb + 0xc), arr = rd32(comb + 0x14), bl = sk ? rd32(sk + 0xc) : 0; if (!arr || !bl || !m1_pose.c || m1_pose.w <= 0) return;
     if (rd32(bl + 8) != m1_pose.c->bones) return;            /* another rig (a costume): leave it alone */

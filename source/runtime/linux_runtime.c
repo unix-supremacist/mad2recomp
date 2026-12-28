@@ -1969,6 +1969,7 @@ static u32 guest_free(u32 p) {
 #include "native_mad1golf.h"      /* walks the heap above */
 #include "native_mad1level.h"     /* m1_ray of native_mad1moves.h */
 #include "native_modsound.h"
+#include "native_claws.h"
 #include "native_achievements.h"
 #include "native_quiet.h"         /* which device calls the hooks above want to see */
 

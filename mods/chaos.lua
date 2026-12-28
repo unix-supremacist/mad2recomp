@@ -148,7 +148,7 @@ local CHEATS = {          -- variable, name, whose (nil = everybody's), not toge
     { "Cheat_FruitMagnet", "Fruit Magnet", nil, "Cheat_FruitRepulser" }, { "Cheat_FruitRepulser", "Fruit Repulser", nil, "Cheat_FruitMagnet" },
     { "Cheat_MirrorMode", "Mirror Mode" }, { "Cheat_Debug_Upwarp", "Upwarp" }, { "DF_Giant_Frogs", "Giant Frogs" },
     { "DF_Invincible_Alex", "Alex Invulnerable", "Alex" }, { "DF_Alex_Fast_Mango", "Fast Mangoes", "Alex" }, { "Cheat_GiantMangoes", "Super Mangoes", "Alex" },
-    { "Cheat_Penguin_Mangoes", "Penguin Projectiles", "Alex", "Cheat_MortMangoes" }, { "Cheat_MortMangoes", "Mort Projectiles", "Alex", "Cheat_Penguin_Mangoes" }, { "Cheat_Mad1Moves_Alex", "First Game Alex", "Alex" },
+    { "Cheat_Penguin_Mangoes", "Penguin Projectiles", "Alex", "Cheat_MortMangoes" }, { "Cheat_MortMangoes", "Mort Projectiles", "Alex", "Cheat_Penguin_Mangoes" }, { "Cheat_Mad1Moves_Alex", "First Game Alex", "Alex" }, { "Cheat_AlexClaws", "Alex's Claws", "Alex" },
     { "DF_Invincible_Marty", "Marty Invulnerable", "Marty" }, { "Cheat_Marty_SprintJuice", "Infinite Sprint", "Marty" }, { "Cheat_MartyKick", "Marty's Kick", "Marty" }, { "Cheat_Mad1Moves_Marty", "First Game Marty", "Marty" },
     { "DF_Invincible_Gloria", "Gloria Invulnerable", "Gloria" }, { "DF_Gloria_Pepper_Charge", "Pepper at Will", "Gloria" }, { "DF_Gloria_swims_backwards", "Swim Backwards", "Gloria" },
     { "DF_Gloria_Buttbounce", "Super Butt Bounce", "Gloria" }, { "Cheat_Mad1Moves_Gloria", "First Game Gloria", "Gloria" }, { "Cheat_Mad1Moves_Melman", "First Game Melman", "Melman" },

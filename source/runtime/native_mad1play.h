@@ -445,13 +445,38 @@ static void mp_advance(M1Obj *o, struct mp_vis *v, float dt)
     if (a != v->anim || (o->anim > 0 && v->stamp != o->animt)) { v->wasanim = v->anim; v->wast = v->t; v->mix = v->anim < 0 || a < 0 || v->look->blend[a] <= 0 ? 1 : 0; v->anim = a; v->t = 0; v->stamp = o->animt; }
     if (a < 0) return; float r = mv_num(o->p[30]); if (r < .01f) r = 1; if (o->kind == M1_ACTOR && o->body && o->arate > 0) r *= o->arate; v->t += dt * r; if (v->mix < 1) { v->mix += dt / v->look->blend[a]; if (v->mix > 1) v->mix = 1; } float len = v->look->a[a]->len; if (len > .01f && v->t > len) v->t = fmodf(v->t, len);
 }
+/* The patch of light in front of a guard ("on radar" 46, "cone length" 40 in feet, "cone color" 43): so far it sees. The original throws a picture as wide as long on the ground (0x4437f0); here a soft fan that lies on the
+ * ground and ends at walls. */
+#define MP_CS 9
+#define MP_CR 6
+/* A scene takes everybody out of the picture whom its script does not direct (0x42c054 with -1, 0x44ec30); a pause leaves them standing. */
+static int mp_gone(const M1Obj *o) { return o->frozen > 0 && o->frozen <= 5 && g_mv.mode[o->frozen - 1] < 2; }
+static void mp_cone(u32 dev, M1Obj *o)
+{
+    static struct { M1Obj *o; float at[3], f, len; struct mp_v v[MP_CS * MP_CR]; } l[24]; static u16 ix[(MP_CS - 1) * (MP_CR - 1) * 6]; static int turn; int i, j, k, n = 0; float len = mv_num(o->p[40]) * 12, a; u32 w = o->p[43].c[3] ? o->p[43].c[0] << 16 | o->p[43].c[1] << 8 | o->p[43].c[2] : 0xffffff;
+    if (len <= 0 || (o->p[43].t == 0x20 && !o->p[43].c[3])) return; mp_at(o->pos); float at[3]; for (k = 0; k < 3; k++) at[k] = o->pos[k] * mp.scale + mp.org[k]; a = at[0] * mp.vp[3] + at[1] * mp.vp[7] + at[2] * mp.vp[11] + mp.vp[15]; if (a < -len * mp.scale || a > 90) return;
+    for (i = 0; i < 24 && l[i].o != o; i++); if (i == 24) { i = turn = (turn + 1) % 24; l[i].o = o; l[i].len = 0; }
+    if (!ix[1]) for (j = 0; j < MP_CR - 1; j++) for (k = 0; k < MP_CS - 1; k++) { u16 q = j * MP_CS + k, t[6] = {q, q + 1, q + MP_CS, q + 1, q + MP_CS + 1, q + MP_CS}; memcpy(ix + n, t, 12); n += 6; }
+    if (l[i].len != len || fabsf(l[i].f - o->face) > .4f || mv_dist(l[i].at, at) > .02f) {
+        l[i].len = len; l[i].f = o->face; memcpy(l[i].at, at, 12);
+        for (k = 0; k < MP_CS; k++) {
+            float e = (float)k / (MP_CS - 1) * 2 - 1, h = (o->face + e * 25) * .01745329f, x = sinf(h), z = cosf(h), g[3] = {at[0], at[1] + 1, at[2]}, t[3] = {at[0] + x * len * mp.scale, at[1] + 1, at[2] + z * len * mp.scale}, free_ = m1_ray(g, t, NULL); if (free_ > 1) free_ = 1;
+            for (j = 0; j < MP_CR; j++) {
+                float q = (.05f + .95f * j / (MP_CR - 1)), d = q * free_ * len * mp.scale, up[3] = {at[0] + x * d, at[1] + 1.2f, at[2] + z * d}, lo[3] = {up[0], at[1] - 3, up[2]}, y = m1_ray(up, lo, NULL), b = (1 - e * e * e * e) * (1 - q * free_ * q * free_) * .62f; struct mp_v *v = &l[i].v[j * MP_CS + k];
+                v->p[0] = up[0]; v->p[1] = (y < 1 ? up[1] - 4.2f * y : at[1]) + .035f; v->p[2] = up[2]; v->c = (u32)(b * 255) << 24 | w; v->uv[0] = v->uv[1] = 0;
+            }
+        }
+    }
+    GFX3(dev, 65, 0, 0); GFX4(dev, 67, 0, 1, 3); GFX4(dev, 67, 0, 2, 0); GFX4(dev, 67, 0, 4, 3); GFX4(dev, 67, 0, 5, 0); MP_RS(14, 0); MP_RS(20, 2);
+    gfx_call(dev, 84, 9, 4, 0, MP_CS * MP_CR, (MP_CS - 1) * (MP_CR - 1) * 2, GP(ix), 101, GP(l[i].v), sizeof(struct mp_v)); MP_RS(20, 6); MP_RS(14, 1);
+}
 static void mp_world(u32 dev)
 {   /* the first game's figures, in this game's world picture and depth */
     static const float I[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; if (!mp.have_vp || !mp_begin(dev)) return; int i, k, pass; GFX2(dev, 87, 0); GFX2(dev, 89, 0x142); GFX3(dev, 44, 256, GP(I)); GFX3(dev, 44, 2, GP(I)); GFX3(dev, 44, 3, GP(mp.vp)); MP_RS(7, 1); MP_RS(14, 1); MP_RS(23, 4); mp_shades = 0;
     for (i = 0; i < g_mv.actors->nit; i++) {
         M1Obj *o = g_mv.actors->it[i]; if (mp.nar < 2 && mp_trace() > 0 && o->state >= 2 && !o->proto && o->stale == 0 && mv_num(o->p[11]) <= 0 && mv_num(o->p[12]) > 0 && mp_vis(o)->look && mp_vis(o)->look->m && !o->host2) { o->host2 = 1; fprintf(stderr, "mad1play %.1f hidden now: %s (%s)\n", g_mv.now * .001f, o->name, mp_vis(o)->look->m->name); }
         if (mp_trace() > 0 && !o->proto && (!strcmp(o->name, "Marty Actor") || !strcmp(o->name, "Alex Actor") || (mp_vis(o)->look && mp_vis(o)->look->m && !strcmp(mp_vis(o)->look->m->name, "marty.dff")))) { static double t[512]; int z = i & 511; if (mad2_game_clock > t[z] + 3) { t[z] = mad2_game_clock; struct mp_vis *v = mp_vis(o); fprintf(stderr, "mad1play %.1f figure %s: state %d, stale %d, see %.0f %.0f, model %s, animation %d, at %.0f %.0f %.0f, colour %d\n", g_mv.now * .001f, o->name, o->state, o->stale, mv_num(o->p[11]), mv_num(o->p[12]), v->look ? v->look->m ? v->look->m->name : "without file" : "none", v->anim, o->pos[0], o->pos[1], o->pos[2], o->p[55].c[3]); } }
-        if (o->kind != M1_ACTOR || (o->state >= 2 && (o->proto || !(o->stale == 0 && mv_num(o->p[11]) > 0)))) continue; struct mp_vis *v = mp_vis(o); if (!v->look || !v->look->m) continue;
+        if (o->kind != M1_ACTOR || (o->state >= 2 && (o->proto || !(o->stale == 0 && mv_num(o->p[11]) > 0))) || mp_gone(o)) continue; struct mp_vis *v = mp_vis(o); if (!v->look || !v->look->m) continue;
         float h = o->face * .01745329f, c = cosf(h), s = sinf(h), W[12] = {c, 0, -s, 0, 1, 0, s, 0, c, 0, 0, 0}, T[12]; float ti = o->tilt * .01745329f, ro = o->roll * .01745329f;
         if (ti != 0) { float X[12] = {1, 0, 0, 0, cosf(ti), -sinf(ti), 0, sinf(ti), cosf(ti), 0, 0, 0}; memcpy(T, W, 48); mp_mul(W, X, T); } if (ro != 0) { float X[12] = {cosf(ro), sinf(ro), 0, -sinf(ro), cosf(ro), 0, 0, 0, 1, 0, 0, 0}; memcpy(T, W, 48); mp_mul(W, X, T); }
         mp_at(o->pos); for (k = 0; k < 9; k++) W[k] *= v->scale[k / 3] * mp.scale; for (k = 0; k < 3; k++) W[9 + k] = o->pos[k] * mp.scale + mp.org[k]; if ((o == mp.own && !mp_figure()) || (mp_our[0].comb && o == mp_our[0].o)) continue;
@@ -461,6 +486,7 @@ static void mp_world(u32 dev)
         if (mp_trace() > 1 && mp_shown(g_mv.now)) fprintf(stderr, "mad1play  %.1f drawn %s (%s) at %.0f %.0f %.0f, %.0f in front, reach %.0f, animation %d %s at %.2f, joints %d of %d\n", g_mv.now / 1000., o->name, v->look->m->name, o->pos[0], o->pos[1], o->pos[2], w / mp.scale, R / mp.scale, v->anim, v->anim >= 0 ? v->look->a[v->anim]->name : "-", v->t, v->anim >= 0 ? v->look->a[v->anim]->nj : 0, v->look->m->nb);
         mp_skin(v, W, o->p[55].c, o->p[55].c[3] / 255.f, 1); for (pass = 0; pass < 2; pass++) mp_parts(dev, v->look->m, pass); mp_shade(dev, o, v, v->look->m, W + 9, w);
     }
+    for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->kind == M1_ACTOR && o->state < 2 && mv_num(o->p[46]) && !mp_gone(o)) mp_cone(dev, o); }
     GFX1(mp.blk, 5);
 }
 /* ---- pictures and letters: 640 x 480, hung on each other ---- */

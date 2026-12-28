@@ -11,7 +11,7 @@ CODES = {'Character_Switch': (4, 8, 2, 1, 4, 8, 2, 1), 'Coin_Magnet': (9, 5, 9, 
          'Hat_Skipper': (7, 7, 9, 9) * 2, 'Hat_Private': (7, 7, 3, 3) * 2, 'Hat_Kowalski': (7, 7, 6, 6) * 2, 'Hat_Rico': (7, 7, 10, 10) * 2, 'Stop_72': (7, 2) * 4, 'Stop_Now': (7, 2, 2, 7) * 2, 'First_Golf': (0, 9) * 4, 'Monkey_Magnet': (5, 9, 5, 9, 4, 0, 4, 0), 'Give_Coins': (10, 9) * 4,
          'Durian_Magnet': (2, 3, 2, 3, 0, 4, 0, 4), 'Marty_Kick': (8, 5) * 4, 'Skip_Monkeys': (5,) * 8, 'Mort_Mangoes': (1, 5) * 4,
          'Cub_Magnet': (4, 6, 4, 6, 0, 4, 0, 4), 'Fruit_Magnet': (3, 8, 3, 8, 0, 4, 0, 4),
-         'Coin_Repulser': (4, 0, 4, 0, 5, 9, 5, 9), 'Monkey_Repulser': (0, 4, 0, 4, 9, 5, 9, 5), 'Durian_Repulser': (4, 0, 4, 0, 3, 2, 3, 2), 'Cub_Repulser': (4, 0, 4, 0, 6, 4, 6, 4), 'Fruit_Repulser': (4, 0, 4, 0, 8, 3, 8, 3), 'Free_Cam': (7, 1) * 4}      # symbols: CHEAT-CODES.md
+         'Coin_Repulser': (4, 0, 4, 0, 5, 9, 5, 9), 'Monkey_Repulser': (0, 4, 0, 4, 9, 5, 9, 5), 'Durian_Repulser': (4, 0, 4, 0, 3, 2, 3, 2), 'Cub_Repulser': (4, 0, 4, 0, 6, 4, 6, 4), 'Fruit_Repulser': (4, 0, 4, 0, 8, 3, 8, 3), 'Free_Cam': (7, 1) * 4, 'Alex_Claws': (4, 3) * 4}      # symbols: CHEAT-CODES.md
 e = Edit(f'{B}/title.level.bld'); u = e.u
 P = 'title_master.ai', 'title_cheat_entry_menus.ai'
 full = {u.name(a).split('/')[-1]: u.name(a) for a in u.find('ScriptInfo')}

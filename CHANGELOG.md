@@ -7,6 +7,7 @@
   loaded and played. The game's own scripts still award most of them; the ones they kept for the Xbox are opened. Mods can add their own (`achievements` in docs/MODS.md). See docs/ACHIEVEMENTS.md
 - **The menu and the notices have real lettering**, made for the size of the picture, and the menu grows with it (it stayed tiny and blurred on big screens). `MAD2_MENU_SCALE` sets another size
 - **New cheat Free Camera**: the debug camera without Debug Mode. Hold LT + RT and press A. Code: Penguin, Giraffe, four times; or in the shop
+- **New cheat Alex's Claws**, the first game's attack: B swipes, up to three times in a row, in the air it is a dive. It hurts what the roar hurts. Code: Lion, Leaf, four times; or in the shop
 - **Chaos Mode: Cheat Shuffle.** For a while some cheats are on and some of yours are off. They are only lent: nothing is unlocked or saved. For mods: `cheatvars.lend`
 - **The game closes when it is told to**: by the window's close button, the desktop, Ctrl+C or the launcher's Stop. It ignored them or was cut off. A save that is being written is finished first
 - **Debug camera: Drop Player and Reset were missing in every level except the first one after starting the game** (after Restart, from the title menu, from the map). The camera did not know that there was a player
@@ -23,6 +24,11 @@
 - **Save the Lemurs: the bridges.** Marty's kick brings them down, they carry him, and as long as they stand they are in his way
 - **First game's story: gates, doors, stalagmites, platforms, webs and parked cars are solid.** One could walk through all of them, and fall through the mushrooms and shelves one has to stand on. Gates let you through once they are open.
 - **Marty to the Rescue: crawling and sliding under things.** Marty's body stayed as high as when he stands, so low vines and branches stopped him.
+- **First game's story: no more waiting for a memory card.** The scripts ask for a save when a life is lost or a new part begins, and waited for its end forever: after the switch to Melman in the **street chase** he had lost his moves, and being run over left the picture on the car for good; other levels could hang the same way
+- **Marty's Escape: the elephant talks again** and throws the power card. Scripts that ask how far away something touched a figure got the wrong answer, more than a hundred places in all levels
+- **Marty's Escape: the guards' torches light up the ground** in front of them, up to the walls; whoever steps into the light is caught. The guards of the other levels have theirs too
+- First game's story: after a lost life the level's opening scene no longer plays again, and gold coins no longer vanish as soon as one of them has been collected and one walks away
+- First game's story: in a scene only those who take part are in the picture; the player stood about in it as a second Marty or Alex
 
 - Launcher: a controller that does not answer (a Steam Controller Puck that lost its connection) no longer keeps the window from opening; it is tested apart and tried again later. Esc and View no longer close the launcher while a
   game is being made ready, and it says in its output why it closed
