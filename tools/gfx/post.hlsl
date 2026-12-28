@@ -66,7 +66,7 @@ float4 ps_fxaa(float2 uv : TEXCOORD0) : COLOR
 float3 ycc(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }
 float3 rgb(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
 
-float4 ps_taa(float2 uv : TEXCOORD0) : COLOR            // k0.xy: this frame's offset in uv, k0.z: 1 = the history can be used, k0.w: 1 = s3 is there
+float4 taa(float2 uv, bool err)            // k0.xy: this frame's offset in uv, k0.z: 1 = the history can be used, k0.w: 1 = s3 is there
 {
     float2 c0 = uv;
     float3 mid = P(0, 0).rgb, lo = 9, hi = -9, sum = 0, sq = 0, sharp = 0;
@@ -91,6 +91,7 @@ float4 ps_taa(float2 uv : TEXCOORD0) : COLOR            // k0.xy: this frame's o
     float4 hist = float4(tex2Dlod(s1, float4(t12.x, t0.y, 0, 0)).rgb, 1) * (w12.x * w0.y) + float4(tex2Dlod(s1, float4(t0.x, t12.y, 0, 0)).rgb, 1) * (w0.x * w12.y)
                 + float4(tex2Dlod(s1, float4(t12, 0, 0)).rgb, 1) * (w12.x * w12.y) + float4(tex2Dlod(s1, float4(t3.x, t12.y, 0, 0)).rgb, 1) * (w3.x * w12.y)
                 + float4(tex2Dlod(s1, float4(t12.x, t3.y, 0, 0)).rgb, 1) * (w12.x * w3.y);
+    if (err) return float4(was.x > 0 && was.x < 1 && was.y > 0 && was.y < 1 ? abs(mid - saturate(hist.rgb / hist.a)) * 4 : 0, 1);
     float3 old = ycc(saturate(hist.rgb / hist.a));
     // keep it inside what is around the pixel now: things that moved or came into view do not leave a trail
     float3 mean = sum / 9, dev = sqrt(max(0, sq / 9 - mean * mean)) * 1.25;
@@ -103,17 +104,19 @@ float4 ps_taa(float2 uv : TEXCOORD0) : COLOR            // k0.xy: this frame's o
     return float4(saturate(rgb((sharp * wn + old * wo) / (wn + wo))), 1);
 }
 
+float4 ps_taa(float2 uv : TEXCOORD0) : COLOR { return taa(uv, false); }
+float4 ps_taaerr(float2 uv : TEXCOORD0) : COLOR { return taa(uv, true); }      // a test: how far the old picture is from this one where the vectors say it was
+
 // ---- motion vectors (native_motion.h): what moved is drawn once more, with this picture's and the last one's matrices and bones --------------
 float4 mo_now[4] : register(c0);
 float4 mo_was[4] : register(c4);
-float4 mo_a : register(c8);     // jitter, A, B of z/w = A + B/w
+float4 mo_a : register(c8);     // jitter; how far the fur stands out now and then
 float4 mo_b : register(c9);     // the rows of the bones now and then, 1/width
 sampler2D mo_bones : register(s0);
 float4 mo_place(float4 p, float4 m0, float4 m1, float4 m2, float4 m3) { return p.x * m0 + p.y * m1 + p.z * m2 + m3; }
 void mo_out(float4 now, float4 was, out float4 opos, out float4 a, out float4 b)
 {
     a = now; b = was; opos = now; opos.xy += mo_a.xy * now.w;
-    float w = max(now.w - 0.03 - 0.004 * now.w, 0.01); opos.z = now.w * (mo_a.z + mo_a.w / w);
 }
 void vs_motion(float4 pos : POSITION, out float4 opos : POSITION, out float4 a : TEXCOORD0, out float4 b : TEXCOORD1)
 {
@@ -133,8 +136,26 @@ void vs_motionskin(float4 pos : POSITION, float4 w : BLENDWEIGHT, float4 i : BLE
     float4 p = mo_skin(pos, w, i, mo_b.x), q = mo_skin(pos, w, i, mo_b.y);
     mo_out(mo_place(p, mo_now[0], mo_now[1], mo_now[2], mo_now[3]), mo_place(q, mo_was[0], mo_was[1], mo_was[2], mo_was[3]), opos, a, b);
 }
-float4 ps_motion(float4 a : TEXCOORD0, float4 b : TEXCOORD1) : COLOR
+float3 mo_boned(float3 n, float i, float row)
 {
+    float u = (floor(i * 255.002 + 0.5) * 3 + 0.5) * mo_b.z;
+    return float3(dot(tex2Dlod(mo_bones, float4(u, row, 0, 0)).xyz, n), dot(tex2Dlod(mo_bones, float4(u + mo_b.z, row, 0, 0)).xyz, n), dot(tex2Dlod(mo_bones, float4(u + 2 * mo_b.z, row, 0, 0)).xyz, n));
+}
+float4 mo_furred(float4 p, float3 n, float4 w, float4 i, float row, float out_)
+{
+    float4 r = mo_skin(p, w, i, row); r.xyz += out_ * (mo_boned(n, i.z, row) * w.x + mo_boned(n, i.y, row) * w.y + mo_boned(n, i.x, row) * w.z + mo_boned(n, i.w, row) * w.w); return r;
+}
+void vs_motionfur(float4 pos : POSITION, float3 n : NORMAL, float4 w : BLENDWEIGHT, float4 i : BLENDINDICES, out float4 opos : POSITION, out float4 a : TEXCOORD0, out float4 b : TEXCOORD1)
+{
+    float4 p = mo_furred(pos, n, w, i, mo_b.x, mo_a.z), q = mo_furred(pos, n, w, i, mo_b.y, mo_a.w);
+    mo_out(mo_place(p, mo_now[0], mo_now[1], mo_now[2], mo_now[3]), mo_place(q, mo_was[0], mo_was[1], mo_was[2], mo_was[3]), opos, a, b);
+}
+// k0.xy: A, B of z/w = A + B/w. Only what is really seen there: the holes of a leaf show what is behind it. Fur (k0.z) writes no depth: it counts wherever nothing is in front of it.
+float4 ps_motion(float4 a : TEXCOORD0, float4 b : TEXCOORD1, float2 at : VPOS) : COLOR
+{
+    float there = k0.y / (tex2Dlod(s2, float4((at + 0.5) * src.xy, 0, 0)).r - k0.x), far_ = 0.02 + 0.004 * a.w, d = there - a.w;
+    if (there < 0) d = 1e6;
+    clip(far_ + d); if (k0.z == 0) clip(far_ - d);
     return float4(clamp((b.xy / max(b.w, 0.01) - a.xy / max(a.w, 0.01)) * float2(0.5, -0.5), -0.9, 0.9), 0, 1);
 }
 float4 ps_motionview(float2 uv : TEXCOORD0) : COLOR { float2 v = tex2Dlod(s3, float4(uv, 0, 0)).rg; return v.x > 0.95 ? float4(P(0, 0).rgb * 0.4, 1) : float4(0.5 + v * 20, 0.5, 1); }

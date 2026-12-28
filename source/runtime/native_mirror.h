@@ -54,7 +54,7 @@ static struct {
     unsigned char vs_sl[MAD2_MIR_VS];      /* learned */
     short vs_reg[MAD2_MIR_VS];             /* what the shader itself says (its constant table): register of the camera matrix; -1 = it has none, -2 = no table, use what was learned */
     short cur_reg;   /* 0 = c0..c3, 6 = c6..c9 */
-    unsigned char vs_bones[MAD2_MIR_VS]; short vs_world[MAD2_MIR_VS]; int cur_bones, cur_world;      /* it has the bones of a character (native_motion.h) */
+    unsigned char vs_bones[MAD2_MIR_VS]; short vs_world[MAD2_MIR_VS]; int cur_bones /* 2 = fur */, cur_world;      /* it has the bones of a character (native_motion.h) */
     unsigned char cur_slot;
     float vsc[256][4];     /* shadow copy of the original vertex-shader constants */
     unsigned long n_mvp, n_ortho, n_sets;
@@ -124,7 +124,7 @@ static int mad2_mirror_names(u32 fn, const char *a, const char *b) {      /* the
 }
 static void mad2_mirror_new_vs(u32 vs, u32 fn) {
     static unsigned long n; if (!vs) return;
-    unsigned i = mad2_mirror_vs_find(vs); short r = mad2_mirror_ctab(fn); n++; mad2_mir.vs_bones[i] = mad2_mirror_names(fn, "bones", "bones") == 20; mad2_mir.vs_world[i] = (short)mad2_mirror_names(fn, "vsp_world", "t_matWorld");
+    unsigned i = mad2_mirror_vs_find(vs); short r = mad2_mirror_ctab(fn); n++; mad2_mir.vs_bones[i] = mad2_mirror_names(fn, "bones", "bones") != 20 ? 0 : mad2_mirror_names(fn, "furShellParams", "furShellParams") == 17 ? 2 : 1; mad2_mir.vs_world[i] = (short)mad2_mirror_names(fn, "vsp_world", "t_matWorld");
     if (mad2_mir.verbose) fprintf(stderr, "mad2-mirror: shader %lu %08x: matrix at c%d%s\n", n, vs, r, mad2_mir.vs_sl[i] && r != mad2_mir.vs_sl[i] ? ", address of an old one with another layout" : "");
     mad2_mir.vs_reg[i] = r; if (!mad2_mirror_keep()) mad2_mir.vs_sl[i] = 0; else if (getenv("MAD2_MIRROR_KEEP")[0] == '2') mad2_mir.vs_sl[i] = 6;      /* 2: test, every address was a figure's before */
 }
