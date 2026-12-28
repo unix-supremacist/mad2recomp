@@ -37,6 +37,7 @@ static int mvh_seen(M1Obj *a, M1Obj *b) { (void)a; (void)b; return 1; }
 /* no world in here: the ground is as high as the nearest thing the level put somewhere (its markers stand on the ground), the target of a walk counts double; no walls */
 static int mvh_own(M1Obj *o) { (void)o; return 0; }
 static void mvh_hooks(M1Obj *o) { M1Obj *w = o->set[1]; int i; float h = o->face * .01745329f; for (i = 0; w && i < w->nit; i++) { M1Obj *p = w->it[i]; const uint8_t *q = p->hook; float x = mv_f32(q + 32), y = mv_f32(q + 36), z = mv_f32(q + 40); p->pos[0] = o->pos[0] + x * cosf(h) + z * sinf(h); p->pos[1] = o->pos[1] + y; p->pos[2] = o->pos[2] - x * sinf(h) + z * cosf(h); p->face = o->face; } }          /* no poses here: as if every joint were at the feet */
+static int mvh_face(M1Obj *o) { (void)o; return 0; }
 static float mvh_ground(M1Obj *o, float up)
 {
     static float (*at)[3]; static int n; int i, l; const uint8_t *m; float g = o->pos[1], best = 1e30f, x, z, y, d; (void)up;

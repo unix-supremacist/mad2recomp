@@ -122,9 +122,33 @@ static void mp_songpage(int page)
 /* which song a picture of the menu stands for, 0 = none */
 static int mp_songof(const char *n) { int a, b; if (sscanf(n, "RaveMenu2_%dSong%d", &a, &b) == 2 || sscanf(n, "Words: BestSong%d", &b) == 1) return b > 0 && b < 6 ? b : 0; return 0; }
 static int mp_songmenu(void) { M1Obj *o = mp_songs() ? mv_get(M1_SPRITE, "RaveMenu2_1Song1") : NULL; return o && mv_num(o->p[7]) != 0; }
+/* The triangles that tell whoever stands on them ("hit face trigger": water, slippery ground), sorted into columns of 256 units over their box. */
+static struct { const float *t; int n, w, h; float x, z; int *at, *no; } mp_fc;
+static void mp_faces(const float *t, int n)
+{
+    int i, k, pass, c, r; float X = 1e9f, Z = 1e9f, Y = -1e9f, W = -1e9f; free(mp_fc.at); free(mp_fc.no); memset(&mp_fc, 0, sizeof mp_fc); if (n < 1) return;
+    for (i = 0; i < 3 * n; i++) { float x = t[3 * i], z = t[3 * i + 2]; if (x < X) X = x; if (x > Y) Y = x; if (z < Z) Z = z; if (z > W) W = z; }
+    mp_fc.t = t; mp_fc.n = n; mp_fc.x = X; mp_fc.z = Z; mp_fc.w = (int)((Y - X) / 256) + 1; mp_fc.h = (int)((W - Z) / 256) + 1; if ((float)mp_fc.w * mp_fc.h > 4e6f || !(mp_fc.at = calloc((size_t)mp_fc.w * mp_fc.h + 1, sizeof(int)))) { mp_fc.n = 0; return; }
+    for (pass = 0; pass < 2; pass++) {          /* count, then put in */
+        for (i = 0; i < n; i++, t += 9) { int a[4]; float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f}; for (k = 0; k < 3; k++) for (c = 0; c < 2; c++) { float q = t[3 * k + 2 * c]; if (q < lo[c]) lo[c] = q; if (q > hi[c]) hi[c] = q; } a[0] = (int)((lo[0] - X) / 256); a[1] = (int)((hi[0] - X) / 256); a[2] = (int)((lo[1] - Z) / 256); a[3] = (int)((hi[1] - Z) / 256);
+            for (r = a[2]; r <= a[3]; r++) for (c = a[0]; c <= a[1]; c++) { int *q = &mp_fc.at[r * mp_fc.w + c]; if (pass) mp_fc.no[--*q] = i; else ++*q; } }
+        if (!pass) { for (i = 1; i <= mp_fc.w * mp_fc.h; i++) mp_fc.at[i] += mp_fc.at[i - 1]; mp_fc.no = malloc(sizeof(int) * (mp_fc.at[mp_fc.w * mp_fc.h] + 1)); if (!mp_fc.no) { mp_fc.n = 0; return; } }
+        t = mp_fc.t;
+    }
+}
+static int mvh_face(M1Obj *o)
+{
+    int c, r, i, k; if (!mp_fc.n || o->pos[0] < mp_fc.x || o->pos[2] < mp_fc.z) return 0; c = (int)((o->pos[0] - mp_fc.x) / 256); r = (int)((o->pos[2] - mp_fc.z) / 256); if (c >= mp_fc.w || r >= mp_fc.h) return 0;
+    for (i = mp_fc.at[r * mp_fc.w + c]; i < mp_fc.at[r * mp_fc.w + c + 1]; i++) {
+        const float *t = mp_fc.t + 9 * mp_fc.no[i]; float e[3], s; for (k = 0; k < 3; k++) { const float *a = t + 3 * k, *b = t + 3 * ((k + 1) % 3); e[k] = (b[0] - a[0]) * (o->pos[2] - a[2]) - (b[2] - a[2]) * (o->pos[0] - a[0]); }
+        if (!((e[0] >= 0 && e[1] >= 0 && e[2] >= 0) || (e[0] <= 0 && e[1] <= 0 && e[2] <= 0)) || (s = e[0] + e[1] + e[2]) == 0) continue;
+        if (fabsf((e[1] * t[1] + e[2] * t[4] + e[0] * t[7]) / s - o->pos[1]) < 9) return 1;
+    }
+    return 0;
+}
 static int mp_kit(u8 *d, u32 n)
 {
-    u32 o = 8; if (n < 8 || memcmp(d, "M1KT", 4) || mv_u32(d + 4) != 1) return 0;
+    u32 o = 8; mp_faces(NULL, 0); if (n < 8 || memcmp(d, "M1KT", 4) || mv_u32(d + 4) != 1) return 0;
     while (o + 56 <= n) {
         const u8 *b = d + o + 56; u32 z = mv_u32(d + o + 4), i; const char *nm = (const char *)d + o + 8; if (o + 56 + z > n) return 0;
         if (!memcmp(d + o, "TEX ", 4) && mp.nt < 1200) { struct mp_tex *t = &mp.t[mp.nt++]; memcpy(t->name, nm, 48); t->w = (int)mv_u32(b); t->h = (int)mv_u32(b + 4); t->clear = (int)mv_u32(b + 8); t->px = b + 12; if (12 + (u32)(t->w * t->h) * 4 > z) return 0; }
@@ -135,6 +159,7 @@ static int mp_kit(u8 *d, u32 n)
         }
         if (!memcmp(d + o, "ANM ", 4) && mp.na < 1200) { struct mp_anm *a = &mp.a[mp.na++]; memcpy(a->name, nm, 48); a->nj = (int)mv_u32(b); a->len = mv_f32(b + 4); a->n = (const void *)(b + 8); a->k = (const void *)(b + 8 + 4 * a->nj); }
         if (!memcmp(d + o, "SND ", 4) && mp.ns < 1200) { struct mp_snd *s = &mp.s[mp.ns++]; memcpy(s->name, nm, 48); s->rate = (int)mv_u32(b); s->ch = (int)mv_u32(b + 4); s->kind = (int)mv_u32(b + 8); s->d = b + 12; s->n = z - 12; s->pcm = NULL; s->len = s->kind ? s->n / 36 * 64 / s->ch : s->n / 2 / s->ch; if (s->kind == 2) { if (z < 16) return 0; s->len = mv_u32(b + 12); s->d += 4; s->n -= 4; } }
+        if (!memcmp(d + o, "FACE", 4)) mp_faces((const float *)b, (int)(z / 36));
         i = !memcmp(nm, "Mad2_Song_0", 11) ? (u32)(nm[11] - '1') : 9; if (i < 5 && !memcmp(d + o, "SCR ", 4)) mp_song[i].file = b; if (i < 5 && z && !b[z - 1] && !memcmp(d + o, "TTL ", 4)) mp_song[i].title = (const char *)b;
         if (!memcmp(d + o, "FNT ", 4) && mp.nf < 8) { struct mp_fnt *f = &mp.f[mp.nf++]; memcpy(f->name, nm, 48); f->h = mv_f32(b); f->n = (int)mv_u32(b + 4); f->map = (const void *)(b + 8); f->g = (const void *)(b + 520); memcpy(f->tex, b + 520 + 20 * f->n, 32); }
         if (!memcmp(d + o, "TXT ", 4) && !mp.ntxt) for (i = 0; i < z && mp.ntxt < 1200; i += (u32)strlen((const char *)b + i) + 1) mp.txt[mp.ntxt++] = (const char *)b + i;

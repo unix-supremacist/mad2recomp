@@ -29,6 +29,8 @@
 - **Marty's Escape: the guards' torches light up the ground** in front of them, up to the walls; whoever steps into the light is caught. The guards of the other levels have theirs too
 - First game's story: after a lost life the level's opening scene no longer plays again, and gold coins no longer vanish as soon as one of them has been collected and one walks away
 - **First game's story: things are held.** Cards, torches, hats and tools hang on the hand or head they belong to, with every movement; in the final battle the bats carry the penguins and those the power cards. They lay at the wrong place or on the ground
+- **First game's story: fishing works** (King of New York): the float falls into the water, fish bite and are counted. Three causes: scripts that wanted to go back to "where they were before" went nowhere (the cause of many menus and talks that got stuck), water and slippery ground did not tell anybody, and invisible helpers were in the way
+- **First game's story: the mango scene** (Mysterious Jungle) runs to its end
 - First game's story: in a scene only those who take part are in the picture; the player stood about in it as a second Marty or Alex
 
 - Launcher: a controller that does not answer (a Steam Controller Puck that lost its connection) no longer keeps the window from opening; it is tested apart and tried again later. Esc and View no longer close the launcher while a

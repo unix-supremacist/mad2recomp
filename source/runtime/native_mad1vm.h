@@ -54,6 +54,7 @@ static float mvh_button(int pad, int prop);                                /* pa
 static void mvh_player(M1Obj *actor); static void mvh_changed(M1Obj *o, int prop); static void mvh_log(const char *s); static int mvh_seen(M1Obj *a, M1Obj *b);
 static int mvh_own(M1Obj *o);                                             /* the game itself moves this figure (the player's body); 2 = and it is told to run */
 static void mvh_hooks(M1Obj *o);                                           /* puts the attach points of a figure where its joints are now */
+static int mvh_face(M1Obj *o);                                            /* it stands on ground that tells it so (water, slippery) */
 static float mvh_ground(M1Obj *o, float up);                              /* height of the ground under the figure, looked for from `up` above its feet; under -1e29: none */
 static float mvh_wall(M1Obj *o, const float *d, float *n);                /* how much of the way d (flat) is free for its middle, 0..1, and which way the wall there faces */
 
@@ -270,7 +271,7 @@ static const uint8_t *mv_rhss(const uint8_t *p, const uint8_t *end, int n, int r
 static M1Obj *mv_local(M1Script *sc, int i)
 {
     char b[128], *t, *u; M1Obj *o; snprintf(b, sizeof b, "%s", sc->loc[i]); t = strrchr(b, ':'); if (!t) return 0; *--t = 0; t += 2; u = strstr(b, "::");
-    if (!strcmp(t, "behavior")) { o = mv_new(M1_BEHAVIOR, b); o->beh = -1; return o; }
+    if (!strcmp(t, "behavior") && !(u && !strcmp(u + 2, "user"))) { o = mv_new(M1_BEHAVIOR, b); o->beh = -1; return o; }          /* "::user" = a variable that stands for one ("go back to where I was") */
     if (u && !strcmp(u + 2, "set")) { *u = 0; return mv_newset(mv_kind(t), b); }
     if (u) *u = 0; o = mv_new(M1_VAR, b); o->base = mv_kind(t); if (!strcmp(t, "2D")) o->val.t = 0x30; if (!strcmp(t, "color")) o->val.t = 0x20; if (!strcmp(t, "position")) o->val.t = 0x40; return o;
 }
@@ -573,8 +574,8 @@ static void mv_sendat(M1Obj *to, M1Obj *msg, M1Obj *from, const float *at) { int
 static void mv_touched(const M1Box *a, const M1Box *b, M1Obj *msg)
 {
     M1Box x = *a, y = *b; float p[3]; int k; for (k = 0; k < 3; k++) { x.c[k] -= x.v[k]; y.c[k] -= y.v[k]; x.v[k] = y.v[k] = 0; }
-    if (mv_boxes(&x, &y)) { mv_sendat(b->o, msg, a->o, y.c); mv_sendat(a->o, msg, b->o, x.c); return; }
-    memcpy(p, b->c, 12); mv_into(a, p); mv_into(b, p); mv_sendat(b->o, msg, a->o, p); mv_sendat(a->o, msg, b->o, p);
+    int in = mv_boxes(&x, &y); if (!in) { memcpy(p, b->c, 12); mv_into(a, p); mv_into(b, p); }
+    if (a->o->body) mv_sendat(b->o, msg, a->o, in ? y.c : p); if (b->o->body) mv_sendat(a->o, msg, b->o, in ? x.c : p);          /* one without a model only listens (0x448c14): nobody hears of it. The counter panel stood invisible in front of the fishing rod */
 }
 /* Every pair of figures whose boxes meet hears of it (0x448800), not only the player's: shells and tanks, the claw swipe (a figure of its own whose messages Alex's script reads) and foosas. */
 static void mv_touch(void)
@@ -583,9 +584,10 @@ static void mv_touch(void)
     if (room < g_mv.actors->nit) { room = g_mv.actors->nit + 256; l = realloc(l, room * sizeof *l); }
     for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->kind == M1_ACTOR && !o->frozen && o->state < 2 && mv_box(o, &l[n])) n++; }
     for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
-        M1Obj *a = l[i].o, *b = l[j].o; float x = l[i].c[0] - l[j].c[0], z = l[i].c[2] - l[j].c[2], r = l[i].r + l[j].r; if (x * x + z * z > r * r) continue;
+        M1Obj *a = l[i].o, *b = l[j].o; if ((!a->body && !b->body) || (a->att && a->att->hookof == b) || (b->att && b->att->hookof == a)) continue; float x = l[i].c[0] - l[j].c[0], z = l[i].c[2] - l[j].c[2], r = l[i].r + l[j].r; if (x * x + z * z > r * r) continue;
         if (a->state && b->state && mv_num(a->p[44]) && mv_num(b->p[44]) && fabsf(a->p[7].v[0]) + fabsf(a->p[7].v[2]) + fabsf(b->p[7].v[0]) + fabsf(b->p[7].v[2]) < .1f) continue;          /* two solid ones that stand: there one of them would have stopped */
-        if (mv_boxes(&l[i], &l[j])) mv_touched(&l[i], &l[j], msg);
+        if (!mv_boxes(&l[i], &l[j])) continue; mv_touched(&l[i], &l[j], msg);
+        if (g_mv.trace) { static const char *who; if (!who && !(who = getenv("MAD2_MP_TOUCH"))) who = ""; if (*who && (strstr(a->name, who) || strstr(b->name, who))) mv_log("%s#%d touches %s#%d at %.0f %.0f %.0f", a->name, a->id, b->name, b->id, b->pos[0], b->pos[1], b->pos[2]); }
     }
     for (i = 0; i < g_mv.actors->nit; i++) memcpy(g_mv.actors->it[i]->was, g_mv.actors->it[i]->pos, 12);
 }
@@ -691,7 +693,7 @@ static void mv_tick(uint32_t ms)
     }
     for (i = 0; i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->frozen) continue;
         if (o->att) { M1Obj *u = o->att->hookof; if (u->state >= 2 || o->state >= 2) o->att = 0; else { mv_propset(u, 9); memcpy(o->pos, o->att->pos, 12); o->face = o->att->face; o->tilt = o->roll = 0; o->moving = 0; o->tdiff = 0; if (o->p[7].t == 0x50) memset(o->p[7].v, 0, 12); mv_pick_anim(o); continue; } }
-        if (o->kind == M1_ACTOR && o->state < 2 && (k = mvh_own(o))) { o->moving = k > 1; if (o->body && o->p[7].t == 0x50) mv_pick_anim(o); o->tdiff = 0; o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && o->body) { mv_body(o, ms * .001f); o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && !o->moving && o->p[7].t == 0x50) for (k = 0; k < 3; k++) o->pos[k] += o->p[7].v[k] * ms * .001f; if (o->kind == M1_ACTOR && o->moving && o->state < 2) { float sp = mv_num(o->p[14]) * 12 * ms * .001f, l = mv_dist(o->pos, o->dest); if (l > .01f) { o->face = atan2f(o->dest[0] - o->pos[0], o->dest[2] - o->pos[2]) * 57.29578f; if (sp > l) sp = l; for (k = 0; k < 3; k++) o->pos[k] += (o->dest[k] - o->pos[k]) * sp / l; } o->moving = 0; } }
+        if (o->kind == M1_ACTOR && o->state < 2 && (k = mvh_own(o))) { if (!o->air && mvh_face(o)) mv_tell(o, "hit face trigger", 0, 0, 0); o->moving = k > 1; if (o->body && o->p[7].t == 0x50) mv_pick_anim(o); o->tdiff = 0; o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && o->body) { mv_body(o, ms * .001f); o->moving = 0; if (!o->air && mvh_face(o)) mv_tell(o, "hit face trigger", 0, 0, 0); continue; } if (o->kind == M1_ACTOR && o->state < 2 && !o->moving && o->p[7].t == 0x50) for (k = 0; k < 3; k++) o->pos[k] += o->p[7].v[k] * ms * .001f; if (o->kind == M1_ACTOR && o->moving && o->state < 2) { float sp = mv_num(o->p[14]) * 12 * ms * .001f, l = mv_dist(o->pos, o->dest); if (l > .01f) { o->face = atan2f(o->dest[0] - o->pos[0], o->dest[2] - o->pos[2]) * 57.29578f; if (sp > l) sp = l; for (k = 0; k < 3; k++) o->pos[k] += (o->dest[k] - o->pos[k]) * sp / l; } o->moving = 0; } }
     mv_touch();
     n = g_mv.actors->nit;
     for (k = 0; k < 2; k++) for (i = 0; i < n; i++) {          /* players first */

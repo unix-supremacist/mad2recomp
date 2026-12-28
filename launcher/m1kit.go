@@ -503,6 +503,23 @@ func kitMusic(b []byte, put func(name string, rate, ch, adpcm int, s []byte)) (e
 	return
 }
 
+// faceTriggers: the triangles of the collision whose number has bit 0 set (water, slippery ground): whoever stands on one hears "hit face trigger". Nine numbers each.
+func faceTriggers(raw []byte) (b []byte) {
+	parts, _ := m1Read(raw)
+	w := parts["Col"]
+	if w == nil {
+		return nil
+	}
+	for _, t := range w.tri {
+		if t[3]&1 != 0 {
+			for _, v := range t[:3] {
+				b = lef(b, w.p[v][:]...)
+			}
+		}
+	}
+	return
+}
+
 // makeKit: raw = the .stream, streams = its sound streams (may be missing: silence then).
 func makeKit(raw []byte, streams ...[]byte) (kit []byte, notes string, err error) {
 	defer golfCatch(&err)
@@ -512,6 +529,9 @@ func makeKit(raw []byte, streams ...[]byte) (kit []byte, notes string, err error
 	var sb strings.Builder
 	n := map[string]int{}
 	as, _ := m1Assets(raw)
+	if b := faceTriggers(raw); len(b) > 0 {
+		w.part("FACE", "", b)
+	}
 	put := func(name string, rate, ch, kind int, s []byte) {
 		w.part("SND ", name, append(le32(nil, rate, ch, kind), s...))
 		n["sounds"]++

@@ -341,6 +341,12 @@ Known differences: no particles yet (the fires on the stands), no two-player rav
 back place and properties too, `remove` only the properties (0x42bca0). Scripts end minigames, respawn peppers and clear stand-ins of scenes away with it.
 **`teleport`** (0x435610) moves first and works out "facing X" afterwards, seen from the new place. The body is moved by the game's own "set position" (`dr_put`); a body at rest does not notice a place written into it.
 **Command table** of the original: 0x5cd800 to 0x5cfa00 in Game.exe, one table of functions per command and property: slot 0 returns its name, slot 13 (commands) runs it. E.g. reset 0x5ce450, teleport to 0x5cee14, play animation 0x5ced1c.
+**Face trigger**: the triangles of the collision world (`*_Col`, 8 bytes each: three corners, then a number that is the material elsewhere) carry flags in that number: 1 = whoever stands on it hears `hit face trigger` every tick (water, slippery ground; 0x422dfd), 16 = for the camera (0x41face), 32 = not known. The kit has them as part `FACE`.
+
+**Who hears of a touch** (0x448c14): `hit actor` comes only from figures with a model; a trigger without one hears of others, but nobody hears of it. Two without a model never touch, and somebody who hangs on a joint does not touch its carrier.
+
+**`create variable behavior:$x`** (`::user::behavior`) is a reference to a behavior, not one of its own: `$x -> behavior:behavior` remembers where the script is, `set behavior behavior:$x` goes back there.
+
 **Attach points** = set 5 of the model object (`CTFBModel`; set 4 = how many), 64 bytes each: [1] kind (0 = `[attach points]`; 1 and 2 = `[turrets]`, not done), [3] index (`:1`), [4] joint, [7] heading, [8-10] offset, [11] roll, [12] pitch (0x42e2a0, 0x42e0c0). Matrix = roll, pitch, heading, offset (0x40a4c0), then the joint's in the running pose, then the figure's. A figure with a body that is teleported to one **hangs on it** from then on (0x42b250, 0x426460): it takes over the whole matrix (its own scale is lost, its heading comes from there, it neither falls nor runs) until it is teleported elsewhere, reset, or the other one is gone. `mv_hooks`, `mvh_hooks`, `mp_matrix`.
 
 ### Players that are none of the four animals (2026-12-27)
