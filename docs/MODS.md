@@ -15,13 +15,14 @@ The shipped mods replace the features that used to live inside the C overlay:
 |---|---|
 | `mods/player_coords_editor.lua` | Player Coords editor menu page (live X/Y/Z editing) |
 | `mods/fps_counter.lua` | FPS counter: any corner, text size, optionally the slowest frame of the last second (settings page, `mods/data/fps_counter.cfg`) |
+| `mods/controller_remap.lua` | Controller Remap: every button, trigger and stick direction can count as any other one (settings page, `mods/data/controller_remap.cfg`) |
 | `mods/speedometer.lua` | Speedometer: speed over the ground, top speed, optionally how fast you rise or fall; any corner, four units (settings page, `mods/data/speedometer.cfg`). After setlore's mod |
 | `mods/player_coords_hud.lua` | mad2playercoords-style X/Y/Z HUD overlay + its settings page |
 | `mods/live_cheats.lua` | Live Cheats page: new recomp cheat variables (`Cheat_*`) **and** the original 18 in-memory cheats from mad2debugmenu |
 | `mods/save_editor.lua` | Save Editor page: save_game0..9 cheats, story progress, coins, CRC32 footer |
 | `mods/igt_timer.lua` | IGT timer mod port: IGT/RTA/Playtime HUD, persistence, F9 / START+BACK reset, settings page |
 | `mods/input_display.lua` + `mods/assets/input_display/*.bmp` | Input display mod port: Xbox icon HUD, d-pad dot, stick indicators, L3/R3 badges, settings page |
-| `mods/chaos.lua` + `mods/lib/world_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Chaos Mode: every few seconds something happens to the picture (35 filters), the controls, the world or, with the shuffle mods on, to textures, texts and sounds; names on the screen, how often for each, your own jumpscare pictures (config `mods/data/chaos.cfg`) |
+| `mods/chaos.lua` + `mods/lib/world_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Chaos Mode: every few seconds something happens to the picture (38 filters), the controls, the world or, with the shuffle mods on, to textures, texts and sounds; names on the screen, how often for each, your own jumpscare pictures (config `mods/data/chaos.cfg`) |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
 | `mods/texture_shuffle.lua` | Texture Shuffle: the pictures on scenery and models change places; menus, letters, button icons and effects keep theirs (config `mods/data/texture_shuffle.cfg`) |
 | `mods/text_sound_shuffle.lua` | Text and Sound Shuffle: the game's texts, voice lines, sound effects and music change places, each on its own switch, from all languages if wanted (config `mods/data/text_sound_shuffle.cfg`) |
@@ -242,6 +243,9 @@ Override `spec` fields (all optional; omitted fields mean "no transform"):
 | `map_buttons` | `{ [from] = to, ... }`, single button bits: `from` counts as `to` |
 | `invert_buttons` | Button mask: these are down while they are up |
 | `lag_ms` | Everything arrives so much later (at most 2000) |
+| `remap` | `{ NAME = "NAME", ... }` with the names of `input.controls` (buttons, triggers `LT`/`RT`, stick directions such as `LEFT_UP`) or `"NONE"`: the first counts as the second. Done before the other fields |
+| `snap_sticks` | Sticks know eight directions, all the way or not at all |
+| `keyboard` | `false`: only for controllers. Otherwise the layers of player 1 also change the game's own keys and the mouse while they are what is played with (movement = left stick, arrow keys and mouse = right stick, arrow keys also D-pad) |
 | `swap_ab`, `swap_xy` | Swap the A/B or X/Y button bits |
 | `swap_sticks` | Swap left and right stick axes |
 | `invert_lx`, `invert_ly`, `invert_rx`, `invert_ry` | Negate a stick axis (`-32768` clamps to `32767`) |
@@ -334,6 +338,9 @@ Numbers left out are 0. The shaders are in `tools/gfx/fx.hlsl` (compiled ahead o
 | `lens` | above 0 a bulge, below a dent |
 | `steps` | brightness steps for each color |
 | `sketch` | 0 = on paper, 1 = outlines over the picture |
+| `chop` | the upper half moved by so much, the lower one the other way |
+| `whirl` | angle in the middle (radians), how far out it reaches (1 = half the height) |
+| `inside_out` | none: the world is drawn with the far sides of everything instead of the near ones (from the next picture on) |
 | `hold` | none: the last picture stays |
 
 ### hud — 2D overlay drawing (inside `on_hud`)
@@ -431,7 +438,7 @@ buttons are normal and the running effects go on afterwards. A new level ends al
 Test aid: "One after the other instead of by chance" goes through all of them in order.
 Jumpscares show a picture of the player's own from `mods/data/jumpscares` (.bmp, 0.5 to 1.5 seconds) and play the .wav of the same name
 or, for one without, any .wav that has no picture; none come with the release.
-Controls reach the controller and the keyboard as controller, not the game's own keyboard keys.
+Controls reach the controller, the keyboard as controller, and the game's own keys and mouse when those are played with.
 
 ## Texture Shuffle (`mods/texture_shuffle.lua`, 2026-12-26)
 Page "Texture Shuffle": scenery, models, and "mix" (one pot for both); "Shuffle again" deals anew, switching off puts everything back.

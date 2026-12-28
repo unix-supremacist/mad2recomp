@@ -1060,6 +1060,7 @@ static void mad2_fill_dik(unsigned char *out, unsigned cb) {
     for (unsigned i = 0; i < sizeof mad2_dik_map / sizeof mad2_dik_map[0]; i++)
         if (mad2_key_snapshot_down(mad2_dik_map[i].sdl) && mad2_dik_map[i].dik < cb)
             out[mad2_dik_map[i].dik] = 0x80, mad2_kb_used = 1;
+    mad2_kb_override(out, cb);
     { extern int mad2_sb_own; if (mad2_sb_own) { unsigned char esc = cb > 1 ? out[1] : 0; memset(out, 0, cb); if (cb > 1) out[1] = esc; return; } }      /* shuffleboard reads the keys itself (native_mad1shuffle.h) */
     if (mad2_mirror_in_play()) {   /* the picture is flipped: so are the game's left/right keys (A/D, J/L, numpad 4/6 move, arrows turn the camera) */
         static const unsigned char pair[4][2] = {{0x1E, 0x20}, {0x24, 0x26}, {0x4B, 0x4D}, {0xCB, 0xCD}};
@@ -1204,6 +1205,7 @@ static void mad2_fill_dimouse(unsigned char *out, unsigned cb) {
     memcpy(out, &dx, 4); memcpy(out + 4, &dy, 4);
     unsigned nb = cb >= 20 ? 8 : 4;
     for (unsigned i = 0; i < nb; i++) out[12 + i] = (b >> i) & 1u ? 0x80 : 0;
+    mad2_kb_override_mouse(&dx, &dy, out + 12, nb); memcpy(out, &dx, 4); memcpy(out + 4, &dy, 4);
 }
 static int mad2_vk_from_scancode(unsigned sc) {
     if (sc >= 4 && sc <= 29) return 0x41 + (int)(sc - 4);    /* A-Z */

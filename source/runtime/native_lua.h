@@ -579,6 +579,14 @@ static void mad2_lua_parse_override(lua_State *L, int idx, Mad2XiOverrideLayer *
     lua_getfield(L, idx, "map_buttons");          /* { [from] = to, ... }, both button masks of one bit */
     if (lua_istable(L, -1)) for (int i = 0; i < 16; i++) { lua_rawgeti(L, -1, (lua_Integer)1 << i); u32 to = (u32)lua_tointeger(L, -1) & 0xFFFFu; lua_pop(L, 1); for (int k = 0; k < 16; k++) if (to == 1u << k) cfg->map[i] = (u8)(k + 1); }
     lua_pop(L, 1);
+    lua_getfield(L, idx, "remap");                /* { NAME = "NAME", ... }: input.controls, or "NONE" */
+    if (lua_istable(L, -1)) for (int i = 0; i < MAD2_XI_CTL; i++) {
+        lua_getfield(L, -1, mad2_xi_ctl[i]); const char *to = lua_tostring(L, -1);
+        if (to) { if (!strcmp(to, "NONE")) cfg->remap[i] = 255; for (int k = 0; k < MAD2_XI_CTL; k++) if (!strcmp(to, mad2_xi_ctl[k])) cfg->remap[i] = (u8)(k + 1); if (cfg->remap[i]) cfg->has_remap = 1; } lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    cfg->snap = mad2_lua_field_bool(L, idx, "snap_sticks");
+    lua_getfield(L, idx, "keyboard"); cfg->pads_only = lua_isboolean(L, -1) && !lua_toboolean(L, -1); lua_pop(L, 1);
     cfg->swap_ab = mad2_lua_field_bool(L, idx, "swap_ab");
     cfg->swap_xy = mad2_lua_field_bool(L, idx, "swap_xy");
     cfg->swap_sticks = mad2_lua_field_bool(L, idx, "swap_sticks");
@@ -2125,7 +2133,7 @@ static int lua_fx_set(lua_State *L) {
     }
     return 0;
 }
-static int lua_fx_names(lua_State *L) { lua_newtable(L); for (int i = 0; i < FX_N; i++) { lua_pushstring(L, mad2_fx_all[i].name); lua_rawseti(L, -2, i + 1); } lua_pushstring(L, "hold"); lua_rawseti(L, -2, FX_N + 1); return 1; }
+static int lua_fx_names(lua_State *L) { lua_newtable(L); for (int i = 0; i < FX_N; i++) { lua_pushstring(L, mad2_fx_all[i].name); lua_rawseti(L, -2, i + 1); } lua_pushstring(L, "hold"); lua_rawseti(L, -2, FX_N + 1); lua_pushstring(L, "inside_out"); lua_rawseti(L, -2, FX_N + 2); return 1; }
 static const luaL_Reg mad2_lua_fx_funcs[] = { {"set", lua_fx_set}, {"names", lua_fx_names}, {NULL, NULL} };
 /* every object of the level trades places with another one of its own script (native_objects.h); done before the next step of the game. Gives how many it were the last time */
 static int lua_ml_shuffle_objects(lua_State *L) { mad2_ob.seed = (unsigned)luaL_optinteger(L, 1, rand()); mad2_ob.ask = 1; lua_pushinteger(L, mad2_ob.done); return 1; }
@@ -2229,6 +2237,7 @@ static void mad2_lua_init(void) {
             lua_pushinteger(L, blks[i].v); lua_setfield(L, -2, blks[i].name);
         }
         lua_setfield(L, -2, "blocks");
+        lua_newtable(L); { int n = 0; for (int i = 0; i < MAD2_XI_CTL; i++) if (mad2_xi_ctl[i][0]) { lua_pushstring(L, mad2_xi_ctl[i]); lua_rawseti(L, -2, ++n); } } lua_setfield(L, -2, "controls");
     }
     lua_setfield(L, -2, "input");
     luaL_newlib(L, mad2_lua_cv_funcs); lua_setfield(L, -2, "cheatvars");

@@ -3,6 +3,8 @@
 #include "native_fx_shaders.h"
 #define FX_N (int)(sizeof mad2_fx_all / sizeof *mad2_fx_all)
 #define FX_HOLD 1000                                  /* "hold": the picture stands still */
+#define FX_INSIDE 1001                                /* "inside_out": not a filter, the next picture is drawn that way (native_mirror.h) */
+#define FX_PS(i) (mad2_fx.l[i].id < FX_HOLD ? mad2_fx.ps[mad2_fx.l[i].id] : 0)
 static struct {
     int n; struct { int mod, id; float p[8]; } l[16];
     u32 dev, vs, ps[sizeof mad2_fx_all / sizeof *mad2_fx_all], block; GfxRT t[2], old; int w, h, have_old, failed, scale_mod;          /* scale_mod: who has set mad2_time_scale */
@@ -25,10 +27,11 @@ static int fx_make(u32 dev, int w, int h)
 static void fx_copy(u32 dev, u32 from, u32 to) { gfx_call(dev, 34, 6, from, 0, to, 0, 1, 0, 0, 0); }
 static void mad2_fx_run(u32 dev)
 {
+    { int in = 0; for (int i = 0; i < mad2_fx.n; i++) in |= mad2_fx.l[i].id == FX_INSIDE; mad2_inside_out = in; }
     if (!mad2_fx.n || mad2_fx.failed > 3) { mad2_fx.have_old = 0; return; }
     u32 bb = fx_get(dev, 18, 4, 0, 0, 0), d[8] = {0}; if (!bb) return; GFX2(bb, 12, GP(d)); int w = (int)d[6], h = (int)d[7], i, k = 0, hold = 0, last = -1; if (w < 16 || h < 16) { gfx_release(&bb); return; }
     if ((dev != mad2_fx.dev || w != mad2_fx.w || h != mad2_fx.h) && fx_make(dev, w, h)) { fx_drop(); if (++mad2_fx.failed > 3) fprintf(stderr, "mad2-fx: the filters could not be set up\n"); gfx_release(&bb); return; }
-    for (i = 0; i < mad2_fx.n; i++) if (mad2_fx.l[i].id == FX_HOLD) hold = 1; else if (mad2_fx.ps[mad2_fx.l[i].id]) last = i;
+    for (i = 0; i < mad2_fx.n; i++) if (mad2_fx.l[i].id == FX_HOLD) hold = 1; else if (FX_PS(i)) last = i;
     if (hold && mad2_fx.have_old) { fx_copy(dev, mad2_fx.old.surf, bb); gfx_release(&bb); return; }
     if (last >= 0) {
         u32 rt = fx_get(dev, 38, 1, 0, 0, 0), ds = fx_get(dev, 40, 0, 0, 0, 0); GFX1(mad2_fx.block, 4);
@@ -38,7 +41,7 @@ static void mad2_fx_run(u32 dev)
         for (u32 z = 0; z < 2; z++) { GFX4(dev, 69, z, 1, 3); GFX4(dev, 69, z, 2, 3); GFX4(dev, 69, z, 5, 2); GFX4(dev, 69, z, 6, 2); GFX4(dev, 69, z, 7, 0); GFX4(dev, 69, z, 11, 0); }
         GFX2(dev, 89, 0x102); GFX2(dev, 92, mad2_fx.vs); GFX2(dev, 39, 0); fx_copy(dev, bb, mad2_fx.t[0].surf); if (!mad2_fx.have_old) fx_copy(dev, bb, mad2_fx.old.surf); s[16] = (float)fmod(mad2_game_clock, 1000);
         for (i = 0; i <= last; i++) {
-            if (mad2_fx.l[i].id == FX_HOLD || !mad2_fx.ps[mad2_fx.l[i].id]) continue; memcpy(s + 8, mad2_fx.l[i].p, 32); GFX3(dev, 37, 0, i == last ? bb : mad2_fx.t[!k].surf); GFX3(dev, 65, 0, mad2_fx.t[k].tex); GFX3(dev, 65, 1, mad2_fx.old.tex);
+            if (!FX_PS(i)) continue; memcpy(s + 8, mad2_fx.l[i].p, 32); GFX3(dev, 37, 0, i == last ? bb : mad2_fx.t[!k].surf); GFX3(dev, 65, 0, mad2_fx.t[k].tex); GFX3(dev, 65, 1, mad2_fx.old.tex);
             GFX2(dev, 107, mad2_fx.ps[mad2_fx.l[i].id]); GFX4(dev, 94, 1, GP(s + 4), 1); GFX4(dev, 109, 0, GP(s), 5); gfx_call(dev, 83, 5, 5, 2, GP(q), 20, 0, 0, 0, 0); k = !k; }
         GFX3(dev, 65, 0, 0); GFX3(dev, 65, 1, 0); GFX3(dev, 37, 0, rt); GFX2(dev, 39, ds); GFX1(mad2_fx.block, 5); gfx_release(&rt); gfx_release(&ds);
     }
@@ -47,6 +50,6 @@ static void mad2_fx_run(u32 dev)
 static void mad2_fx_clear(int mod) { int i, n = 0; for (i = 0; i < mad2_fx.n; i++) if (mad2_fx.l[i].mod != mod) mad2_fx.l[n++] = mad2_fx.l[i]; mad2_fx.n = n; if (mad2_fx.scale_mod == mod) mad2_time_scale = 1; }
 static int mad2_fx_add(int mod, const char *name, const float *p)
 {
-    int i, id = !strcmp(name, "hold") ? FX_HOLD : -1; for (i = 0; i < FX_N; i++) if (!strcmp(mad2_fx_all[i].name, name)) id = i;
+    int i, id = !strcmp(name, "hold") ? FX_HOLD : !strcmp(name, "inside_out") ? FX_INSIDE : -1; for (i = 0; i < FX_N; i++) if (!strcmp(mad2_fx_all[i].name, name)) id = i;
     if (id < 0) return -1; if (mad2_fx.n < 16) { mad2_fx.l[mad2_fx.n].mod = mod; mad2_fx.l[mad2_fx.n].id = id; memcpy(mad2_fx.l[mad2_fx.n++].p, p, 32); } return 0;
 }

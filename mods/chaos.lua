@@ -71,6 +71,9 @@ picture("Lens", "Fish Eye", function(e) return { "lens", e.v } end, function(e, 
 picture("Sketch", "Drawn on Paper", function(e) return { "sketch", e.v } end, function(e) e.v = rnd(0, 1) end)
 picture("Grey", "Silent Movie", function(_, t) return { { "tint", 1, .93, .8, 1.05 + .05 * sin(t * 31), 0, 0, 0, 0 }, { "vignette", .8, .5 } } end)
 picture("Dark", "Lights Out", function(_, t) return { { "tint", .5, .5, .55, .55, 0, 0, 0, .6 }, { "vignette", 1, .1 } } end)
+picture("Chop", "Cut in Half", function(e, t) return { "chop", .28 * sin(2 * pi * t / e.v) } end, function(e) e.v = between(4, 9) end)
+picture("Whirl", "Down the Drain", function(e, t) return { "whirl", e.v * sin(t * .6), 1.7 } end, function(e) e.v = between(3, 6) * sign() end)
+picture("InsideOut", "Inside-Out World", function() return { "inside_out" } end)
 picture("Shake", "Earthquake", function() return view(0, 1.05, between(-.018, .018), between(-.018, .018)) end)
 
 -- Controls --------------------------------------------------------------------------------------------------------------------------------
@@ -112,6 +115,7 @@ controls("AxisLock", "On Rails", function(e, api)
     local K, k = input.blocks, rnd(2)
     e.pad = { block_stick_directions = k == 1 and K.LEFT_UP | K.LEFT_DOWN or K.LEFT_LEFT | K.LEFT_RIGHT }
     api.set_display(e.name, k == 1 and "On Rails: Only Sideways" or "On Rails: Only Up and Down") end)
+controls("EightWays", "Eight Ways, Full Speed", function(e) e.pad = { snap_sticks = true } end)
 controls("Lag", "Input Lag", function(e, api) local v = rnd(3, 8) * 100; e.pad = { lag_ms = v }; api.set_display(e.name, string.format("Input Lag (%d ms)", v)) end)
 controls("ButtonInvert", "Inverted Button", function(e, api) local b = NAMES[rnd(5)]; e.pad = { invert_buttons = b[2] }; api.set_display(e.name, "Inverted Button: " .. b[1]) end)
 controls("Phantom", "Phantom Presses", function(e, api) local b = NAMES[rnd(5)]; e.b, e.next, e.pad = b[2], S.clock + 1000, nil; api.set_display(e.name, "Phantom Presses: " .. b[1]) end,

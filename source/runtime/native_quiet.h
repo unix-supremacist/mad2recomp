@@ -23,7 +23,7 @@ static void mad2_cave_reload(u32 dev) {        /* the state mad2_cave_hook keeps
     for (int i = 0; i < 4; i++) { wr32(b, 0); u32 r = i == 0 ? GFX2(dev, 93, b) : i == 1 ? GFX2(dev, 108, b) : GFX3(dev, 64, i == 2 ? 0 : 6, b); *to[i] = r ? 0 : w[0]; if (*to[i]) GFX1(*to[i], 2); }
 }
 static void mad2_dq_watch(void) {              /* after each picture */
-    const int cave = !mad2_cave.want ? 0 : mad2_cave.in ? 2 : 1, turn = mad2_mirror_active();
+    const int cave = !mad2_cave.want ? 0 : mad2_cave.in ? 2 : 1, turn = mad2_mirror_active() || mad2_inside_out;
     static int vp = -1; if (vp < 0) vp = getenv("MAD2_TRACE_VP") || getenv("MAD2_NO_QUIET");      /* (to compare) */
     const int quiet = !vp && mad2_dq.plain && cave < 2 && !turn && !mad2_mir.active_now && !mad2_mir.verbose && !mad2_gfx.on && !mp.on && !mad2_sr_shown() && !mad2_no2d;
     if (mad2_mir.warm) mad2_mir.warm--;

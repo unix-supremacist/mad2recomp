@@ -311,7 +311,13 @@ typedef struct {
     u8 map[16];                 /* button bit i counts as bit map[i] - 1; 0 = as it is */
     u16 invert_buttons;         /* these are down while they are up */
     int lag_ms;                 /* everything comes so much later, 2000 at most */
+    u8 remap[26], has_remap;    /* control i (mad2_xi_ctl) counts as remap[i] - 1; 0 = as it is, 255 = as nothing. Done before everything else */
+    int snap;                   /* sticks: eight directions, all the way or not at all */
+    int pads_only;              /* not for the keyboard and the mouse */
 } Mad2XiOverrideLayer;
+#define MAD2_XI_CTL 26
+static const char *const mad2_xi_ctl[MAD2_XI_CTL] = { "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT", "START", "BACK", "L3", "R3", "LB", "RB", "", "", "A", "B", "X", "Y",
+    "LEFT_UP", "LEFT_DOWN", "LEFT_LEFT", "LEFT_RIGHT", "RIGHT_UP", "RIGHT_DOWN", "RIGHT_LEFT", "RIGHT_RIGHT", "LT", "RT" };
 static Mad2XiOverrideLayer mad2_xi_layers[MAD2_XI_MAX_OVERRIDE_LAYERS];
 static int mad2_xi_layer_count;
 static u32 mad2_xi_next_layer_handle = 1;
@@ -325,12 +331,28 @@ static s16 mad2_xi_clamp16(int v) {
 static s16 mad2_xi_inv16(s16 v) { return v == (s16)-32768 ? (s16)32767 : (s16)-v; }
 
 static void mad2_xi_lag(u32 index, int lag, u8 *gp) {
-    static struct { u32 t; u8 gp[12]; } h[4][2048]; static unsigned n[4]; struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); u32 now = (u32)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000); index &= 3;
+    static struct { u32 t; u8 gp[12]; } h[5][2048]; static unsigned n[5];          /* the fifth: the keyboard */ struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); u32 now = (u32)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000); if (index > 4) index = 0;
     unsigned k = n[index]; if (!k || h[index][(k - 1) & 2047].t != now) { h[index][k & 2047].t = now; memcpy(h[index][k & 2047].gp, gp, 12); n[index] = ++k; }
     unsigned i = k - 1; while (i > 0 && k - i < 2048 && now - h[index][i & 2047].t < (u32)lag) i--;
     if (now - h[index][i & 2047].t >= (u32)lag) memcpy(gp, h[index][i & 2047].gp, 12); else memset(gp, 0, 12);
 }
+static void mad2_xi_remap(const u8 *m, u8 *gp) {
+    float v[MAD2_XI_CTL], o[MAD2_XI_CTL] = { 0 }; const u16 b = mad2_xi_ld16(gp); u16 q = 0; int i;
+    for (i = 0; i < 16; i++) v[i] = b >> i & 1;
+    for (i = 0; i < 4; i++) { float x = mad2_xi_lds16(gp + (i & 1 ? 4 : 6) + (i & 2 ? 4 : 0)) / 32767.f; int k = 16 + (i & 2) * 2 + (i & 1) * 2; int up = !(i & 1); v[k + (up ? 0 : 1)] = x > 0 ? x : 0; v[k + (up ? 1 : 0)] = x < 0 ? -x : 0; }
+    v[24] = gp[2] / 255.f; v[25] = gp[3] / 255.f;
+    for (i = 0; i < MAD2_XI_CTL; i++) { int to = m[i] == 255 ? -1 : m[i] ? m[i] - 1 : i; if (to >= 0 && to < MAD2_XI_CTL && v[i] > o[to]) o[to] = v[i]; }
+    for (i = 0; i < 16; i++) if (o[i] > .5f) q |= (u16)(1u << i);
+    mad2_xi_put16(gp, q); gp[2] = (u8)(o[24] > 1 ? 255 : o[24] * 255); gp[3] = (u8)(o[25] > 1 ? 255 : o[25] * 255);
+    for (i = 0; i < 2; i++) { const float *s = o + 16 + 4 * i; mad2_xi_put16(gp + 6 + 4 * i, (u16)mad2_xi_clamp16((int)((s[0] - s[1]) * 32767))); mad2_xi_put16(gp + 4 + 4 * i, (u16)mad2_xi_clamp16((int)((s[3] - s[2]) * 32767))); }
+}
+static void mad2_xi_eight(s16 *x, s16 *y) {
+    float fx = *x, fy = *y; if (fx * fx + fy * fy < 9000.f * 9000.f) { *x = *y = 0; return; }
+    float ax = fabsf(fx), ay = fabsf(fy); int X = ax > .4142f * ay, Y = ay > .4142f * ax; float l = X && Y ? 23170.f : 32767.f;
+    *x = (s16)(X ? fx > 0 ? l : -l : 0); *y = (s16)(Y ? fy > 0 ? l : -l : 0);
+}
 static void mad2_xi_apply_layer_gp(const Mad2XiOverrideLayer *ov, u32 index, u8 *gp) {
+    if (ov->has_remap) mad2_xi_remap(ov->remap, gp);
     if (ov->lag_ms > 0) mad2_xi_lag(index, ov->lag_ms > 2000 ? 2000 : ov->lag_ms, gp);
     u16 b = mad2_xi_ld16(gp);
     { u16 q = 0; for (int i = 0; i < 16; i++) if (b >> i & 1) q |= (u16)(1u << (ov->map[i] ? (ov->map[i] - 1) & 15 : i)); b = (u16)(q ^ ov->invert_buttons); }
@@ -358,6 +380,7 @@ static void mad2_xi_apply_layer_gp(const Mad2XiOverrideLayer *ov, u32 index, u8 
         rx = mad2_xi_clamp16((int)rx + ov->bias_rx);
         ry = mad2_xi_clamp16((int)ry + ov->bias_ry);
     }
+    if (ov->snap) { mad2_xi_eight(&lx, &ly); mad2_xi_eight(&rx, &ry); }
     u16 blk = ov->block_stick_directions;
     if (blk) {
         if ((blk & MAD2_XI_BLOCK_LEFT_UP) && ly > 0) ly = 0;
@@ -387,6 +410,39 @@ static void mad2_xi_apply_overrides(u32 index, u8 *gp) {
         mad2_xi_apply_layer_gp(ov, index, gp);
     }
     pthread_mutex_unlock(&mad2_xi_layers_mu);
+}
+/* The same layers for the game's own keys and the mouse, while they are what is played with (called from DirectInput's GetDeviceState with what is held; player 1's layers). The keys are read as a controller
+ * (movement = left stick, arrow keys = right stick and D-pad), changed like one, and pressed again. A stick pushed half the way is a key pressed half of the time. */
+static u16 mad2_kb_mouse;                                  /* the mouse buttons, as pad buttons: they come in with the keys */
+static int mad2_kb_layers(void) { int n = 0; if (!mad2_xi_layer_count || !mad2_kb_used) return 0; for (int i = 0; i < mad2_xi_layer_count; i++) n += mad2_xi_layers[i].player <= 0 && !mad2_xi_layers[i].pads_only; return n; }
+static void mad2_kb_override(u8 *d, unsigned cb) {
+    static const struct { u8 k; u16 b; } T[] = { { 0x39, 0x1000 }, { 0x21, 0x2000 }, { 0x10, 0x4000 }, { 0x12, 0x8000 }, { 0x01, 0x10 },      /* these five are pressed; the rest means the same */
+        { 0x2e, 0x1000 }, { 0x31, 0x1000 }, { 0x52, 0x1000 }, { 0x4f, 0x1000 }, { 0x1c, 0x1000 }, { 0x23, 0x2000 }, { 0x9c, 0x2000 }, { 0x51, 0x2000 }, { 0x0e, 0x2000 },
+        { 0x2a, 0x4000 }, { 0x16, 0x4000 }, { 0x36, 0x4000 }, { 0x47, 0x4000 }, { 0x4e, 0x4000 }, { 0x18, 0x8000 }, { 0x49, 0x8000 }, { 0xc8, 1 }, { 0xd0, 2 }, { 0xcb, 4 }, { 0xcd, 8 } };
+    static const u8 mv[4][4] = { { 0x11, 0x17, 0x48, 0xc8 }, { 0x1f, 0x25, 0x4c, 0xd0 }, { 0x1e, 0x24, 0x4b, 0xcb }, { 0x20, 0x26, 0x4d, 0xcd } };      /* up, down, left, right: three sets, then the camera */
+    u8 gp[12] = { 0 }; int h[8] = { 0 }; u16 b = mad2_kb_mouse; if (cb < 256 || !mad2_kb_layers()) return;
+    for (unsigned i = 0; i < sizeof T / sizeof *T; i++) if (d[T[i].k]) b |= T[i].b;
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) if (d[mv[i][k]]) h[i + (k == 3 ? 4 : 0)] = 1;
+    mad2_xi_put16(gp, b); for (int i = 0; i < 2; i++) { const int *s = h + 4 * i; mad2_xi_put16(gp + 6 + 4 * i, (u16)(s16)((s[0] - s[1]) * 32767)); mad2_xi_put16(gp + 4 + 4 * i, (u16)(s16)((s[3] - s[2]) * 32767)); }
+    pthread_mutex_lock(&mad2_xi_layers_mu);
+    for (int i = 0; i < mad2_xi_layer_count; i++) if (mad2_xi_layers[i].player <= 0 && !mad2_xi_layers[i].pads_only) mad2_xi_apply_layer_gp(&mad2_xi_layers[i], 4, gp);
+    pthread_mutex_unlock(&mad2_xi_layers_mu);
+    for (unsigned i = 0; i < sizeof T / sizeof *T; i++) d[T[i].k] = 0;
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d[mv[i][k]] = 0;
+    b = mad2_xi_ld16(gp); for (int i = 0; i < 5; i++) if (b & T[i].b) d[T[i].k] = 0x80;
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); const float now = (ts.tv_nsec / 1000000) % 125 / 125.f;
+    for (int i = 0; i < 4; i++) { float x = mad2_xi_lds16(gp + (i & 1 ? 4 : 6) + (i & 2 ? 4 : 0)) / 32767.f, a = fabsf(x); if (a < .06f || (a < .94f && now >= a)) continue;
+        d[mv[(i & 1 ? 2 : 0) + ((i & 1) == (x > 0))][i & 2 ? 3 : 0]] = 0x80; }
+}
+static void mad2_kb_override_mouse(int *dx, int *dy, u8 *btn, unsigned nb) {
+    static const u16 M[4] = { 0x4000, 0x8000, 0x2000, 0x1000 }; static float cx, cy; u16 m = 0; for (unsigned i = 0; i < 4 && i < nb; i++) if (btn[i]) m |= M[i];
+    if (!mad2_kb_layers()) { mad2_kb_mouse = 0; return; }
+    mad2_kb_mouse = m; memset(btn, 0, nb);          /* they go through the keys */
+    float x = (float)*dx, y = (float)*dy; pthread_mutex_lock(&mad2_xi_layers_mu);
+    for (int i = 0; i < mad2_xi_layer_count; i++) { const Mad2XiOverrideLayer *o = &mad2_xi_layers[i]; const u16 k = o->block_stick_directions; if (o->player > 0 || o->pads_only) continue;
+        if (o->invert_rx) x = -x; if (o->invert_ry) y = -y; if (o->enable_scale_r) { x *= o->scale_r; y *= o->scale_r; } x += o->bias_rx / 4000.f; y -= o->bias_ry / 4000.f;
+        if ((k & MAD2_XI_BLOCK_RIGHT_LEFT && x < 0) || (k & MAD2_XI_BLOCK_RIGHT_RIGHT && x > 0) || o->enable_force_rx) x = 0; if ((k & MAD2_XI_BLOCK_RIGHT_UP && y < 0) || (k & MAD2_XI_BLOCK_RIGHT_DOWN && y > 0) || o->enable_force_ry) y = 0; }
+    pthread_mutex_unlock(&mad2_xi_layers_mu); cx += x; cy += y; *dx = (int)cx; *dy = (int)cy; cx -= *dx; cy -= *dy;
 }
 static u32 mad2_xi_add_override(int player, const Mad2XiOverrideLayer *cfg) {
     if (!cfg || player < -1 || player > 3) return 0;

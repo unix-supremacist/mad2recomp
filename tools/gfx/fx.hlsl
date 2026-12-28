@@ -68,6 +68,17 @@ FX(twice) { OUT(lerp(PIC(uv), PIC(1 - abs(1 - abs(uv + a.xy))), a.z)); }
 
 FX(tiles) { float2 p = uv * a.x; OUT(PIC(1 - abs(1 - 2 * frac(p * 0.5)))); }
 
+// cut in the middle: the upper half moved by a.x, the lower one the other way
+FX(chop) { float2 p = float2(uv.x + (uv.y < 0.5 ? a.x : -a.x), uv.y); OUT(PIC(1 - abs(1 - abs(p)))); }
+
+// a whirl: turned by a.x (radians) in the middle, not at all from a.y (1 = half the height) on
+FX(whirl)
+{
+    float asp = src.z * src.y; float2 p = (uv - 0.5) * float2(asp, 1);
+    float k = saturate(1 - length(p) * 2 / a.y), s = sin(a.x * k * k), c = cos(a.x * k * k);
+    p = float2(p.x * c + p.y * s, p.y * c - p.x * s) * float2(1 / asp, 1) + 0.5; OUT(PIC(p));
+}
+
 // black bars: a.x of the height at the top and the bottom, a.y of the width at the sides
 FX(bars) { float2 q = step(a.yx, uv) * step(uv, 1 - a.yx); OUT(PIC(uv) * q.x * q.y); }
 

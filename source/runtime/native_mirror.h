@@ -38,7 +38,7 @@
 
 static struct {
     int init, force;
-    int active_now;
+    int active_now;        /* 1 = mirrored, 2 = inside out (mad2_inside_out), 3 = both */
     int shadow_pass;       /* current RT0 is the 1024x1024 R32F shadow map */
     int ff_persp, ff_valid;
     int verbose;
@@ -73,6 +73,7 @@ static int mad2_mirror_active(void) {
     return mad2_cv_on(CV_MIRROR);
 }
 
+static int mad2_inside_out;          /* a mod shows the far sides of everything instead of the near ones (filter "inside_out", native_fx.h) */
 static int mad2_mirror_invert_cull(int mode) {
     if (mode == 2) return 3; /* D3DCULL_CW <-> D3DCULL_CCW */
     if (mode == 3) return 2;
@@ -134,7 +135,7 @@ static void mad2_mirror_push_cull(XCtx *c) {
     /* Only 3D perspective passes have their winding flipped by the mirror.
      * 2D HUD/canvas quads keep the game's cull mode (swapping it globally
      * culled e.g. the "Catch The Convoy!" banner panel). */
-    if (mad2_mir.active_now && !mad2_mir.shadow_pass && mad2_mirror_effective_persp())
+    if ((mad2_mir.active_now == 1 || mad2_mir.active_now == 2) && !mad2_mir.shadow_pass && mad2_mirror_effective_persp())
         want = mad2_mirror_invert_cull(want);
     if (!mad2_mir.applied_valid || mad2_mir.applied_cull != want) {
         u32 a[2] = { 22u /* D3DRS_CULLMODE */, (u32)want };
@@ -147,10 +148,10 @@ static void mad2_mirror_push_cull(XCtx *c) {
 }
 
 static void mad2_mirror_poll(XCtx *c) {
-    int now = mad2_mirror_active() && !mad2_mir.warm;
+    int now = mad2_mir.warm ? 0 : (mad2_mirror_active() ? 1 : 0) | (mad2_inside_out ? 2 : 0);
     if (now != mad2_mir.active_now) {
         mad2_mir.active_now = now;
-        if (mad2_mir.verbose) fprintf(stderr, "mad2-mirror: %s\n", now ? "ON" : "OFF");
+        if (mad2_mir.verbose) fprintf(stderr, "mad2-mirror: %s\n", now & 1 ? "ON" : now ? "inside out" : "OFF");
         mad2_mir.applied_valid = 0;
         mad2_mirror_push_cull(c);
     }
@@ -245,7 +246,7 @@ static void mad2_mirror_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *ar
         int persp = fabsf(m[11]) > 1e-6f;
         mad2_mir.ff_persp = persp;
         mad2_mir.ff_valid = 1;
-        if (persp && mad2_mir.active_now && !mad2_mir.shadow_pass) {
+        if (persp && mad2_mir.active_now & 1 && !mad2_mir.shadow_pass) {
             static float tmp[16];
             for (int i = 0; i < 16; i++) tmp[i] = m[i];
             tmp[0] = -tmp[0]; tmp[4] = -tmp[4]; tmp[8] = -tmp[8]; tmp[12] = -tmp[12];
@@ -259,7 +260,7 @@ static void mad2_mirror_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *ar
         if (reg + cnt > 256) cnt = 256u - reg;
         if (cnt == 0) return;
         mad2_mir.n_sets++;
-        static float tmp[256 * 4]; const int turn = mad2_mir.active_now && !mad2_mir.shadow_pass;
+        static float tmp[256 * 4]; const int turn = mad2_mir.active_now & 1 && !mad2_mir.shadow_pass;
         memcpy(mad2_mir.vsc[reg], (const void *)G2H(args[2]), cnt * 16u);
         if (turn) memcpy(tmp, mad2_mir.vsc[reg], cnt * 16u);
         /* Matrices are uploaded as 4-register blocks.  Reclassify blocks
