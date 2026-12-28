@@ -1,0 +1,8 @@
+# Detail distance (source/runtime/native_widescreen.h, MAD2_LOD_DIST): igLod::select(float) picks the model of an animal to show by the square of its distance; a shorter distance is told, so the fine one is kept longer.
+file page_2602.c
+<<<<
+    XRC_FN_ENTER(0x26021170u)
+====
+    XRC_FN_ENTER(0x26021170u)
+    { extern float mad2_lod_near; if (mad2_lod_near != 1.f) MXF32(r_esp + 4) *= mad2_lod_near; }
+>>>>

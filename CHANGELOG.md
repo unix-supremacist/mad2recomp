@@ -37,6 +37,8 @@
 - **Jungle Banquet: the mud slides** run all the way down into the mud, with the camera behind the player; before, the warp to them sent the player off in the wrong direction and out of the level
 - **First game's story: Gloria's peppers work**, and with them everything else that asks who was touched (health, vehicles, crates …)
 - **First game's story: the mango scene** (Mysterious Jungle) runs to its end
+- Launcher, new row **Detail distance** (Original, 2x, 3x, 4x): how far away the animals keep their fine model. The game swaps it for a simple one at 32 m for the friends, 40 m
+  for elephants, 16 m for lemurs, 12 m for toads (scenery has only one version)
 - **Shuffleboard: Big Louie, Crocky, Wilbur and King Foosa** play too, as in the first game, with its own models and moves. All eight say something after a hanger (on Tiki the five) and when they win. The level is
   converted once more on the first start
 - **Shuffleboard against the computer**: easy, medium or hard, in its menu. It plays blue, goes for the far fields and knocks your pucks off

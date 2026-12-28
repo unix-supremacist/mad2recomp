@@ -48,6 +48,7 @@ type Config struct {
 	Shadows    int    `json:"shadow_map"`      // MAD2_SHADOW_RES: size of the characters' shadow map
 	ShadowDist int    `json:"shadow_distance"` // MAD2_SHADOW_DIST: how many times as far as the game (15 m) moving things throw shadows
 	DrawDist   int    `json:"draw_distance"`   // MAD2_DRAW_DIST: how many times as far as the level says things are drawn
+	LodDist    int    `json:"detail_distance"` // MAD2_LOD_DIST: how many times as far away animals keep their fine model
 	WiiCaves   bool   `json:"wii_caves"`       // MAD2_WII_CAVES=1: light and fog of the Wii version in Water Caves
 	Icons      string `json:"button_icons"`    // MAD2_ICONS: "" = auto
 	Monitor    int    `json:"monitor"`         // 0 = automatic (window manager decides), N = the Nth display SDL lists
@@ -364,6 +365,7 @@ func launchEnv(root string, c Config) ([]string, error) {
 	opt("MAD2_SHADOW_RES", map[bool]string{false: fmt.Sprint(shadowSizes[c.shadowIndex()].size)}[c.shadowIndex() == 0])
 	opt("MAD2_SHADOW_DIST", map[bool]string{false: fmt.Sprint(distIndex(c.ShadowDist))}[distIndex(c.ShadowDist) == 1])
 	opt("MAD2_DRAW_DIST", map[bool]string{false: fmt.Sprint(distIndex(c.DrawDist))}[distIndex(c.DrawDist) == 1])
+	opt("MAD2_LOD_DIST", map[bool]string{false: fmt.Sprint(distIndex(c.LodDist))}[distIndex(c.LodDist) == 1])
 	opt("MAD2_TICK60", map[bool]string{true: fmt.Sprint(c.Logic)}[c.Logic > 0])
 	opt("MAD2_WII_CAVES", map[bool]string{true: "1"}[c.WiiCaves])
 	opt("MAD2_LOOK", map[bool]string{true: "1"}[c.Shaders && c.Quality == len(qualityNames)-1])

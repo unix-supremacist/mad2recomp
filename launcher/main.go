@@ -32,6 +32,7 @@ const (
 	rShadows
 	rShadowDist
 	rDrawDist
+	rLodDist
 	rCaves
 	rVSync
 	rCap
@@ -58,13 +59,13 @@ const (
 // lite is set at build time (-X main.lite=1) for playtest builds: no patch packs, no install.
 var lite string
 
-var rowLabels = [nRows]string{"Resolution", "Display mode", "Monitor", "Quality", "Anti-aliasing", "Render scale", "Shaders", "Shadows", "Shadow distance", "Draw distance", "Water Caves", "VSync", "Frame cap", "Game logic", "Audio", "Language", "Keyboard", "Button icons", "Renderer", "HUD (ultrawide)", "Patches", "Mods", "Game folder", "First game", "First game level", "Extra languages", "Install to", "Install", "", ""}
+var rowLabels = [nRows]string{"Resolution", "Display mode", "Monitor", "Quality", "Anti-aliasing", "Render scale", "Shaders", "Shadows", "Shadow distance", "Draw distance", "Detail distance", "Water Caves", "VSync", "Frame cap", "Game logic", "Audio", "Language", "Keyboard", "Button icons", "Renderer", "HUD (ultrawide)", "Patches", "Mods", "Game folder", "First game", "First game level", "Extra languages", "Install to", "Install", "", ""}
 
 const (
-	winW, winH = 800, 1010 // fits a screen 1080 high with a panel
-	scale      = 2         // everything is laid out in 400x505 logical units
+	winW, winH = 800, 974 // fits a screen 1080 high with a panel
+	scale      = 2        // everything is laid out in 400x487 logical units
 	rowY0      = 36
-	rowH       = 14
+	rowH       = 13
 	valX0      = 160
 	valX1      = 388
 )
@@ -364,6 +365,8 @@ func (u *ui) value(row int) string {
 		return distName(c.ShadowDist)
 	case rDrawDist:
 		return distName(c.DrawDist)
+	case rLodDist:
+		return distName(c.LodDist)
 	case rIcons:
 		return iconModes[c.iconIndex()][1]
 	case rVSync:
@@ -482,6 +485,8 @@ func (u *ui) adjust(row, dir int) {
 		c.ShadowDist = wrap(distIndex(c.ShadowDist)-1, 4) + 1
 	case rDrawDist:
 		c.DrawDist = wrap(distIndex(c.DrawDist)-1, 4) + 1
+	case rLodDist:
+		c.LodDist = wrap(distIndex(c.LodDist)-1, 4) + 1
 	case rIcons:
 		n := c.iconChoices(u.root)
 		c.Icons = iconModes[wrap(min(c.iconIndex(), n-1), n)][0]

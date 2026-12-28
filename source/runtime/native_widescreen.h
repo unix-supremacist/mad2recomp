@@ -205,6 +205,10 @@ static void mad2_ws_far(XCtx *c, u32 ctx, u32 ra) {
     set = f * k; mad2_ws_wf(ctx + 0x44, set);
     if (ra >= 2 && xrc_mem[ra - 2] == 0xFF && xrc_mem[ra - 1] == 0xD2) for (int i = 1; i <= 5; i++) if (mad2_ws_f(c->esp + 4 * i) == f) mad2_ws_wf(c->esp + 4 * i, set);
 }
+/* Detail distance: the animals have a simpler model for far away (igLod "lodGroup1", 5 to 23 in a level; from 6 m for butterflies to 40 m for elephants, 32 m for the friends). Scenery has none. MAD2_LOD_DIST=2 = the finer ones are shown twice as far away; source/patches/igSg.lod.edit
+ * multiplies the square of the distance with this. */
+float mad2_lod_near = 1;
+static void mad2_lod_setup(void) { float k = mad2_ws_env_float("MAD2_LOD_DIST", 1); if (k >= .02f && k <= 64 /* below 1 only for tests */) mad2_lod_near = 1 / (k * k); }
 /* Shadow distance: moving shadows are drawn into one picture of a square of 30 x 30 m around the player (ViewerCommon's updateMatrices: makeOrthographicProjection(-15, 15, -15, 15, 310, 350)
  * and a second one to 10000). MAD2_SHADOW_DIST=2 makes the square twice as wide and the depth range fit; each metre gets fewer points of the picture, so a finer one (MAD2_SHADOW_RES) goes well with it. */
 static void mad2_shadow_box(XCtx *c) {

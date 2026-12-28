@@ -9195,7 +9195,7 @@ __attribute__((constructor(101))) static void mad2_win_claim(void) {
 #endif
 #include "native_pc.h"
 static void *guest_main_thread(void *arg) {
-    (void)arg;
+    (void)arg; mad2_lod_setup();
     const char *ha = getenv("MAD2_HANG_ALARM");
     if (ha && atoi(ha) > 0) {
         struct sigaction sa;

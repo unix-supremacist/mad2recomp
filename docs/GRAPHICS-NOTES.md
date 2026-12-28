@@ -11,6 +11,7 @@ compiled into `source/runtime/native_gfx_shaders.h` by `tools/gfx/build.sh` (nee
 | Shadows | `MAD2_SHADOW_RES=2048 / 4096` | finer shadows of characters (scenery shadows are baked into the levels) |
 | Shadow distance | `MAD2_SHADOW_DIST=1..4` | how far from the player shadows are drawn |
 | Draw distance | `MAD2_DRAW_DIST=1..4` | how far away the scenery itself is still drawn |
+| Detail distance | `MAD2_LOD_DIST=1..4` | how far away animals keep their fine model (the game: 6 m butterflies, 16 m lemurs, 32 m the friends, 40 m elephants) |
 | - | `MAD2_SHARPEN=0..1` | sharpening; default 0.8 when upscaling, 0.35 with TAA, else 0 |
 | - | `MAD2_LOOK_ARGS=bloom,outline,vibrance,vignette,contrast,gamma,saturation` | default `0.35,1.5,0.24,0.4,0.38,1.14,1.05` |
 | - | `MAD2_GFX_TRACE=<frame>` / `MAD2_GFX_OFF=1` | list one frame's passes / everything off |
