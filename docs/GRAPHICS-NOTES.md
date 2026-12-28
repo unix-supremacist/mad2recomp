@@ -56,7 +56,10 @@ from the shader's own constant table. `MAD2_MIRROR_KEEP=2` brings the old fault 
 there, so FSR brings no speed on a normal graphics card; it is for weak ones.
 
 ## Limits
-- TAA knows only the camera's movement. Thin things that move by themselves (the swinging net) break up a little.
+- TAA: `source/runtime/native_motion.h` finds out where every point was in the last picture. The camera comes from the first thing that names its place in the world (`vsp_world`); the first matrix of a picture is no good,
+  it is the sky's, which goes along with the player. Every draw is compared with the same one in the last picture, and what moved is drawn once more into a picture of motion vectors (characters with both sets of bones, from a
+  small float texture; of fur only the outermost shell). Not covered: grass and water, which their shaders move, and particles.
+  Tests: `MAD2_MOTION=0` without it, `MAD2_MOTION_VIEW=1` shows the vectors, `=2` the difference to the last picture (black = right), `MAD2_MOTION_LOG=1` counts.
 - FSR 2/3, XeSS and DLSS are not in. All need motion vectors per object, which the game does not make (skinned characters
   would need last frame's bones). DLSS is also a 64-bit-only library and this is a 32-bit program, FSR 2 has no Direct3D 9
   version. It would take motion vectors plus a 64-bit helper process or a pass inside the Vulkan layer.

@@ -17,13 +17,13 @@ static struct {
     int init, on, view, lg, failed; u32 vb, off, stride, ib, decl, made; float c[256][4]; int top;      /* what the game has set; top: how many bone registers the last upload had */
     struct mo_list { int n, nskin; u32 head[1024]; struct mo_draw d[MO_DRAWS]; float bone[MO_SKIN][MO_BONES][4]; short regs[MO_SKIN]; } l[2]; int cur, have;
     int nm; struct mo_moved mv[MO_MOVED]; int cam, waswas, have_r; double r[16];
-    u32 tex, vs[3], ps, ps_view, ps_err; GfxRT rt; unsigned long pics, sum, sumskin, worlds, other, nocam, full, alone, still, resized;
+    u32 tex; int rows; u32 vs[3], ps, ps_view, ps_err; GfxRT rt; unsigned long pics, sum, sumskin, worlds, other, nocam, full, alone, still, resized;
 } mo;
 static int mo_wanted(void) { if (!mo.init) { const char *e = getenv("MAD2_MOTION"); mo.init = 1; mo.on = !(e && *e == '0'); { const char *v = getenv("MAD2_MOTION_VIEW"); mo.view = v ? atoi(v) : 0; } mo.lg = getenv("MAD2_MOTION_LOG") != 0; } return mo.on && !mo.failed && mad2_gfx.taa; }
 int mad2_mo_sees(void) { return mo.on && mo.init && !mo.failed && mad2_gfx.taa && mad2_gfx.on; }
 static void mo_unref(void) { for (int i = 0; i < mo.nm; i++) { GFX1(mo.mv[i].vb, 2); if (mo.mv[i].ib) GFX1(mo.mv[i].ib, 2); GFX1(mo.mv[i].decl, 2); } mo.nm = 0; }
 static void mo_start(void) { mo_unref(); mo.l[mo.cur].n = mo.l[mo.cur].nskin = 0; memset(mo.l[mo.cur].head, 0, sizeof mo.l[0].head); mo.have_r = mo.cam = 0; }      /* a new picture */
-static void mo_drop(void) { mo_unref(); gfx_release(&mo.tex); gfx_free_rt(&mo.rt); mo.have = 0; mo_start(); }
+static void mo_drop(void) { mo_unref(); gfx_release(&mo.tex); mo.rows = 0; gfx_free_rt(&mo.rt); mo.have = 0; mo_start(); }
 static int gfx_invert(const double m[16], double inv[16]);
 static void gfx_ps_const(unsigned reg, const float *v, unsigned n);
 /* The camera: a thing's matrix without its place in the world. (Until 2026-12-28 TAA took the matrix of the first draw, which is the sky's: it goes along with the player, so TAA knew of turning but not of walking.) */
@@ -76,9 +76,10 @@ static int mo_programs(u32 d) {
 /* fills mo.rt; the effects' state is set (gfx_state) and has to be set again afterwards. 0 = there is nothing to use */
 static int mo_draw(void) {
     u32 d = mad2_gfx.dev; int skins = 0; if (!mo_wanted() || !mo.have) return 0;
-    if (!mo_programs(d) || (!mo.rt.surf && gfx_make_rt_as(&mo.rt, mad2_gfx.rw, mad2_gfx.rh, 112 /* G16R16F */) && gfx_make_rt_as(&mo.rt, mad2_gfx.rw, mad2_gfx.rh, 113)) ||
-        (!mo.tex && gfx_call(d, 23, 9, MO_ROW, 2 * MO_SKIN, 1, 0x200 /* DYNAMIC */, 116 /* A32B32G32R32F */, 0, GP(&mo.tex), 0))) { mo.failed = 1; fprintf(stderr, "mad2-gfx: no motion vectors with this graphics driver\n"); return 0; }
     for (int i = 0; i < mo.nm; i++) if (mo.mv[i].row >= 0) skins++;
+    if (mo.rows < 2 * skins || !mo.rows) { gfx_release(&mo.tex); mo.rows = (2 * skins + 31) & ~31; if (!mo.rows) mo.rows = 32; }      /* no bigger than needed: the driver copies all of it for every picture (1.3 MB took 0.6 ms) */
+    if (!mo_programs(d) || (!mo.rt.surf && gfx_make_rt_as(&mo.rt, mad2_gfx.rw, mad2_gfx.rh, 112 /* G16R16F */) && gfx_make_rt_as(&mo.rt, mad2_gfx.rw, mad2_gfx.rh, 113)) ||
+        (!mo.tex && gfx_call(d, 23, 9, MO_ROW, (u32)mo.rows, 1, 0x200 /* DYNAMIC */, 116 /* A32B32G32R32F */, 0, GP(&mo.tex), 0))) { mo.failed = 1; fprintf(stderr, "mad2-gfx: no motion vectors with this graphics driver\n"); return 0; }
     if (skins) { struct { s32 pitch; u32 bits; } k = { 0, 0 }; if (gfx_call(mo.tex, 19, 5, 0, GP(&k), 0, 0x2000 /* DISCARD */, 0, 0, 0, 0) || !k.bits) return 0;
         for (int i = 0, r = 0; i < mo.nm; i++) { struct mo_moved *v = &mo.mv[i]; if (v->row < 0) continue; int n = mo.l[mo.cur].regs[v->row]; u8 *to = (u8 *)G2H(k.bits); memcpy(to + 2 * r * k.pitch, mo.l[mo.cur].bone[v->row], (size_t)n * 16); memcpy(to + (2 * r + 1) * k.pitch, mo.l[!mo.cur].bone[v->old], (size_t)n * 16); v->row = (short)r++; }
         GFX2(mo.tex, 20, 0); }
@@ -88,7 +89,7 @@ static int mo_draw(void) {
         for (u32 s = 1; s <= 3; s++) GFX4(d, 69, 257, s, 3); GFX4(d, 69, 257, 5, 1); GFX4(d, 69, 257, 6, 1); GFX4(d, 69, 257, 7, 0); GFX3(d, 65, 257, skins ? mo.tex : 0);
         for (int fur = 0; fur < 2; fur++) for (int i = 0; i < mo.nm; i++) { struct mo_moved *v = &mo.mv[i]; if ((v->kind == 2) != fur) continue; float c[10][4]; memcpy(c, v->m, 64); memcpy(c + 4, v->was, 64);
             int r = 0; for (int j = 1; j < 3; j++) if (fabsf(v->m[4 * j + 3]) > fabsf(v->m[4 * r + 3])) r = j; float A = v->m[4 * r + 3] ? v->m[4 * r + 2] / v->m[4 * r + 3] : 1, B = v->m[14] - A * v->m[15];      /* z / w = A + B / w */
-            float k[4] = { A, B, (float)fur, 0 }; gfx_ps_const(2, k, 1); c[8][0] = mad2_gfx.jx; c[8][1] = mad2_gfx.jy; c[8][2] = v->fur; c[8][3] = v->wasfur; c[9][0] = (2 * v->row + .5f) / (2 * MO_SKIN); c[9][1] = (2 * v->row + 1.5f) / (2 * MO_SKIN); c[9][2] = 1.f / MO_ROW; c[9][3] = 0;
+            float k[4] = { A, B, (float)fur, 0 }; gfx_ps_const(2, k, 1); c[8][0] = mad2_gfx.jx; c[8][1] = mad2_gfx.jy; c[8][2] = v->fur; c[8][3] = v->wasfur; c[9][0] = (2 * v->row + .5f) / mo.rows; c[9][1] = (2 * v->row + 1.5f) / mo.rows; c[9][2] = 1.f / MO_ROW; c[9][3] = 0;
             GFX2(d, 87, v->decl); GFX2(d, 92, mo.vs[v->kind]); GFX4(d, 94, 0, GP(c), 10); gfx_call(d, 100, 5, 0, v->vb, v->off, v->stride, 0, 0, 0, 0);
             if (v->slot == 82) { GFX2(d, 104, v->ib); gfx_call(d, 82, 7, v->a[1], v->a[2], v->a[3], v->a[4], v->a[5], v->a[6], 0, 0); } else gfx_call(d, 81, 4, v->a[1], v->a[2], v->a[3], 0, 0, 0, 0, 0); }
         GFX3(d, 65, 257, 0); GFX3(d, 65, 2, 0);

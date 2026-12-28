@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0 beta 2 rc14 (not out yet)
+
+- **TAA is much sharper while you move.** It only knew that the camera turned, not that it walked, so the ground and the grass smeared. Now it knows both
+- TAA follows what moves by itself: characters with their fur, and objects. They no longer blur or leave a trail
+
 ## 1.0 beta 2 rc13
 
 - **New mod More Players: two to four on one screen**, in every level where Alex, Marty, Melman, Gloria or Private walks. The others are the same kind of animal with another body: Alex plays with other lions
