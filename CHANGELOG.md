@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0 beta 2 rc13
+
+- **New mod More Players: two to four on one screen**, in every level where Alex, Marty, Melman, Gloria or Private walks. The others are the same kind of animal with another body: Alex plays with other lions
+  (Zuba and Makunga among them), Gloria with other hippos, Melman with other giraffes. Marty's friends are zebras, so they look like Marty. Each has a controller and all the moves of the character; health is shared
+  and the camera follows the first player. Recomp menu (`), page Mods: switch on More Players; F8 calls the others together. Off by default. See docs/MODS.md
+
 ## 1.0 beta 2 rc12
 
 - **Achievements have their own window**, no longer a page of the recomp menu: Tab on the keyboard, Select (Back / View) on a controller. It can be used with either: scroll, choose all / unlocked / still to get, switch the notices

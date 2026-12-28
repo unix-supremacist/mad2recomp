@@ -23,6 +23,7 @@ The shipped mods replace the features that used to live inside the C overlay:
 | `mods/igt_timer.lua` | IGT timer mod port: IGT/RTA/Playtime HUD, persistence, F9 / START+BACK reset, settings page |
 | `mods/input_display.lua` + `mods/assets/input_display/*.bmp` | Input display mod port: Xbox icon HUD, d-pad dot, stick indicators, L3/R3 badges, settings page |
 | `mods/chaos.lua` + `mods/lib/world_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Chaos Mode: every few seconds something happens to the picture (38 filters), the controls, the world or, with the shuffle mods on, to textures, texts and sounds; names on the screen, how often for each, your own jumpscare pictures (config `mods/data/chaos.cfg`) |
+| `mods/two_players.lua` | More Players: two to four on one screen (settings page, `mods/data/two_players.cfg`; see below) |
 | `mods/randomizer.lua` + `mods/lib/route.lua` | Randomizer: the levels of a new game change places, and the coins and monkeys inside them (config `mods/data/randomizer.cfg`; see below) |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
 | `mods/texture_shuffle.lua` | Texture Shuffle: the pictures on scenery and models change places; menus, letters, button icons and effects keep theirs (config `mods/data/texture_shuffle.cfg`) |
@@ -35,6 +36,14 @@ Shared libraries:
 | `mods/lib/level.lua` | `require("level")` → tracks the current level from generic `file_open` events; `level.current()`, `level.lower()`, `level.is(name)` |
 | `mods/lib/settings.lua` | `require("settings")` → `load("name.cfg", defaults)` gives a table with the settings of the last time, `keep(cfg)` at the end of a page's `render` writes them if something changed |
 | `mods/lib/effects.lua` | `require("effects").new()` → reusable effect registry/timer (`register`, `trigger`, `clear`, `tick`, `active`, `pick_weighted`) |
+
+## More Players
+
+Off by default; the mod's page is "Players" in the recomp menu. Up to four play in one picture, in every level where Alex, Marty, Melman, Gloria or Private walks. The camera follows the first player; whoever is
+more than 25 m away (adjustable) is brought along, and F8 puts everybody next to the first. The others are the same kind of animal with another body: lions, hippos, giraffes. (There is only one other giraffe, so
+the third and fourth have another colour. Zebras and penguins all look alike.) Health is shared. When the first player becomes another character, so do the others.
+Controls: with fewer controllers than players the first one has the keyboard; the page can fix either way. The plane, the jeep and the arcade's minigames, which have players of their own, are left as they are.
+Code: `source/runtime/native_twoplayers.h` (the doubles), `native_figures.h` (the bodies; they are in `global.bld`, `tools/fold/figures_global.py`), Lua: `characters.players{on, players, leash, pads, call}`.
 
 ## Mods menu (Nuklear)
 

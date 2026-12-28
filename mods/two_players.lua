@@ -1,6 +1,7 @@
--- More Players: up to four on one screen, all as the first player's character. A local test, not part of a release.
+-- More Players: up to four on one screen, in every level where one of the four friends or a penguin walks. The others are the same kind of animal
+-- with another body: Alex plays with other lions, Gloria with other hippos, Melman with other giraffes. All zebras look alike anyway.
 -- The work is native (source/runtime/native_twoplayers.h, characters.players).
-local mod = { id = "two_players", name = "More Players (test)", version = "0.2" }
+local mod = { id = "two_players", name = "More Players", version = "1.0" }
 
 local FILE = modloader.data_path("two_players.cfg")
 local F8 = 0x77
@@ -52,7 +53,7 @@ local function render(ui)
     ui.section("More Players")
     local msg, n = characters.players()
     ui.label_colored(n > 1 and n .. " players" or msg ~= "" and msg or "waiting for a level", 0xFFB0FFB0)
-    ui.hint("All play in one picture and the camera follows the first player. F8 or the button puts the others next to the first.", 34)
+    ui.hint("All play in one picture and the camera follows the first player. F8 or the button puts the others next to the first. Health is shared.", 50)
     ui.row(26, 1)
     if ui.button("The others to the first") then apply { call = true } end
     ui.section("Players")
