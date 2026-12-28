@@ -8,7 +8,7 @@
 #ifndef NATIVE_TWOPLAYERS_H
 #define NATIVE_TWOPLAYERS_H
 enum { TP_MAPPING = 0x4a0a2024, TP_RECEIVER = 0x4a0a25c8, TP_MAX = 3 };      /* ScriptController::_logicalMapping: which of the machine's controllers is number 1, 2 ...; OpCode::_opCodeReceiver */
-struct tp_one { u32 a, fig, ges; int idle, good, frames, gone, far, done, nofig, geswait; };
+struct tp_one { u32 a, fig, ges; int idle, good, frames, gone, away, done, nofig, geswait; };
 static struct { volatile int on, call, players, figures; float leash; int lg; u32 f[4], c[4], var, facing, vk, vu, f_clone, base; struct tp_one one[TP_MAX]; int wait, lost, fails; unsigned loads; u32 mgr; int oldmap[4], mapped; char msg[120]; } mad2_tp = { .leash = 25, .players = 2, .figures = 1 };
 static u32 dl_var(const char *name);      /* native_doors.h */
 #include "native_figures.h"
@@ -126,8 +126,8 @@ static void mad2_tp_service(XCtx *c) {      /* before every handleEvents of the 
         if (o->done && rd32(p1 + CH_CTRL) == mad2_tp.c[0] && rd32(o->a + CH_CTRL) != mad2_tp.c[k + 1] && !strncasecmp(ch_base(ch_name(rd32(p1 + CH_SCRIPT))), "Player_Private", 14)) { if (++o->idle > 90) { ch_assign(o->a + CH_CTRL, mad2_tp.c[k + 1]); o->idle = 0; } } else o->idle = 0;
         if (!o->done) { o->good = st == 0 && rd32(o->a + CH_BODY) ? o->good + 1 : 0; if (o->good >= 10) { o->done = 1; tp_say("player %d plays", k + 2); } else if (--o->frames <= 0) { tp_say("player %d did not come alive (state %d)", k + 2, st); tp_drop(k); mad2_tp.wait = 120; mad2_tp.fails++; } continue; }
         if (st >= 2) { if (++o->gone > 30) { tp_say("player %d was taken away", k + 2); tp_drop(k); mad2_tp.wait = 60; } continue; } o->gone = 0; if (o->good < 700 && ++o->good == 700) mad2_tp.fails = 0; tp_gesture(k); tp_figure(k, p1);
-        float *a = ob_at(p1), *b = ob_at(o->a), x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; o->far = mad2_tp.leash > 0 && x * x + y * y + z * z > mad2_tp.leash * mad2_tp.leash ? o->far + 1 : 0;
-        if (want || o->far > 45) { float m[16]; tp_beside((float *)(xrc_mem + p1 + CH_WORLD), k, m); tp_put(o->a, m + 12); o->far = 0; }
+        float *a = ob_at(p1), *b = ob_at(o->a), x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; o->away = mad2_tp.leash > 0 && x * x + y * y + z * z > mad2_tp.leash * mad2_tp.leash ? o->away + 1 : 0;
+        if (want || o->away > 45) { float m[16]; tp_beside((float *)(xrc_mem + p1 + CH_WORLD), k, m); tp_put(o->a, m + 12); o->away = 0; }
     }
 }
 int mad2_tp_count(void) { return mad2_tp.players; }
