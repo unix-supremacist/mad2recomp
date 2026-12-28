@@ -4,6 +4,7 @@
 /* the game's thread, right before Present and in a scene of its own, and gone in the same frame in which the game hides its own:
  * a photo is a copy of the frame two later */
 static void mad2_cursor_draw(u32 dev) {
+    if (mad2_touch_screen() && !g_touch.mouse) return;      /* a finger needs no pointer; a real mouse does */
     static int slot = -1; static void *(*focus)(void); u32 w = g_menu.dev_w, h = g_menu.dev_h;
     if (!mad2_cur_on || !mad2_cur_px || w < 64 || h < 64) return;
     int over = mad2_menu_is_open() && g_menu.get_mouse_state; if (!over && (g_mouse_hidden || !g_ms.have || g_ms.w <= 0 || g_ms.h <= 0)) return;

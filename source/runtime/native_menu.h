@@ -403,7 +403,7 @@ static bool SDLCALL mad2_menu_event_watch(void *userdata, SDL_Event *ev) {
     if (ev && mad2_touch_event(ev)) return true;
     if (!g_menu.enabled || !ev) return true;
     if (ev->type == SDL_EVENT_KEY_DOWN && (ev->key.scancode == g_menu.toggle_sc || ev->key.scancode == SDL_SCANCODE_AC_BACK /* Android: back */)) {
-        if (!ev->key.repeat) g_menu.toggle_pending = 1;
+        if (!ev->key.repeat) { if (ev->key.scancode == SDL_SCANCODE_AC_BACK && g_menu.open && g_menu.which == 1) g_menu.ach_close = 1; else g_menu.toggle_pending = 1; }
         return true;
     }
     {   /* the achievements: Tab, and Esc closes them */

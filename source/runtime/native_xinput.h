@@ -248,7 +248,7 @@ static void *mad2_xi_worker(void *arg) {
         }
         if (last >= 0 && !mad2_xi_slot[last].pad) last = -1;
         if (first >= 0 && !(n.joined & 1)) n.pl[0] = cur[first];
-        {   static int was; int used = last >= 0 && cur[last].mask; struct Mad2XiPad *q = &n.pl[0]; if (mad2_touch_pad(&q->mask, &q->lt, &q->rt, q->ax, used)) { n.have_any = 1; if (first < 0 || !was) mad2_pad_family = ICON_XBOX; was = 1; } else was = 0; }
+        {   static int was; int used = last >= 0 && cur[last].mask; struct Mad2XiPad *q = &n.pl[0]; if (mad2_touch_pad(&q->mask, q->ax, used)) { n.have_any = 1; if (first < 0 || !was) mad2_pad_family = ICON_XBOX; was = 1; } else was = 0; }
         n.mask = n.pl[0].mask; n.lt = n.pl[0].lt; n.rt = n.pl[0].rt; memcpy(n.ax, n.pl[0].ax, sizeof n.ax);
         {   int k = last >= 0 ? last : first;                    /* button pictures follow the pad in use */
             if (k >= 0) switch (xi_type(mad2_xi_slot[k].pad)) {

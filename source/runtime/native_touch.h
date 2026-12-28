@@ -7,17 +7,17 @@
  *   MAD2_TOUCH_SCRIPT       tests: ms+length=x,y[>x,y];... with x and y from 0 to 1 */
 #ifndef MAD2_NATIVE_TOUCH_H
 #define MAD2_NATIVE_TOUCH_H
-enum { TC_LT = 100, TC_RT, TC_MENU, TC_LSTICK, TC_RSTICK };
+enum { TC_MENU = 100, TC_LSTICK, TC_RSTICK };
 struct Mad2TouchKey { const char *name; float ax, dx, ay, dy, r; int what; };      /* place: ax, ay = which edge (0 left/top, 1 right/bottom); dx, dy, r in units of the size */
-static const struct Mad2TouchKey mad2_touch_keys[] = {
+static const struct Mad2TouchKey mad2_touch_keys[] = {      /* the ones the game uses (as in mods/input_display.lua; not LT, RT, RB), and SEL for the achievements */
     { "A", 1, -.24f, 1, -.135f, .068f, 0x1000 }, { "B", 1, -.115f, 1, -.26f, .068f, 0x2000 }, { "X", 1, -.365f, 1, -.26f, .068f, 0x4000 }, { "Y", 1, -.24f, 1, -.385f, .068f, 0x8000 },
-    { "RT", 1, -.10f, 1, -.56f, .06f, TC_RT }, { "RB", 1, -.26f, 1, -.56f, .06f, 0x0200 }, { "LT", 0, .10f, 1, -.56f, .06f, TC_LT }, { "LB", 0, .26f, 1, -.56f, .06f, 0x0100 },
+    { "LB", 0, .12f, 1, -.56f, .06f, 0x0100 },
     { "START", 1, -.13f, 0, .075f, .055f, 0x0010 }, { "MENU", 0, .13f, 0, .075f, .055f, TC_MENU }, { "SEL", 0, .29f, 0, .075f, .055f, 0x0020 },
     { "^", 0, .62f, 1, -.215f, .042f, 0x0001 }, { "v", 0, .62f, 1, -.065f, .042f, 0x0002 }, { "<", 0, .545f, 1, -.14f, .042f, 0x0004 }, { ">", 0, .695f, 1, -.14f, .042f, 0x0008 } };
 #define MAD2_TOUCH_NKEYS (int)(sizeof mad2_touch_keys / sizeof *mad2_touch_keys)
 #define MAD2_TOUCH_STICK .15f
 struct Mad2Finger { u64 id; int used, what, menu; float x, y, x0, y0; };      /* what: a key + 1, or a stick; menu: 1 not decided, 2 drags, 3 scrolls */
-static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready, screen; float w, h; struct { float x, y; int n; } tap; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
+static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready, screen, mouse; float w, h; struct { float x, y; int n; } tap; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
 
 static float mad2_touch_unit(void) { float u = g_touch.w * .5625f < g_touch.h ? g_touch.w * .5625f : g_touch.h; return u * g_touch.size / 100.f; }
 static void mad2_touch_place(const struct Mad2TouchKey *k, float *x, float *y, float *r) { float u = mad2_touch_unit(); *x = k->ax * g_touch.w + k->dx * u; *y = k->ay * g_touch.h + k->dy * u; *r = k->r * u; }
@@ -74,7 +74,7 @@ static void mad2_touch_finger(u64 id, int kind, float x, float y) {      /* kind
         f->x = x; f->y = y;
     } else {
         f->x = x; f->y = y;
-        if (f->what && f->what < TC_LT) { int k = mad2_touch_hit(x, y); if (k && mad2_touch_keys[k - 1].what != TC_MENU) f->what = k; }      /* a thumb slides from button to button */
+        if (f->what && f->what < TC_MENU) { int k = mad2_touch_hit(x, y); if (k && mad2_touch_keys[k - 1].what != TC_MENU) f->what = k; }      /* a thumb slides from button to button */
         else if (f->what) { float dx = x - f->x0, dy = y - f->y0, d = hypotf(dx, dy), m = MAD2_TOUCH_STICK * u * 1.25f; if (d > m) { f->x0 += dx * (1 - m / d); f->y0 += dy * (1 - m / d); } }      /* the stick comes along */
     }
     if (kind == 2) f->used = 0;
@@ -83,6 +83,7 @@ out:
 }
 /* from the event watch; 1 = it was a finger */
 static int mad2_touch_event(const SDL_Event *ev) {
+    if (ev->type == SDL_EVENT_MOUSE_MOTION && ev->motion.which != SDL_TOUCH_MOUSEID && (ev->motion.xrel != 0 || ev->motion.yrel != 0)) g_touch.mouse = 1;
     if (ev->type != SDL_EVENT_FINGER_DOWN && ev->type != SDL_EVENT_FINGER_MOTION && ev->type != SDL_EVENT_FINGER_UP && ev->type != SDL_EVENT_FINGER_CANCELED) return 0;
 #ifndef __ANDROID__
     if (g_touch.mode)
@@ -102,13 +103,13 @@ static void mad2_touch_script(void) {
     }
 }
 /* What the fingers hold, added to player 1's controller; 1 = the touch controls are there. pad_used: a real controller is being used. */
-static int mad2_touch_pad(u16 *mask, s16 *lt, s16 *rt, s16 *ax, int pad_used) {
+static int mad2_touch_pad(u16 *mask, s16 *ax, int pad_used) {
     if (!g_touch.mode) return 0;
     mad2_touch_script(); int any = 0; pthread_mutex_lock(&g_touch.mu); const float full = MAD2_TOUCH_STICK * mad2_touch_unit();
     for (int i = 0; i < 10; i++) { const struct Mad2Finger *f = &g_touch.f[i]; if (!f->used || !f->what) continue; any = 1;
         if (f->what >= TC_LSTICK) { float x = (f->x - f->x0) / full, y = (f->y - f->y0) / full, d = hypotf(x, y); if (d > 1) x /= d, y /= d; if (d < .12f) x = y = 0;
             int o = f->what == TC_RSTICK ? 2 : 0; ax[o] = (s16)(x * 32767); ax[o + 1] = (s16)(y * 32767); continue; }
-        int w = mad2_touch_keys[f->what - 1].what; if (w == TC_LT) *lt = 32767; else if (w == TC_RT) *rt = 32767; else *mask |= (u16)w; }
+        *mask |= (u16)mad2_touch_keys[f->what - 1].what; }
     if (any || (g_touch.mode == 2 && g_touch.shown)) mad2_kb_used = 0;
     if (g_touch.mode == 2 && pad_used && !any) g_touch.shown = 0;
     int shown = g_touch.shown; pthread_mutex_unlock(&g_touch.mu); return shown;
@@ -132,7 +133,7 @@ static void mad2_touch_draw(u32 dev, u32 w, u32 h) {
     for (int i = 0; i < MAD2_TOUCH_NKEYS; i++) {
         const struct Mad2TouchKey *k = &mad2_touch_keys[i]; float x, y, r; mad2_touch_place(k, &x, &y, &r); int held = 0; for (int j = 0; j < 10; j++) if (f[j].used && f[j].what == i + 1) held = 1;
         u32 c = i < 4 ? colour[i] : 0xffffff; mad2_touch_circle(dev, x, y, r, .9f, (held ? a : a / 3) << 24 | (held ? c : 0x101418), (a + (255 - a) / 3) << 24 | c);
-        if (font) { float s = r * (strlen(k->name) > 2 ? .055f : .10f), tw = strlen(k->name) * 8 * s; mad2_lua_text_raw(dev, x - tw / 2, y - 6 * s, k->name, (a + (255 - a) / 2) << 24 | c, s, 0); }
+        if (font) { float s = r * (strlen(k->name) > 2 ? .043f : .10f), tw = strlen(k->name) * 8 * s; mad2_lua_text_raw(dev, x - tw / 2, y - 6 * s, k->name, (a + (255 - a) / 2) << 24 | c, s, 0); }
     }
     int left = 0; for (int j = 0; j < 10; j++) if (f[j].used && (f[j].what == TC_LSTICK || f[j].what == TC_RSTICK)) { const float R = MAD2_TOUCH_STICK * u; float dx = f[j].x - f[j].x0, dy = f[j].y - f[j].y0, d = hypotf(dx, dy); if (d > R) dx *= R / d, dy *= R / d;
         if (f[j].what == TC_LSTICK) left = 1; mad2_touch_circle(dev, f[j].x0, f[j].y0, R, .95f, 0, a << 24 | 0xffffff); mad2_touch_circle(dev, f[j].x0 + dx, f[j].y0 + dy, .065f * u, .85f, a << 24 | 0xffffff, a << 24 | 0xffffff); }
