@@ -338,6 +338,8 @@ static int mp_begin(u32 dev)
     GFX2(dev, 92, 0); GFX2(dev, 107, 0); return 1;
 }
 static void mp_mul(float *o, const float *a, const float *b) { float r[12]; for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++) r[3 * i + j] = a[3 * i] * b[j] + a[3 * i + 1] * b[3 + j] + a[3 * i + 2] * b[6 + j] + (i == 3 ? b[9 + j] : 0); memcpy(o, r, 48); }
+/* an attach point on its joint: roll, pitch, heading, offset */
+static void mp_hook(const u8 *q, float *L) { float z = mv_f32(q + 44) * .01745329f, x = mv_f32(q + 48) * .01745329f, y = mv_f32(q + 28) * .01745329f, Z[12] = {cosf(z), sinf(z), 0, -sinf(z), cosf(z), 0, 0, 0, 1, 0, 0, 0}, X[12] = {1, 0, 0, 0, cosf(x), sinf(x), 0, -sinf(x), cosf(x), 0, 0, 0}, Y[12] = {cosf(y), 0, -sinf(y), 0, 1, 0, sinf(y), 0, cosf(y), mv_f32(q + 32), mv_f32(q + 36), mv_f32(q + 40)}; mp_mul(L, Z, X); mp_mul(L, L, Y); }
 static void mp_quat(const float *q, const float *p, float *m)
 {   /* the first game's turns: the other way round than usual (launcher/mad1.go quatMat) */
     float x = q[0], y = q[1], z = q[2], w = q[3]; m[0] = 1 - 2 * (y * y + z * z); m[1] = 2 * (x * y + w * z); m[2] = 2 * (x * z - w * y); m[3] = 2 * (x * y - w * z); m[4] = 1 - 2 * (x * x + z * z); m[5] = 2 * (y * z + w * x); m[6] = 2 * (x * z + w * y); m[7] = 2 * (y * z - w * x); m[8] = 1 - 2 * (x * x + y * y); memcpy(m + 9, p, 12);
@@ -470,6 +472,22 @@ static void mp_cone(u32 dev, M1Obj *o)
     GFX3(dev, 65, 0, 0); GFX4(dev, 67, 0, 1, 3); GFX4(dev, 67, 0, 2, 0); GFX4(dev, 67, 0, 4, 3); GFX4(dev, 67, 0, 5, 0); MP_RS(14, 0); MP_RS(20, 2);
     gfx_call(dev, 84, 9, 4, 0, MP_CS * MP_CR, (MP_CS - 1) * (MP_CR - 1) * 2, GP(ix), 101, GP(l[i].v), sizeof(struct mp_v)); MP_RS(20, 6); MP_RS(14, 1);
 }
+/* the matrix of a figure in this game's world; one that hangs on another's joint has that one's */
+static int mp_matrix(M1Obj *o, float *W, int depth)
+{
+    struct mp_vis *v = mp_vis(o); int k; if (o->att && depth < 6) {
+        static float G[6][256][12]; M1Obj *u = o->att->hookof; struct mp_vis *w = mp_vis(u); const u8 *q = o->att->hook; int j = (int)mv_u32(q + 16);
+        if (w->look && w->look->m && j >= 0 && j < w->look->m->nj && w->look->m->nj <= 256) { float L[12]; mp_joints(w, G[depth]); mp_hook(q, L); mp_mul(L, L, G[depth][j]); mp_matrix(u, W, depth + 1); mp_mul(W, L, W); return 1; } }
+    float h = o->face * .01745329f, c = cosf(h), s = sinf(h), T[12], ti = o->tilt * .01745329f, ro = o->roll * .01745329f; { float I[12] = {c, 0, -s, 0, 1, 0, s, 0, c, 0, 0, 0}; memcpy(W, I, 48); }
+    if (ti != 0) { float X[12] = {1, 0, 0, 0, cosf(ti), -sinf(ti), 0, sinf(ti), cosf(ti), 0, 0, 0}; memcpy(T, W, 48); mp_mul(W, X, T); } if (ro != 0) { float X[12] = {cosf(ro), sinf(ro), 0, -sinf(ro), cosf(ro), 0, 0, 0, 1, 0, 0, 0}; memcpy(T, W, 48); mp_mul(W, X, T); }
+    mp_at(o->pos); for (k = 0; k < 9; k++) W[k] *= v->scale[k / 3] * mp.scale; for (k = 0; k < 3; k++) W[9 + k] = o->pos[k] * mp.scale + mp.org[k]; return 0;
+}
+static void mvh_hooks(M1Obj *o)
+{
+    static float G[256][12]; struct mp_vis *v = mp_vis(o); float W[12], L[12]; int i, k, n; M1Obj *w = o->set[1]; if (!v->look || !v->look->m || v->look->m->nj > 256) { for (i = 0; w && i < w->nit; i++) memcpy(w->it[i]->pos, o->pos, 12), w->it[i]->face = o->face; return; }
+    mp_matrix(o, W, 0); mp_joints(v, G); n = v->look->m->nj; mp_at(o->pos);
+    for (i = 0; i < w->nit; i++) { M1Obj *p = w->it[i]; int j = (int)mv_u32(p->hook + 16); mp_hook(p->hook, L); if (j >= 0 && j < n) mp_mul(L, L, G[j]); mp_mul(L, L, W); for (k = 0; k < 3; k++) p->pos[k] = (L[9 + k] - mp.org[k]) / mp.scale; p->face = mv_wrap(atan2f(L[6], L[8]) * 57.29578f); }
+}
 static void mp_world(u32 dev)
 {   /* the first game's figures, in this game's world picture and depth */
     static const float I[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; if (!mp.have_vp || !mp_begin(dev)) return; int i, k, pass; GFX2(dev, 87, 0); GFX2(dev, 89, 0x142); GFX3(dev, 44, 256, GP(I)); GFX3(dev, 44, 2, GP(I)); GFX3(dev, 44, 3, GP(mp.vp)); MP_RS(7, 1); MP_RS(14, 1); MP_RS(23, 4); mp_shades = 0;
@@ -477,9 +495,7 @@ static void mp_world(u32 dev)
         M1Obj *o = g_mv.actors->it[i]; if (mp.nar < 2 && mp_trace() > 0 && o->state >= 2 && !o->proto && o->stale == 0 && mv_num(o->p[11]) <= 0 && mv_num(o->p[12]) > 0 && mp_vis(o)->look && mp_vis(o)->look->m && !o->host2) { o->host2 = 1; fprintf(stderr, "mad1play %.1f hidden now: %s (%s)\n", g_mv.now * .001f, o->name, mp_vis(o)->look->m->name); }
         if (mp_trace() > 0 && !o->proto && (!strcmp(o->name, "Marty Actor") || !strcmp(o->name, "Alex Actor") || (mp_vis(o)->look && mp_vis(o)->look->m && !strcmp(mp_vis(o)->look->m->name, "marty.dff")))) { static double t[512]; int z = i & 511; if (mad2_game_clock > t[z] + 3) { t[z] = mad2_game_clock; struct mp_vis *v = mp_vis(o); fprintf(stderr, "mad1play %.1f figure %s: state %d, stale %d, see %.0f %.0f, model %s, animation %d, at %.0f %.0f %.0f, colour %d\n", g_mv.now * .001f, o->name, o->state, o->stale, mv_num(o->p[11]), mv_num(o->p[12]), v->look ? v->look->m ? v->look->m->name : "without file" : "none", v->anim, o->pos[0], o->pos[1], o->pos[2], o->p[55].c[3]); } }
         if (o->kind != M1_ACTOR || (o->state >= 2 && (o->proto || !(o->stale == 0 && mv_num(o->p[11]) > 0))) || mp_gone(o)) continue; struct mp_vis *v = mp_vis(o); if (!v->look || !v->look->m) continue;
-        float h = o->face * .01745329f, c = cosf(h), s = sinf(h), W[12] = {c, 0, -s, 0, 1, 0, s, 0, c, 0, 0, 0}, T[12]; float ti = o->tilt * .01745329f, ro = o->roll * .01745329f;
-        if (ti != 0) { float X[12] = {1, 0, 0, 0, cosf(ti), -sinf(ti), 0, sinf(ti), cosf(ti), 0, 0, 0}; memcpy(T, W, 48); mp_mul(W, X, T); } if (ro != 0) { float X[12] = {cosf(ro), sinf(ro), 0, -sinf(ro), cosf(ro), 0, 0, 0, 1, 0, 0, 0}; memcpy(T, W, 48); mp_mul(W, X, T); }
-        mp_at(o->pos); for (k = 0; k < 9; k++) W[k] *= v->scale[k / 3] * mp.scale; for (k = 0; k < 3; k++) W[9 + k] = o->pos[k] * mp.scale + mp.org[k]; if ((o == mp.own && !mp_figure()) || (mp_our[0].comb && o == mp_our[0].o)) continue;
+        float W[12]; mp_matrix(o, W, 0); if ((o == mp.own && !mp_figure()) || (mp_our[0].comb && o == mp_our[0].o)) continue;
         float w = W[9] * mp.vp[3] + W[10] * mp.vp[7] + W[11] * mp.vp[11] + mp.vp[15]; if (w < -8 || w > 400) continue;
         if (!v->look->m->vb) mp_pack(v->look->m); float R = 0; for (k = 0; k < 3; k++) { float q = sqrtf(W[3 * k] * W[3 * k] + W[3 * k + 1] * W[3 * k + 1] + W[3 * k + 2] * W[3 * k + 2]); if (q > R) R = q; } R = R * v->look->m->reach * 1.8f + .5f;          /* another pose may reach further than those drawn so far */
         for (k = 0; k < 4; k++) { float q[4]; for (int z = 0; z < 4; z++) q[z] = mp.vp[4 * z + 3] + (k & 1 ? -1.f : 1.f) * mp.vp[4 * z + (k >> 1)]; if (W[9] * q[0] + W[10] * q[1] + W[11] * q[2] + q[3] < -R * sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])) break; } if (k < 4 && v->look->m->drawn) continue;          /* beside the picture */

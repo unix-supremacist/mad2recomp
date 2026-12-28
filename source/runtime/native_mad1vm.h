@@ -30,6 +30,7 @@ struct M1Obj {
     int areq; float arate, tdiff; uint32_t left; const uint8_t *gait; M1Val *amap;          /* animation: what a script asked for in this tick (0 nothing, else number + 1), its pace, the turn under way in degrees, when it left the ground or landed, the figure's own table animation -> animation */
     struct M1Home { float pos[3], face, tilt, roll; M1Val p[64]; } *home;          /* a placed figure as the level file has it */
     M1Val gone[2];          /* "Global" and "Level Placement Removed", a mark of each figure: removed with it, it is not among [dead], so "reset everybody" leaves it alone (0x42f470, 0x437e93) */
+    const uint8_t *hook; M1Obj *hookof, *att; uint32_t hooked;          /* an attach point: its 64 bytes in the model object and whose it is; att: the point this figure hangs on (0x426460); hooked: when its points were last placed */
     int cur;          /* a variable: the engine's name "behavior" = the behaviour the running script is in */
     int id, follows, wait, frozen; uint32_t frozenat; uint32_t gt0, gms; float gfrom[3], gto[3]; void *host;          /* g*: a teleport that takes time */          /* wait: somebody else directs this one, its own script leaves out its next turn */
              /* follows: a picture shown and hidden with its parent */
@@ -52,6 +53,7 @@ static float mvh_button(int pad, int prop);                                /* pa
                                                                            static void mvh_size(M1Obj *sprite, float *wh); static void mvh_camera(M1Obj *cam, int in, float tin, int out, float tout); static float mvh_camera_value(M1Obj *cam, int prop);
 static void mvh_player(M1Obj *actor); static void mvh_changed(M1Obj *o, int prop); static void mvh_log(const char *s); static int mvh_seen(M1Obj *a, M1Obj *b);
 static int mvh_own(M1Obj *o);                                             /* the game itself moves this figure (the player's body); 2 = and it is told to run */
+static void mvh_hooks(M1Obj *o);                                           /* puts the attach points of a figure where its joints are now */
 static float mvh_ground(M1Obj *o, float up);                              /* height of the ground under the figure, looked for from `up` above its feet; under -1e29: none */
 static float mvh_wall(M1Obj *o, const float *d, float *n);                /* how much of the way d (flat) is free for its middle, 0..1, and which way the wall there faces */
 
@@ -85,6 +87,20 @@ static void mv_drop(M1Obj *s, M1Obj *o) { if (s) s->ver++; int k = mv_in(s, o); 
 /* a found group is kept in ascending order of what was compared, so "first in subset" = the nearest (0x43ca30) */
 static void mv_addkey(M1Obj *s, M1Obj *o, float key, float **keys) { int i, n = s->nit; mv_add(s, o); if (s->nit == n) return; *keys = (float *)realloc(*keys, s->nit * sizeof **keys); for (i = s->nit - 1; i > 0 && (*keys)[i - 1] > key; i--) { s->it[i] = s->it[i - 1]; (*keys)[i] = (*keys)[i - 1]; } s->it[i] = o; (*keys)[i] = key; }
 static M1Obj *mv_pick(M1Obj *s, int how) { return !s || !s->nit ? 0 : how == 1 ? s->it[0] : how == 2 ? s->it[s->nit - 1] : s->it[(unsigned)rand() % s->nit]; }
+static const uint8_t *mv_set(const uint8_t *b, int n, const char *cls, uint32_t key, int nth, int *len); static int mv_guidtext(const uint8_t *t, uint8_t *g);
+static uint8_t *mv_lvl; static int mv_nlvl;
+/* The attach points of a figure: places on joints of its model ("CTFBModel" set 5, 64 bytes each: 1 kind (0 = these), 3 index, 4 joint, 7 heading, 8-10 offset, 11 roll, 12 pitch; 0x42e2a0). Matrix: roll, pitch, heading, offset, then the joint's, then the figure's (0x40a4c0). */
+static void mv_hooks(M1Obj *o, M1Obj *set)
+{
+    int l, k, i; const uint8_t *q = o->data ? mv_set(o->data, o->ndata, "CProtoActor", 2, 0, &l) : 0; uint8_t g[16]; if (!q || l < 41 || !mv_guidtext(q + 4, g)) return;
+    for (k = 0; k + 12 <= mv_nlvl; k += 12 + (int)mv_u32(mv_lvl + k + 4)) {
+        const uint8_t *b = mv_lvl + k + 12, *m; int n = (int)mv_u32(mv_lvl + k + 4), mine = 0; if (mv_u32(mv_lvl + k) != 0x704 || n < 60 || strcmp((const char *)b + 12, "CTFBModel")) continue;
+        for (i = 4; i + 8 <= n && (int)mv_u32(b + i) >= 8 && !mine; i += (int)mv_u32(b + i)) if (mv_u32(b + i + 4) == 0x40000000u && i + 24 <= n) { mine = memcmp(b + i + 8, g, 16) ? -1 : 1; }
+        if (mine != 1) continue;
+        for (i = 0; (m = mv_set(b, n, "CTFBModel", 5, i, &l)); i++) for (; l >= 64; l -= 64, m += 64) if (!mv_u32(m + 4)) { M1Obj *p = mv_new(M1_ACTOR, "attach point"); p->state = 2; p->stale = 1; p->hook = m; p->hookof = o; p->p[1].i = (int)mv_u32(m + 12); mv_add(set, p); }
+        return;
+    }
+}
 static M1Obj *mv_propset(M1Obj *o, int p)
 {
     int k = -1, base = o->kind;
@@ -92,7 +108,8 @@ static M1Obj *mv_propset(M1Obj *o, int p)
     if (o->kind == M1_SPRITE && p == 8) k = 2;
     if (o->kind == M1_PARTICLE && p == 5) k = 2;
     if (k < 0) return 0;
-    if (!o->set[k]) o->set[k] = mv_newset(base, ((const char *[]){"waypoints", "attach points", "clones", "turrets"})[k]);
+    if (!o->set[k]) o->set[k] = mv_newset(base, ((const char *[]){"waypoints", "attach points", "clones", "turrets"})[k]), k == 1 ? mv_hooks(o, o->set[k]) : (void)0;
+    if (k == 1 && o->set[k]->nit && o->hooked != g_mv.now + 1) { o->hooked = g_mv.now + 1; mvh_hooks(o); }
     return o->set[k];
 }
 
@@ -268,6 +285,7 @@ static void mv_activate(M1Obj *o)
    A reset gives back the ranges too and puts them to sleep (0x42e700): their range wakes them again and the script begins anew. A clone goes away for good. */
 static void mv_home(M1Obj *o, int how)          /* 0 asleep, 1 removed, 2 reset */
 {
+    o->att = 0;
     struct M1Home *h = o->home; M1Val a = o->p[11], b = o->p[12]; if (!h || o->proto) return;
     memcpy(o->p, h->p, sizeof o->p); if (how < 2) { o->p[11] = a; o->p[12] = b; }
     if (how != 1) { memcpy(o->pos, h->pos, 12); o->face = h->face; o->tilt = h->tilt; o->roll = h->roll; o->gms = 0; o->moving = 0; }
@@ -288,7 +306,7 @@ static void mv_remove(M1Obj *o)
 }
 static M1Obj *mv_spawn(M1Obj *p, const float *pos, float face)
 {
-    M1Obj *o = (M1Obj *)malloc(sizeof *o); while (p->proto) p = p->proto; *o = *p; o->id = ++g_mv.nobj; o->proto = p; o->next = 0; o->frozen = 0; o->place = 0; o->stopped = o->lost = 0; memset(o->set, 0, sizeof o->set); o->loc = 0; o->amap = 0; o->in = 0; o->nin = o->incap = 0; o->host = 0; o->owner = g_mv.self; o->wait = 0; o->gms = 0; memset(o->gone, 0, sizeof o->gone); if (pos) memcpy(o->pos, pos, 12); o->face = face; o->stale = 0;
+    M1Obj *o = (M1Obj *)malloc(sizeof *o); while (p->proto) p = p->proto; *o = *p; o->id = ++g_mv.nobj; o->proto = p; o->next = 0; o->frozen = 0; o->place = 0; o->stopped = o->lost = 0; memset(o->set, 0, sizeof o->set); o->loc = 0; o->amap = 0; o->in = 0; o->nin = o->incap = 0; o->host = 0; o->owner = g_mv.self; o->wait = 0; o->gms = 0; memset(o->gone, 0, sizeof o->gone); o->att = 0; o->hooked = 0; if (pos) memcpy(o->pos, pos, 12); o->face = face; o->stale = 0;
     mv_add(mv_propset(p, p->kind == M1_ACTOR ? 13 : p->kind == M1_PARTICLE ? 5 : 8), o);
     if (p->kind == M1_ACTOR) { mv_add(g_mv.actors, o); mv_activate(o); } else { o->state = 1; if (o->kind == M1_SPRITE) { o->p[7] = mv_int(1); mv_add(mv_global(M1_SET, "active"), o); } mv_add(g_mv.actors, o); mvh_spawned(o); }
     return o;
@@ -475,6 +493,7 @@ static int mv_exec(void)
         case O_TELEPORT: o = g_mv.self; if (!o || !mv_resolve(mv_u32(d), &s)) return r->flags & 7; b = mv_deref(s.o); if (!b && !s.v) return r->flags & 7;
             if (b && b->kind == M1_SET) { b = d[4] == 2 ? mv_pick(b, 3) : d[4] == 1 ? mv_pick(b, 2) : mv_pick(b, 1); if (!b) return r->flags & 7; }
             if (g_mv.trace > 1 && strstr(o->name, " Actor")) mv_log("%s teleports to %s (%s, record %d)", o->name, b ? b->name : "a place", g_mv.me->name, g_mv.pc - 1);
+            o->att = b && b->hook && o->body && b->hookof != o ? b : 0;          /* from now on it hangs on that joint (0x42b250), until it is put somewhere else */
             { float q[3], here[3]; memcpy(q, s.v && s.v->t == 0x40 ? s.v->v : b ? b->pos : o->pos, 12); memcpy(here, o->pos, 12); memcpy(o->pos, q, 12); mv_rhss(d + 5, e, 2, 0, 1, v, &ok); memcpy(o->pos, here, 12);          /* "facing X" is the direction from there, not from where it stood ("to my first waypoint, facing me"; the warps: "facing my receiver + 180" = away from it) */
               f = ok ? mv_num(v[1]) : 0; h = !ok ? o->face : mv_num(v[0]);
               if (f > 0) { o->gt0 = g_mv.now; o->gms = (uint32_t)(f * 1000); memcpy(o->gfrom, o->pos, 12); memcpy(o->gto, q, 12); } else { o->gms = 0; memcpy(o->pos, q, 12); } o->face = h; mvh_changed(o, 0); } return r->flags & 7;
@@ -670,7 +689,9 @@ static void mv_tick(uint32_t ms)
         else if (q->a.t == 0 && q->b.t == 0) v = mv_int((int)(q->a.i + (q->b.i - q->a.i) * u)); else v = mv_flt(mv_num(q->a) + (mv_num(q->b) - mv_num(q->a)) * u);
         mv_write(&q->s, v);
     }
-    for (i = 0; i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->frozen) continue; if (o->kind == M1_ACTOR && o->state < 2 && (k = mvh_own(o))) { o->moving = k > 1; if (o->body && o->p[7].t == 0x50) mv_pick_anim(o); o->tdiff = 0; o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && o->body) { mv_body(o, ms * .001f); o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && !o->moving && o->p[7].t == 0x50) for (k = 0; k < 3; k++) o->pos[k] += o->p[7].v[k] * ms * .001f; if (o->kind == M1_ACTOR && o->moving && o->state < 2) { float sp = mv_num(o->p[14]) * 12 * ms * .001f, l = mv_dist(o->pos, o->dest); if (l > .01f) { o->face = atan2f(o->dest[0] - o->pos[0], o->dest[2] - o->pos[2]) * 57.29578f; if (sp > l) sp = l; for (k = 0; k < 3; k++) o->pos[k] += (o->dest[k] - o->pos[k]) * sp / l; } o->moving = 0; } }
+    for (i = 0; i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->frozen) continue;
+        if (o->att) { M1Obj *u = o->att->hookof; if (u->state >= 2 || o->state >= 2) o->att = 0; else { mv_propset(u, 9); memcpy(o->pos, o->att->pos, 12); o->face = o->att->face; o->tilt = o->roll = 0; o->moving = 0; o->tdiff = 0; if (o->p[7].t == 0x50) memset(o->p[7].v, 0, 12); mv_pick_anim(o); continue; } }
+        if (o->kind == M1_ACTOR && o->state < 2 && (k = mvh_own(o))) { o->moving = k > 1; if (o->body && o->p[7].t == 0x50) mv_pick_anim(o); o->tdiff = 0; o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && o->body) { mv_body(o, ms * .001f); o->moving = 0; continue; } if (o->kind == M1_ACTOR && o->state < 2 && !o->moving && o->p[7].t == 0x50) for (k = 0; k < 3; k++) o->pos[k] += o->p[7].v[k] * ms * .001f; if (o->kind == M1_ACTOR && o->moving && o->state < 2) { float sp = mv_num(o->p[14]) * 12 * ms * .001f, l = mv_dist(o->pos, o->dest); if (l > .01f) { o->face = atan2f(o->dest[0] - o->pos[0], o->dest[2] - o->pos[2]) * 57.29578f; if (sp > l) sp = l; for (k = 0; k < 3; k++) o->pos[k] += (o->dest[k] - o->pos[k]) * sp / l; } o->moving = 0; } }
     mv_touch();
     n = g_mv.actors->nit;
     for (k = 0; k < 2; k++) for (i = 0; i < n; i++) {          /* players first */
@@ -734,7 +755,7 @@ static const uint8_t *mv_set(const uint8_t *b, int n, const char *cls, uint32_t 
 }
 static int mv_load(uint8_t *d, int n, int level)
 {   /* level = 0: global.stream, only its variables */
-    int o, i, pass; const uint8_t *b, *q; int s, l; char nm[64];
+    int o, i, pass; const uint8_t *b, *q; int s, l; char nm[64]; if (level) { mv_lvl = d; mv_nlvl = n; }
     if (level) { g_mv.level = 0; for (int q = 0; q < 5; q++) g_mv.mode[q] = 2; g_mv.players = mv_global(M1_SET, "players"); g_mv.players->base = M1_ACTOR; g_mv.actors = mv_newset(M1_ACTOR, "actors"); }
     g_mvf = (M1File *)realloc(g_mvf, sizeof *g_mvf * 4096);
     for (pass = 0; pass < 3; pass++) for (o = 0; o + 12 <= n; o += 12 + s) {
