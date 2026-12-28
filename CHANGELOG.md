@@ -20,6 +20,9 @@
 - **First game's story: gates, doors, stalagmites, platforms, webs and parked cars are solid.** One could walk through all of them, and fall through the mushrooms and shelves one has to stand on. Gates let you through once they are open.
 - **Marty to the Rescue: crawling and sliding under things.** Marty's body stayed as high as when he stands, so low vines and branches stopped him.
 
+- Launcher: a controller that does not answer (a Steam Controller Puck that lost its connection) no longer keeps the window from opening; it is tested apart and tried again later. Esc and View no longer close the launcher while a
+  game is being made ready, and it says in its output why it closed
+
 ## 1.0 beta 2 rc8
 
 - **Windows: the 3D world was black or stood still while menus and sound went on**, with Shaders switched on. Microsoft's Direct3D is stricter than the one Linux uses and refused our shader programs. They now keep to its

@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/binary"
 	"os"
+	"os/exec"
 	"time"
 	"unsafe"
 )
@@ -39,6 +40,77 @@ type gamepads struct {
 	by   uint8              // what holds it: 0 = a button, else 1 + the stick axis
 	next time.Time          // when it repeats
 	mute time.Time          // presses before this are ignored
+
+	test  chan bool // a test of the controllers is running
+	again time.Time // when to test once more after one that failed
+	bad   bool      // the last test failed
+}
+
+const padTestTime = 4 * time.Second
+
+// answer says whether the controllers may be opened. A wireless one that has lost its connection (Steam Controller Puck) keeps whoever opens it waiting for
+// 5 seconds and more each time, and SDL opens them in the thread that also draws the window. So another process of the launcher opens them first, and only
+// when it is through quickly it is done here. check is that test.
+func (p *gamepads) answer(check func() bool, now time.Time) bool {
+	if p.on {
+		return true
+	}
+	if p.test == nil {
+		if now.Before(p.again) {
+			return false
+		}
+		c := make(chan bool, 1)
+		p.test = c
+		go func() { c <- check() }()
+		return false
+	}
+	select {
+	case ok := <-p.test:
+		p.test, p.bad = nil, !ok
+		if !ok {
+			p.again = now.Add(30 * time.Second)
+		}
+		return ok
+	default:
+		return false
+	}
+}
+
+// testPads runs this program with --test-controllers.
+func testPads() bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return true
+	}
+	cmd := exec.Command(exe, "--test-controllers")
+	if cmd.Start() != nil {
+		return true
+	}
+	done := make(chan bool, 1)
+	go func() { done <- cmd.Wait() == nil }()
+	select {
+	case ok := <-done:
+		return ok
+	case <-time.After(padTestTime):
+		cmd.Process.Kill() // it ends when the device lets go of it
+		return false
+	}
+}
+
+// openAllPads is what that process does: everything the window would do with them.
+func openAllPads() {
+	if loadSDL() != nil {
+		return
+	}
+	var p gamepads
+	p.start()
+	var ev event
+	for end := time.Now().Add(300 * time.Millisecond); p.on && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		for sdlPollEvent(&ev) {
+			p.handle(&ev)
+		}
+	}
+	p.stop()
 }
 
 // start opens the gamepad part of SDL. Pads that are connected arrive as "added" events. Failing only means no controller.

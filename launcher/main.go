@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"mad2launcher/iga"
@@ -785,6 +787,14 @@ func (u *ui) onKey(sc uint32) {
 	case scHome:
 		u.sel = rPlay
 	case scEscape:
+		u.run.mu.Lock()
+		busy := u.run.busy
+		u.run.mu.Unlock()
+		if busy { // Esc, or View on a controller, while a game is being made ready: the window's own button still closes it
+			u.run.setStatus("Not closed: the game is still being made ready")
+			return
+		}
+		fmt.Fprintln(os.Stderr, "mad2launcher: closed with Esc or a controller's View button")
 		u.quit = true
 	}
 }
@@ -909,6 +919,9 @@ func (u *ui) draw() {
 	if n := u.pads.name(); n != "" {
 		hint = "D-pad, A: select, View: quit  (" + shorten(n, 16) + ")"
 	}
+	if u.pads.bad && !u.pads.on {
+		hint = "A controller does not answer: switch it off and on again"
+	}
 	g.text(12, playY+60, hint)
 	sdlRenderPresent(g.r)
 }
@@ -917,6 +930,7 @@ func (u *ui) draw() {
 func (u *ui) handle(ev *event) {
 	switch ev.typ() {
 	case evQuit, evWindowClose:
+		fmt.Fprintf(os.Stderr, "mad2launcher: closed by the desktop (event %#x)\n", ev.typ())
 		u.quit = true
 	case evKeyDown:
 		if ev.keyDown() && !ev.keyRepeat() || ev.scancode() == scLeft || ev.scancode() == scRight {
@@ -1019,7 +1033,12 @@ func main() {
 	mkLangFile := flag.String("make-lang-file", "", "DIR: add the language of a Czech, Polish or Russian copy of the game, or the .lang files in DIR (row Extra languages); DIR is not needed after that. An install needs all three")
 	extract := flag.String("extract", "", "OUT ARCHIVE...: write the files inside game archives (relative to the game folder) to OUT (developers)")
 	raw := flag.Bool("raw", false, "with --extract: the original files, without the patch packs")
+	padTest := flag.Bool("test-controllers", false, "open every controller once and end (the launcher runs this itself, a controller may not answer)")
 	flag.Parse()
+	if *padTest {
+		openAllPads()
+		return
+	}
 
 	root, err := workRoot(*rootFlag)
 	if err != nil {
@@ -1202,12 +1221,20 @@ func main() {
 		u.run.addLanguage(root, besideAppImage(), false)
 	}
 
+	told := make(chan os.Signal, 1)
+	signal.Notify(told, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		s := <-told
+		fmt.Fprintln(os.Stderr, "mad2launcher: ended by another program, signal", s)
+		os.Exit(1)
+	}()
+
 	var ev event
 	for !u.quit {
 		u.run.mu.Lock()
 		playing := u.run.running || u.run.busy
 		u.run.mu.Unlock()
-		if !playing {
+		if !playing && (runtime.GOOS != "linux" || u.pads.answer(testPads, time.Now())) {
 			u.pads.start()
 		}
 		wait := int32(200)
