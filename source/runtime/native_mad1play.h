@@ -124,6 +124,16 @@ static int mp_songof(const char *n) { int a, b; if (sscanf(n, "RaveMenu2_%dSong%
 static int mp_songmenu(void) { M1Obj *o = mp_songs() ? mv_get(M1_SPRITE, "RaveMenu2_1Song1") : NULL; return o && mv_num(o->p[7]) != 0; }
 /* The triangles that tell whoever stands on them ("hit face trigger": water, slippery ground), sorted into columns of 256 units over their box. */
 static struct { const float *t; int n, w, h; float x, z; int *at, *no; } mp_fc;
+/* ground outside of all areas of the level (kit part GRND): the arcade game's plane flies 230 feet above two triangles. Height under x/z below `top`, -1e30 = none */
+static struct { const float *t; int n; } mp_gr;
+static float mp_farground(const float *p, float top)
+{
+    float best = -1e30f; int i, k; for (i = 0; i < mp_gr.n; i++) {
+        const float *t = mp_gr.t + 9 * i; float e[3], s; for (k = 0; k < 3; k++) { const float *a = t + 3 * k, *b = t + 3 * ((k + 1) % 3); e[k] = (b[0] - a[0]) * (p[2] - a[2]) - (b[2] - a[2]) * (p[0] - a[0]); }
+        if (!((e[0] >= 0 && e[1] >= 0 && e[2] >= 0) || (e[0] <= 0 && e[1] <= 0 && e[2] <= 0)) || !(s = e[0] + e[1] + e[2])) continue;
+        s = (e[1] * t[1] + e[2] * t[4] + e[0] * t[7]) / s; if (s <= top && s > best) best = s; }
+    return best;
+}
 static void mp_faces(const float *t, int n)
 {
     int i, k, pass, c, r; float X = 1e9f, Z = 1e9f, Y = -1e9f, W = -1e9f; free(mp_fc.at); free(mp_fc.no); memset(&mp_fc, 0, sizeof mp_fc); if (n < 1) return;
@@ -148,7 +158,7 @@ static int mvh_face(M1Obj *o)
 }
 static int mp_kit(u8 *d, u32 n)
 {
-    u32 o = 8; mp_faces(NULL, 0); if (n < 8 || memcmp(d, "M1KT", 4) || mv_u32(d + 4) != 1) return 0;
+    u32 o = 8; mp_faces(NULL, 0); mp_gr.n = 0; if (n < 8 || memcmp(d, "M1KT", 4) || mv_u32(d + 4) != 1) return 0;
     while (o + 56 <= n) {
         const u8 *b = d + o + 56; u32 z = mv_u32(d + o + 4), i; const char *nm = (const char *)d + o + 8; if (o + 56 + z > n) return 0;
         if (!memcmp(d + o, "TEX ", 4) && mp.nt < 1200) { struct mp_tex *t = &mp.t[mp.nt++]; memcpy(t->name, nm, 48); t->w = (int)mv_u32(b); t->h = (int)mv_u32(b + 4); t->clear = (int)mv_u32(b + 8); t->px = b + 12; if (12 + (u32)(t->w * t->h) * 4 > z) return 0; }
@@ -159,7 +169,7 @@ static int mp_kit(u8 *d, u32 n)
         }
         if (!memcmp(d + o, "ANM ", 4) && mp.na < 1200) { struct mp_anm *a = &mp.a[mp.na++]; memcpy(a->name, nm, 48); a->nj = (int)mv_u32(b); a->len = mv_f32(b + 4); a->n = (const void *)(b + 8); a->k = (const void *)(b + 8 + 4 * a->nj); }
         if (!memcmp(d + o, "SND ", 4) && mp.ns < 1200) { struct mp_snd *s = &mp.s[mp.ns++]; memcpy(s->name, nm, 48); s->rate = (int)mv_u32(b); s->ch = (int)mv_u32(b + 4); s->kind = (int)mv_u32(b + 8); s->d = b + 12; s->n = z - 12; s->pcm = NULL; s->len = s->kind ? s->n / 36 * 64 / s->ch : s->n / 2 / s->ch; if (s->kind == 2) { if (z < 16) return 0; s->len = mv_u32(b + 12); s->d += 4; s->n -= 4; } }
-        if (!memcmp(d + o, "FACE", 4)) mp_faces((const float *)b, (int)(z / 36));
+        if (!memcmp(d + o, "FACE", 4)) mp_faces((const float *)b, (int)(z / 36)); if (!memcmp(d + o, "GRND", 4)) { mp_gr.t = (const float *)b; mp_gr.n = (int)(z / 36); }
         i = !memcmp(nm, "Mad2_Song_0", 11) ? (u32)(nm[11] - '1') : 9; if (i < 5 && !memcmp(d + o, "SCR ", 4)) mp_song[i].file = b; if (i < 5 && z && !b[z - 1] && !memcmp(d + o, "TTL ", 4)) mp_song[i].title = (const char *)b;
         if (!memcmp(d + o, "FNT ", 4) && mp.nf < 8) { struct mp_fnt *f = &mp.f[mp.nf++]; memcpy(f->name, nm, 48); f->h = mv_f32(b); f->n = (int)mv_u32(b + 4); f->map = (const void *)(b + 8); f->g = (const void *)(b + 520); memcpy(f->tex, b + 520 + 20 * f->n, 32); }
         if (!memcmp(d + o, "TXT ", 4) && !mp.ntxt) for (i = 0; i < z && mp.ntxt < 1200; i += (u32)strlen((const char *)b + i) + 1) mp.txt[mp.ntxt++] = (const char *)b + i;
@@ -269,7 +279,7 @@ static float mp_ground(M1Obj *a)
 static int mvh_own(M1Obj *o) { return o != mp.own ? 0 : mp_stick[0] || mp_stick[1] || mad2_mp_walk ? 2 : 1; }
 static float mvh_ground(M1Obj *o, float up)
 {
-    float a[3], b[3], n[3], f; mp_at(o->pos); for (int i = 0; i < 3; i++) a[i] = b[i] = o->pos[i] * mp.scale + mp.org[i]; a[1] += up * mp.scale; b[1] -= 100; f = m1_ray(a, b, n); return f < 1 ? (a[1] + (b[1] - a[1]) * f - mp.org[1]) / mp.scale : -1e30f;
+    float a[3], b[3], n[3], f; mp_at(o->pos); for (int i = 0; i < 3; i++) a[i] = b[i] = o->pos[i] * mp.scale + mp.org[i]; a[1] += up * mp.scale; b[1] -= 100; f = m1_ray(a, b, n); return f < 1 ? (a[1] + (b[1] - a[1]) * f - mp.org[1]) / mp.scale : mp_farground(o->pos, o->pos[1] + up);
 }
 /* In play the first game's figure is shown and its script does every special move, as in the original (what a character has not learned yet, it cannot do); this game's body, unseen, walks, jumps
  * and collides for it with the figure's own numbers. MAD2_MP_BODY=1: this game's character with its own moves instead. */
@@ -594,7 +604,7 @@ static void mad2_mp_hud(u32 dev, u32 w, u32 h)
             float d = t->x < 0 ? -t->x : t->x > 640 ? 640 - t->x : 0, D = (w - mp_W) / 2, f = d / 48; if (D > 0) mp_dx = D - D * (f > 1 ? 1 : f < -1 ? -1 : f); } int ty = (int)mv_u32(mv_set(o->data, o->ndata, "SpriteObject", 1, 0, &z)); u32 col = (u32)(v->al * 255 + .5f) << 24 | (u32)v->col[0] << 16 | (u32)v->col[1] << 8 | v->col[2]; float ax, ay; mp_anchor(v, (int)mv_num(o->p[6]), &ax, &ay);
         if (ty == 3) {
             if (!v->look || !v->look->m) continue; GFX2(dev, 87, 0); GFX2(dev, 89, 0x142); static const float I[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; float P[16] = {2.f / w, 0, 0, 0, 0, -2.f / h, 0, 0, 0, 0, 1.f / 8000, 0, -1, 1, .5f, 1}; GFX3(dev, 44, 256, GP(I)); GFX3(dev, 44, 2, GP(I)); GFX3(dev, 44, 3, GP(P));
-            float R[3] = {0, 0, 0}, W[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, T[12]; for (int k = 0; k < 3; k++) if ((q = mv_set(o->data, o->ndata, "SpriteObject", 0x12 + k, 0, &z))) R[k] = mv_f32(q) * .01745329f;
+            float R[3] = {o->roll * .01745329f, o->tilt * .01745329f, o->face * .01745329f}, W[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, T[12];
             { float a = R[2], X[12] = {cosf(a), 0, -sinf(a), 0, 1, 0, sinf(a), 0, cosf(a), 0, 0, 0}; memcpy(W, X, 48); a = R[1]; float Y[12] = {1, 0, 0, 0, cosf(a), sinf(a), 0, -sinf(a), cosf(a), 0, 0, 0}; memcpy(T, W, 48); mp_mul(W, T, Y); a = R[0] + v->rot * .01745329f; float Z[12] = {cosf(a), sinf(a), 0, -sinf(a), cosf(a), 0, 0, 0, 1, 0, 0, 0}; memcpy(T, W, 48); mp_mul(W, T, Z); }
             for (int r = 0; r < 3; r++) { W[3 * r] *= v->sx * mp_k; W[3 * r + 1] *= -v->sy * mp_k; W[3 * r + 2] *= fabsf(v->sx) * mp_k; } W[9] = v->x * mp_k + mp_dx; W[10] = v->y * mp_k; W[11] = 0;
             mp_skin(v, W, v->col, v->al, v->look->a[0] != NULL); gfx_call(dev, 43, 7, 0, 0, 2, 0, 0x3f800000u, 0, 0, 0); MP_RS(7, 1); MP_RS(14, 1); MP_RS(23, 4); for (int p = 0; p < 2; p++) mp_parts(dev, v->look->m, p); MP_RS(7, 0); MP_RS(14, 0); continue;

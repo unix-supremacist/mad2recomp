@@ -520,6 +520,24 @@ func faceTriggers(raw []byte) (b []byte) {
 	return
 }
 
+// farGround: the triangles of the collision that are in no area of the level (storyLeast), the "ground" 230 feet below the plane of the arcade game for one: scripts ask how high they are. Nine numbers each.
+func farGround(raw []byte) (b []byte) {
+	parts, _ := m1Read(raw)
+	w := parts["Col"]
+	if w == nil {
+		return nil
+	}
+	pl := storyAreas(w.p, w.tri, 0, 0)
+	for i, t := range w.tri {
+		if pl.of[i] < 0 {
+			for _, v := range t[:3] {
+				b = lef(b, w.p[v][:]...)
+			}
+		}
+	}
+	return
+}
+
 // makeKit: raw = the .stream, streams = its sound streams (may be missing: silence then).
 func makeKit(raw []byte, streams ...[]byte) (kit []byte, notes string, err error) {
 	defer golfCatch(&err)
@@ -531,6 +549,9 @@ func makeKit(raw []byte, streams ...[]byte) (kit []byte, notes string, err error
 	as, _ := m1Assets(raw)
 	if b := faceTriggers(raw); len(b) > 0 {
 		w.part("FACE", "", b)
+	}
+	if b := farGround(raw); len(b) > 0 {
+		w.part("GRND", "", b)
 	}
 	put := func(name string, rate, ch, kind int, s []byte) {
 		w.part("SND ", name, append(le32(nil, rate, ch, kind), s...))

@@ -30,6 +30,7 @@
 - First game's story: after a lost life the level's opening scene no longer plays again, and gold coins no longer vanish as soon as one of them has been collected and one walks away
 - **First game's story: things are held.** Cards, torches, hats and tools hang on the hand or head they belong to, with every movement; in the final battle the bats carry the penguins and those the power cards. They lay at the wrong place or on the ground
 - **First game's story: fishing works** (King of New York): the float falls into the water, fish bite and are counted. Three causes: scripts that wanted to go back to "where they were before" went nowhere (the cause of many menus and talks that got stuck), water and slippery ground did not tell anybody, and invisible helpers were in the way
+- **First game's story: the plane arcade machine** (street chase): your plane is there, banks and climbs, and flies at the right height
 - **First game's story: Alex's claws hit the foosas** in the final battle
 - **First game's story: Gloria's peppers work**, and with them everything else that asks who was touched (health, vehicles, crates …)
 - **First game's story: the mango scene** (Mysterious Jungle) runs to its end
