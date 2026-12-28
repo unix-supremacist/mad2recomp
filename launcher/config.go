@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -35,24 +36,25 @@ type Config struct {
 	Audio   bool   `json:"audio"`
 	// Keyboard acts as a controller instead of the game's own keyboard and mouse controls. A new name on purpose: "keyboard_pad" of older
 	// versions was on by default and switching it off did nothing.
-	KeysAsPad  bool   `json:"keys_as_controller"`
-	GPU        bool   `json:"gpu"`             // false = software (lavapipe) Vulkan
-	FPSCap     int    `json:"fps_cap"`         // index into capNames; only applies with VSync on
-	Logic      int    `json:"logic_rate"`      // MAD2_TICK60: steps of the game's logic a second, with pictures in between (to compare); 0 = one for every picture
-	Tick60     bool   `json:"tick60"`          // up to rc5: 60 of them
-	Patch      bool   `json:"patch"`           // apply the patch packs in <root>/patches into the private override dir
-	HudWide    bool   `json:"hud_wide"`        // widescreen HUD: true = widen the 2D canvas, false = stretch it (vanilla)
-	AA         string `json:"anti_aliasing"`   // MAD2_AA: "", fxaa, taa, msaa2, msaa4, msaa8
-	Scale      int    `json:"render_scale"`    // percent of the resolution the world is drawn at; 0 = 100
-	Shaders    bool   `json:"shaders"`         // the recomp's own look; only with quality High
-	Shadows    int    `json:"shadow_map"`      // MAD2_SHADOW_RES: size of the characters' shadow map
-	ShadowDist int    `json:"shadow_distance"` // MAD2_SHADOW_DIST: how many times as far as the game (15 m) moving things throw shadows
-	DrawDist   int    `json:"draw_distance"`   // MAD2_DRAW_DIST: how many times as far as the level says things are drawn
-	LodDist    int    `json:"detail_distance"` // MAD2_LOD_DIST: how many times as far away animals keep their fine model
-	WiiCaves   bool   `json:"wii_caves"`       // MAD2_WII_CAVES=1: light and fog of the Wii version in Water Caves
-	Icons      string `json:"button_icons"`    // MAD2_ICONS: "" = auto
-	Monitor    int    `json:"monitor"`         // 0 = automatic (window manager decides), N = the Nth display SDL lists
-	GameDir    string `json:"game_dir"`        // "" = let the run script auto-detect
+	KeysAsPad   bool   `json:"keys_as_controller"`
+	GPU         bool   `json:"gpu"`              // false = software (lavapipe) Vulkan
+	WinRenderer string `json:"windows_renderer"` // Windows: winRenderers
+	FPSCap      int    `json:"fps_cap"`          // index into capNames; only applies with VSync on
+	Logic       int    `json:"logic_rate"`       // MAD2_TICK60: steps of the game's logic a second, with pictures in between (to compare); 0 = one for every picture
+	Tick60      bool   `json:"tick60"`           // up to rc5: 60 of them
+	Patch       bool   `json:"patch"`            // apply the patch packs in <root>/patches into the private override dir
+	HudWide     bool   `json:"hud_wide"`         // widescreen HUD: true = widen the 2D canvas, false = stretch it (vanilla)
+	AA          string `json:"anti_aliasing"`    // MAD2_AA: "", fxaa, taa, msaa2, msaa4, msaa8
+	Scale       int    `json:"render_scale"`     // percent of the resolution the world is drawn at; 0 = 100
+	Shaders     bool   `json:"shaders"`          // the recomp's own look; only with quality High
+	Shadows     int    `json:"shadow_map"`       // MAD2_SHADOW_RES: size of the characters' shadow map
+	ShadowDist  int    `json:"shadow_distance"`  // MAD2_SHADOW_DIST: how many times as far as the game (15 m) moving things throw shadows
+	DrawDist    int    `json:"draw_distance"`    // MAD2_DRAW_DIST: how many times as far as the level says things are drawn
+	LodDist     int    `json:"detail_distance"`  // MAD2_LOD_DIST: how many times as far away animals keep their fine model
+	WiiCaves    bool   `json:"wii_caves"`        // MAD2_WII_CAVES=1: light and fog of the Wii version in Water Caves
+	Icons       string `json:"button_icons"`     // MAD2_ICONS: "" = auto
+	Monitor     int    `json:"monitor"`          // 0 = automatic (window manager decides), N = the Nth display SDL lists
+	GameDir     string `json:"game_dir"`         // "" = let the run script auto-detect
 
 	FirstGame  string `json:"first_game_dir"`   // Madagascar (2005), "" = none: its animations for the cheat First Game Moves
 	Story      string `json:"first_game_level"` // start in this level of it (storyLevels), "" = off
@@ -178,6 +180,7 @@ func loadConfig() Config {
 	if c.Tick60 = false; c.Logic != 0 {
 		c.Logic = clamp(c.Logic, 10, 1000) // the file may hold any number
 	}
+	c.apply()
 	return c
 }
 
@@ -306,6 +309,25 @@ func (c Config) iconIndex() int {
 
 var aaModes = [][2]string{{"", "Off"}, {"fxaa", "FXAA"}, {"taa", "TAA"}, {"msaa2", "MSAA 2x"}, {"msaa4", "MSAA 4x"}, {"msaa8", "MSAA 8x"}}
 
+// The Windows program and what draws: Windows' own Direct3D 9 or DXVK (dxvk/, the Linux version's), each with the 32-bit or the 64-bit program.
+var winRenderers = [][2]string{{"", "Direct3D 9"}, {"dxvk", "DXVK (Vulkan)"}, {"d3d9-64", "Direct3D 9, 64-bit"}, {"dxvk-64", "DXVK, 64-bit"}}
+
+func (c Config) winIndex() int {
+	return max(0, slices.IndexFunc(winRenderers, func(m [2]string) bool { return m[0] == c.WinRenderer }))
+}
+
+// apply tells the parts that do not see the settings which program is meant.
+func (c Config) apply() { use64 = strings.HasSuffix(winRenderers[c.winIndex()][0], "-64") }
+
+// dxvkLib is DXVK's file for the chosen Windows program, relative to the program's folder; "" = Windows' own Direct3D.
+func (c Config) dxvkLib() string {
+	r := winRenderers[c.winIndex()][0]
+	if !strings.HasPrefix(r, "dxvk") {
+		return ""
+	}
+	return `dxvk\` + map[bool]string{false: "x86", true: "x64"}[strings.HasSuffix(r, "-64")] + `\d3d9.dll`
+}
+
 // render scales: below 100 the picture is upscaled with FSR 1 (its four quality modes), above it is supersampled
 var renderScales = []struct {
 	percent int
@@ -357,6 +379,9 @@ func launchEnv(root string, c Config) ([]string, error) {
 		} else {
 			env = setEnv(env, key, sp(val))
 		}
+	}
+	if runtime.GOOS == "windows" && os.Getenv("MAD2_DXVK_LIB") == "" {
+		opt("MAD2_DXVK_LIB", c.dxvkLib())
 	}
 	opt("MAD2_WINDOW_MODE", windowModes[c.windowIndex()][0])
 	opt("MAD2_ICONS", iconModes[c.iconIndex()][0])

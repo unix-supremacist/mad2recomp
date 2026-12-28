@@ -74,7 +74,9 @@ def main():
         win = {f: p for f, p in base.items() if not NOT_WINDOWS.search(f)}
         win.update(folder(parts / "windows/toolchain", "toolchain/"))
         win.update({"mad2launcher.exe": tmp / "mad2launcher.exe", "source/XRC/xrc.exe": parts / "windows/xrc.exe", "SDL3.dll": parts / "windows/SDL3-x64.dll",
-                    "bin/SDL3.dll": parts / "windows/SDL3-x86.dll", "bin/libvkd3d-shader-1.dll": parts / "windows/libvkd3d-shader-1.dll"})
+                    "bin/SDL3.dll": parts / "windows/SDL3-x86.dll", "bin/libvkd3d-shader-1.dll": parts / "windows/libvkd3d-shader-1.dll",
+                    "bin64/SDL3.dll": parts / "windows/SDL3-x64.dll", "bin64/libvkd3d-shader-1.dll": parts / "windows/vkd3d-shader-x64.dll",
+                    "dxvk/x86/d3d9.dll": parts / "windows/dxvk-x86.dll", "dxvk/x64/d3d9.dll": parts / "windows/dxvk-x64.dll"})
         bad = problems("linux", app) + problems("windows", win)
         for f in ("lib/launcher/libSDL3.so.0", "source/XRC/xrc", "patches/demo-levels/patch.json", "LICENSE", "toolchain/bin/clang", "toolchain/bin/ld"):
             if f not in app:

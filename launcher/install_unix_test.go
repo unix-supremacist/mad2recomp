@@ -5,7 +5,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -17,7 +16,7 @@ func TestInstallButtons(t *testing.T) {
 	g := makeFakeGame(t)
 	put(t, filepath.Join(g.root, variantRun[1]), []byte("#!/bin/sh\necho dir=$MAD2_GAME_DIR save=$MAD2_SAVE_DIR\nsleep 30\n"))
 	os.Chmod(filepath.Join(g.root, variantRun[1]), 0o755)
-	put(t, recompPath(g.root, runtime.GOOS == "windows"), []byte("program")) // made already
+	put(t, recompPath(g.root, thisPC()), []byte("program")) // made already
 	u := &ui{cfg: defaultConfig(), root: g.root, run: &runner{}, folder: make(chan folderPick, 1), done: make(chan string, 1)}
 	u.folder <- folderPick{rDir, g.src}
 	u.answers()

@@ -49,6 +49,7 @@ var demoConfigModules = map[string]bool{"fmod": true, "SoundRTLib": true}
 type buildTarget struct {
 	flags   []string // for compiling and linking: where the compiler that comes along has the system files
 	windows bool
+	x64     bool     // the 64-bit Windows program
 	android string   // the phone's processor (arm64-v8a, x86_64); "" = a PC program
 	cc      string   // clang
 	link    []string // command that links, before the objects
@@ -65,15 +66,39 @@ type errNoTools struct{ msg string }
 
 func (e errNoTools) Error() string { return e.msg }
 
-func recompPath(root string, windows bool) string {
-	if windows {
+// The kinds of PC program. The two Windows ones need DLLs of the same names, so each has a folder of its own.
+const (
+	pcLinux = "linux"
+	pcWin32 = "win32"
+	pcWin64 = "win64"
+)
+
+// use64 is the setting Renderer of the Windows launcher: the 64-bit program.
+var use64 bool
+
+// thisPC is the kind of program that is made and started here.
+func thisPC() string {
+	switch {
+	case runtime.GOOS != "windows":
+		return pcLinux
+	case use64:
+		return pcWin64
+	}
+	return pcWin32
+}
+
+func recompPath(root, pc string) string {
+	switch pc {
+	case pcWin32:
 		return filepath.Join(root, "bin", "mad2-retail.exe")
+	case pcWin64:
+		return filepath.Join(root, "bin64", "mad2-retail.exe")
 	}
 	return filepath.Join(root, "bin", "mad2-retail")
 }
 
 func recompBuilt(root string) bool {
-	st, err := os.Stat(recompPath(root, runtime.GOOS == "windows"))
+	st, err := os.Stat(recompPath(root, thisPC()))
 	return err == nil && st.Size() > 0
 }
 
@@ -544,13 +569,18 @@ func firstTool(names ...string) string {
 const linuxToolsHelp = "Install clang and the 32-bit C library first (Arch: clang lib32-glibc lib32-gcc-libs; Debian/Ubuntu: clang gcc-multilib; Fedora: clang glibc-devel.i686 libgcc.i686)."
 
 // findTools looks for the compiler and tries it on a small program.
-func findTools(root string, windows bool) (buildTarget, error) {
-	t := buildTarget{windows: windows, out: recompPath(root, windows), obj: filepath.Join(root, "build", map[bool]string{false: "obj", true: "obj-win32"}[windows])}
+func findTools(root, pc string) (buildTarget, error) {
+	windows := pc != pcLinux
+	t := buildTarget{windows: windows, x64: pc == pcWin64, out: recompPath(root, pc), obj: filepath.Join(root, "build", map[string]string{pcLinux: "obj", pcWin32: "obj-win32", pcWin64: "obj-win64"}[pc])}
 	t.cc = firstTool(os.Getenv("CLANG"), "clang")
 	if own := filepath.Join(root, "toolchain", "bin", "clang.exe"); runtime.GOOS == "windows" && windows && exists(own) {
 		// The Windows package brings its compiler along: clang and the 32-bit system files of llvm-mingw, and GNU ld, because LLVM's
 		// linker cannot put sections at fixed addresses (tools/ship/build_parts.sh).
 		t.cc = own
+		if t.x64 {
+			t.link = []string{own, "--target=x86_64-w64-mingw32", "-rtlib=compiler-rt", "-unwindlib=none", "-fuse-ld=lld"}
+			return t, nil
+		}
 		t.link = []string{own, "--target=i686-w64-mingw32", "-rtlib=compiler-rt", "-unwindlib=none", "-fuse-ld=" + filepath.Join(root, "toolchain", "bin", "ld.exe")}
 		return t, nil
 	}
@@ -562,9 +592,9 @@ func findTools(root string, windows bool) (buildTarget, error) {
 		return t, nil
 	}
 	if windows {
-		gcc := firstTool("i686-w64-mingw32-gcc")
+		gcc := firstTool(map[bool]string{false: "i686-w64-mingw32-gcc", true: "x86_64-w64-mingw32-gcc"}[t.x64])
 		if t.cc == "" || gcc == "" {
-			return t, errNoTools{"The Windows program needs clang and i686-w64-mingw32-gcc (on Windows: MSYS2, packages mingw-w64-clang-x86_64-clang and mingw-w64-i686-gcc)."}
+			return t, errNoTools{"The Windows program needs clang and i686-w64-mingw32-gcc, the 64-bit one x86_64-w64-mingw32-gcc (on Windows: MSYS2, packages mingw-w64-clang-x86_64-clang and mingw-w64-i686-gcc or mingw-w64-x86_64-gcc)."}
 		}
 		t.link = []string{gcc}
 		return t, nil
@@ -594,7 +624,7 @@ func compileUnits(root string, t buildTarget, modules []string) ([]unit, error) 
 	if t.android != "" {
 		cc = append(append([]string{}, t.link...), "-fPIC", "-fvisibility=hidden", "-fsigned-char")
 	} else if t.windows {
-		cc = []string{t.cc, "--target=i686-w64-mingw32", "-DXRC_NATIVE_TLS=1", "-fno-emulated-tls"}
+		cc = []string{t.cc, map[bool]string{false: "--target=i686-w64-mingw32", true: "--target=x86_64-w64-mingw32"}[t.x64], "-DXRC_NATIVE_TLS=1", "-fno-emulated-tls"}
 	} else {
 		cc = append(append(cc, t.flags...), "-fno-pie")
 	}
@@ -602,7 +632,7 @@ func compileUnits(root string, t buildTarget, modules []string) ([]unit, error) 
 		cc = append(cc, "-msse2", "-mfpmath=sse")
 	}
 	base := append(cc, "-fno-strict-aliasing", "-fwrapv", "-w", "-ffunction-sections", "-fdata-sections")
-	game := append(append([]string{}, base...), "-ffp-contract=off", "-fno-delete-null-pointer-checks", "-DMAD2_NATIVE32=1", map[bool]string{true: "-DXRC_FIXED_BASE=0", false: "-DXRC_NO_FIXED_BASE"}[t.android == ""])
+	game := append(append([]string{}, base...), "-ffp-contract=off", "-fno-delete-null-pointer-checks", "-DMAD2_NATIVE32=1", map[bool]string{true: "-DXRC_FIXED_BASE=0", false: "-DXRC_NO_FIXED_BASE"}[t.android == "" && !t.x64])
 	if keepMode() == "check" {
 		game = append(game, "-DMAD2_KEEP_CHECK")
 	}
@@ -638,7 +668,7 @@ func compileUnits(root string, t buildTarget, modules []string) ([]unit, error) 
 	if exists(hotUnit(root)) {
 		add(hotUnit(root), filepath.Join(t.obj, "hot", "hot.o"), game, append([]string{"-O2"}, prof...)...)
 	}
-	add(filepath.Join(src, "runtime", map[bool]string{true: "linux_runtime32.c", false: "linux_runtime64.c"}[t.android == ""]), filepath.Join(t.obj, "runtime.o"), game, append([]string{"-O2", "-Wno-return-mismatch"}, prof...)...)
+	add(filepath.Join(src, "runtime", map[bool]string{true: "linux_runtime32.c", false: "linux_runtime64.c"}[t.android == "" && !t.x64]), filepath.Join(t.obj, "runtime.o"), game, append([]string{"-O2", "-Wno-return-mismatch"}, prof...)...)
 	lua := filepath.Join(src, "runtime", "third_party", "lua")
 	ls, _ := filepath.Glob(filepath.Join(lua, "*.c"))
 	for _, c := range ls {
@@ -657,7 +687,7 @@ func compileUnits(root string, t buildTarget, modules []string) ([]unit, error) 
 
 // buildRecomp makes the game program. progress gets 0-100 and what is being done.
 // android: "" or the phone's processor (then the result is bin/mad2.apk).
-func buildRecomp(root, game string, windows bool, android string, jobs int, progress func(percent int, now string), cancel func() bool) error {
+func buildRecomp(root, game, pc, android string, jobs int, progress func(percent int, now string), cancel func() bool) error {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	check := func() error {
@@ -679,7 +709,7 @@ func buildRecomp(root, game string, windows bool, android string, jobs int, prog
 	if android != "" {
 		t, err = findAndroidTools(root, android)
 	} else {
-		t, err = findTools(root, windows)
+		t, err = findTools(root, pc)
 	}
 	if err != nil {
 		return err
@@ -760,7 +790,7 @@ func buildRecomp(root, game string, windows bool, android string, jobs int, prog
 			return err
 		}
 	}
-	if t.out == recompPath(root, runtime.GOOS == "windows") {
+	if t.out == recompPath(root, thisPC()) {
 		os.Remove(staleFile(root))
 	}
 	progress(100, "ready")
@@ -782,7 +812,7 @@ func ensureRecomp(root, game string, progress func(int, string), cancel func() b
 	if have && findDLLs(game)["igcore.dll"] == "" { // updating from a copy that has only the data
 		return "", nil
 	}
-	err = buildRecomp(root, game, runtime.GOOS == "windows", "", 0, progress, cancel)
+	err = buildRecomp(root, game, thisPC(), "", 0, progress, cancel)
 	var nt errNoTools
 	if have && errors.As(err, &nt) {
 		return "The game program was not rebuilt: " + nt.msg, nil
@@ -809,6 +839,8 @@ func linkRecomp(ctx context.Context, root string, t buildTarget, us []unit, prog
 	args := append(append([]string{}, t.link[1:]...), "@"+lf)
 	if t.android != "" {
 		args = append(args, "-shared", "-s", "-Wl,-soname,libmain.so", "-Wl,--gc-sections", "-Wl,-z,max-page-size=16384", "-Wl,-z,defs", "-lm", "-ldl", "-llog")
+	} else if t.x64 {
+		args = append(args, "-static", "-Wl,--gc-sections", "-Wl,--stack,16777216", "-lws2_32", "-lwinmm", "-luser32", "-lpthread", "-lkernel32", "-ladvapi32")
 	} else if t.windows {
 		// The guest Mad2.exe range 0x400000-0x13d14c8 must be free at start-up (Windows puts heaps there otherwise): the program is based
 		// at 0x400000 and owns that range as its .gx section; its own code is above, and it may use addresses over 2 GB.
@@ -825,7 +857,7 @@ func linkRecomp(ctx context.Context, root string, t buildTarget, us []unit, prog
 	if msg, err := toolCommand(ctx, t.link[0], append(args, "-o", tmp)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("linking: %v\n%s", err, tail(msg, 2000))
 	}
-	if t.windows {
+	if t.windows && !t.x64 {
 		b, err := os.ReadFile(tmp)
 		if err == nil {
 			err = checkSections(b)
@@ -903,12 +935,12 @@ func parallel(workers, n int, f func(int) error) error {
 }
 
 // cliBuild is --build: the first half of the Install button.
-func cliBuild(root, game string, windows bool, android string, jobs int) error {
+func cliBuild(root, game, pc, android string, jobs int) error {
 	if game == "" {
 		return errors.New("tell me where the game is: --build --game FOLDER")
 	}
 	last := ""
-	err := buildRecomp(root, game, windows, android, jobs, func(p int, now string) {
+	err := buildRecomp(root, game, pc, android, jobs, func(p int, now string) {
 		if s := fmt.Sprintf("%3d%% %s", p, now); s != last {
 			last = s
 			fmt.Println(s)
@@ -919,7 +951,7 @@ func cliBuild(root, game string, windows bool, android string, jobs int) error {
 			fmt.Println("made", apkPath(root, android))
 			return nil
 		}
-		fmt.Println("made", recompPath(root, windows))
+		fmt.Println("made", recompPath(root, pc))
 	}
 	return err
 }

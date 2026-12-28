@@ -47,7 +47,7 @@ func TestSyncPayload(t *testing.T) {
 	put(t, filepath.Join(root, "mods/own.lua"), []byte("own"))
 	put(t, filepath.Join(root, "mods/data/enabled_mods.txt"), []byte("a"))
 	put(t, filepath.Join(root, "patches/languages/CZECH.lang"), []byte("voices"))
-	put(t, recompPath(root, false), []byte("program"))
+	put(t, recompPath(root, pcLinux), []byte("program"))
 	old := time.Now().Add(-time.Hour)
 	os.Chtimes(filepath.Join(root, "source/x.c"), old, old)
 	if exists(staleFile(root)) {

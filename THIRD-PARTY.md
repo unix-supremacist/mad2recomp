@@ -11,10 +11,10 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | `source/runtime/third_party/bink` | The movie decoder of FFmpeg 7.1.1 (Bink 1 video and sound), cut down to one file; what was changed is written at its top | LGPL 2.1 or later (`COPYING.LGPLv2.1` next to it); its source is in every download, and the player's own compiler builds it in |
 | `source/runtime/third_party/nuklear` | Nuklear | public domain or MIT |
 | `source/runtime/third_party/stb` | stb_vorbis 1.22 (songs of Mad2 in Lemur Rave) | public domain or MIT |
-| `source/third_party/include/SDL3`, `lib/libSDL3.so.0`, `lib/launcher/libSDL3.so.0`; Windows: `SDL3.dll`, `bin/SDL3.dll` | SDL 3.4.22 | zlib |
-| `source/third_party/include/vkd3d`, `lib/libvkd3d-shader.so.1`; Windows: `bin/libvkd3d-shader-1.dll` | vkd3d 2.0, unchanged | LGPL 2.1 or later |
+| `source/third_party/include/SDL3`, `lib/libSDL3.so.0`, `lib/launcher/libSDL3.so.0`; Windows: `SDL3.dll`, `bin/SDL3.dll`, `bin64/SDL3.dll` | SDL 3.4.22 | zlib |
+| `source/third_party/include/vkd3d`, `lib/libvkd3d-shader.so.1`; Windows: `bin/libvkd3d-shader-1.dll`, `bin64/libvkd3d-shader-1.dll` | vkd3d 2.0, unchanged | LGPL 2.1 or later |
 | `source/third_party/wine/msvcr80.dll` | C runtime of Wine 11.23 (`dlls/msvcr80`, `dlls/msvcrt`), as built by Kron4ek/Wine-Builds, moved to address 0x60000000 with `source/scripts/rebase_pe.py` | LGPL 2.1 or later |
-| `lib/libdxvk_d3d9.so.0` | DXVK | zlib |
+| `lib/libdxvk_d3d9.so.0`; Windows: `dxvk/*/d3d9.dll` (version 3.2.1, unchanged) | DXVK | zlib, `licenses/DXVK.txt` |
 | `android/lib/*/libdxvk_d3d9.so` | DXVK 2.5.3, changed (`tools/android/dxvk-2.5.3-android.patch`) | zlib |
 | `android/lib/*/libSDL3.so`, `android/classes.dex` | SDL 3.4.22 for Android | zlib |
 | `android/lib/*/libvkd3d-shader.so` | vkd3d 1.18 (source: dl.winehq.org/vkd3d/source; built by `tools/android/build_libs.sh`) | LGPL 2.1 or later |
@@ -23,7 +23,7 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | `source/runtime/native_lua_font.h` | DejaVu Sans Mono | Bitstream Vera / DejaVu |
 | in the launcher | Go 1.27 and its library | BSD, `licenses/Go.txt` |
 | in the launcher | purego 0.11.3 | Apache 2.0, `licenses/purego-Apache-2.0.txt` |
-| Windows: `toolchain/` | clang 23 and the MinGW-w64 headers and libraries of llvm-mingw 20261215 | Apache 2.0 with LLVM exception; MinGW-w64: ZPL and others, `toolchain/licenses/` |
+| Windows: `toolchain/` | clang and lld 23 and the MinGW-w64 headers and libraries of llvm-mingw 20261215 | Apache 2.0 with LLVM exception; MinGW-w64: ZPL and others, `toolchain/licenses/` |
 | Windows: `toolchain/bin/ld.exe` | GNU binutils 2.47 with the changes of w64devkit 2.12.1 | GPL 3 or later, `toolchain/licenses/` |
 | AppImage: `toolchain/` | clang 23 of llvm-mingw 20261215 | Apache 2.0 with LLVM exception, `toolchain/licenses/` |
 | AppImage: `toolchain/bin/ld` | GNU binutils 2.47, unchanged | GPL 3 or later, `toolchain/licenses/` |

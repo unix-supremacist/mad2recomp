@@ -226,7 +226,7 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     *sl = 0;
     snprintf(root, sizeof root, "%s", exe);
     char *up = strrchr(root, '/');
-    if (up && !strcasecmp(up, "/bin")) *up = 0; else snprintf(root, sizeof root, "%s", exe);
+    if (up && (!strcasecmp(up, "/bin") || !strcasecmp(up, "/bin64"))) *up = 0; else snprintf(root, sizeof root, "%s", exe);
     if (!getenv("MAD2_ROOT_KEEPCWD")) SetCurrentDirectoryA(root);
     /* The launcher passes folders as Windows writes them (C:\\Games\\..). The path code compares them with '/': a '\\' kept the game
      * from finding its own folder, so nothing of the override (alchemy.xml first) was used: level "TEST", black picture. */

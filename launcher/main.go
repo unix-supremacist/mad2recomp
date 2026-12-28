@@ -115,6 +115,9 @@ func (r *runner) setStatus(s string) { r.mu.Lock(); r.status = s; r.mu.Unlock() 
 
 func (r *runner) start(root string, c Config) error {
 	script := filepath.Join(root, variantRun[c.Variant])
+	if use64 && runtime.GOOS == "windows" && c.Variant == 1 {
+		script = recompPath(root, pcWin64)
+	}
 	if _, err := os.Stat(script); err != nil {
 		return fmt.Errorf("missing %s", script)
 	}
@@ -394,6 +397,9 @@ func (u *ui) value(row int) string {
 		}
 		return "Game's own keys"
 	case rGPU:
+		if runtime.GOOS == "windows" {
+			return winRenderers[c.winIndex()][1]
+		}
 		if c.GPU {
 			return "GPU (Vulkan)"
 		}
@@ -504,7 +510,17 @@ func (u *ui) adjust(row, dir int) {
 	case rPad:
 		c.KeysAsPad = !c.KeysAsPad
 	case rGPU:
-		c.GPU = !c.GPU
+		if runtime.GOOS != "windows" {
+			c.GPU = !c.GPU
+			break
+		}
+		c.WinRenderer = winRenderers[wrap(c.winIndex(), len(winRenderers))][0]
+		c.apply()
+		if canBuild(u.root) && !recompBuilt(u.root) {
+			u.run.setStatus("The 64-bit program is made on this PC once: press Install (a few minutes). It is new and a little slower; for trying out.")
+		} else {
+			u.run.setStatus("")
+		}
 	case rHud:
 		c.HudWide = !c.HudWide
 	case rStory:
@@ -1022,6 +1038,7 @@ func main() {
 	export := flag.String("export", "", "old name of --install")
 	build := flag.Bool("build", false, "only make the game program from the game folder (the first step of the Install button)")
 	buildWin := flag.Bool("windows", runtime.GOOS == "windows", "with --build: the Windows program")
+	buildX64 := flag.Bool("x64", false, "with --build --windows: the 64-bit program (bin64)")
 	buildAnd := flag.Bool("android", false, "with --build: the Android app, bin/mad2.apk (needs the Android SDK and NDK)")
 	abi := flag.String("abi", "arm64-v8a", "with --android: the processor; x86_64 is for the emulator")
 	phone := flag.Bool("phone", false, "install bin/mad2.apk on the phone connected by USB and copy the installed game to it")
@@ -1095,11 +1112,16 @@ func main() {
 		return
 	}
 	if *build {
-		target := ""
+		target, pc := "", thisPC()
+		if *buildWin && *buildX64 {
+			pc = pcWin64
+		} else if *buildWin {
+			pc = pcWin32
+		}
 		if *buildAnd {
 			target = *abi
 		}
-		if err := cliBuild(root, installSource(root, cfg), *buildWin, target, *jobs); err != nil {
+		if err := cliBuild(root, installSource(root, cfg), pc, target, *jobs); err != nil {
 			fmt.Fprintln(os.Stderr, "mad2launcher:", err)
 			os.Exit(1)
 		}

@@ -340,19 +340,27 @@ static u32 mad2_native_create9(u32 sdk) {
 #else
     if (!lib) lib = "tools/dxvk-native/usr/lib32/libdxvk_d3d9.so.0";
 #endif
-    mad2_native_dxvk = dlopen(lib, RTLD_NOW | RTLD_GLOBAL);
-    if (!mad2_native_dxvk) { fprintf(stderr, "DXVK: %s\n", dlerror()); die("load native32 DXVK"); }
     /* DXVK Native's exported Linux entry points use cdecl, unlike Win32. */
+    u32 obj = 0;
+#ifdef _WIN32
+    char own[MAX_PATH + 16]; UINT sl = GetSystemDirectoryA(own, MAX_PATH); snprintf(own + sl, sizeof own - sl, "\\d3d9.dll");
+again:
+#endif
+    mad2_native_dxvk = dlopen(lib, RTLD_NOW | RTLD_GLOBAL);
 #ifdef MAD2_HOST64
-    void *(*fn)(u32) = (void *(*)(u32))dlsym(mad2_native_dxvk, "Direct3DCreate9");
-    if (!fn) die("DXVK Direct3DCreate9 missing");
-    u32 obj = d9_guest(fn(sdk), 0);
+    void *(*fn)(u32) = mad2_native_dxvk ? (void *(*)(u32))dlsym(mad2_native_dxvk, "Direct3DCreate9") : NULL;
+    if (fn) obj = d9_guest(fn(sdk), 0);
 #else
     typedef u32 (MAD2_HOSTCALL *Create9)(u32);
-    Create9 fn = (Create9)dlsym(mad2_native_dxvk, "Direct3DCreate9");
-    if (!fn) die("DXVK Direct3DCreate9 missing");
-    u32 obj = fn(sdk);
+    Create9 fn = mad2_native_dxvk ? (Create9)dlsym(mad2_native_dxvk, "Direct3DCreate9") : NULL;
+    if (fn) obj = fn(sdk);
 #endif
+    if (!obj) fprintf(stderr, "mad2-native-d3d: %s: %s\n", lib, !mad2_native_dxvk ? dlerror() : !fn ? "no Direct3DCreate9" : "Direct3DCreate9 gave nothing (no graphics driver with what it needs)");
+#ifdef _WIN32
+    if (!obj && getenv("MAD2_DXVK_LIB") && lib != own) { fprintf(stderr, "mad2-native-d3d: DXVK does not work on this PC, taking Windows' own Direct3D 9\n"); lib = own; goto again; }      /* by its whole path: the name alone would find DXVK's again */
+    fprintf(stderr, "mad2-native-d3d: drawing with %s\n", lib);
+#endif
+    if (!mad2_native_dxvk) die("load native32 DXVK");
     if (!obj) die("real DXVK Direct3DCreate9 returned NULL");
     mad2_native_register(obj, 0);
     fprintf(stderr, "mad2-native-d3d: real Direct3DCreate9 sdk=%u object=%08x\n", sdk, obj);
