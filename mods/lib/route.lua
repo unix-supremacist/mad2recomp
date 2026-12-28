@@ -1,7 +1,7 @@
 -- The route of the randomizer: which level is in which place of the story.
 --
--- The story keeps its shape. Its places ("slots") follow each other as in the original game: Island Fever, both parts
--- of the plane, Brave New Wild, the Watering Hole with its side trips, the repaired plane, the dam. Only what waits in
+-- The story keeps its shape. Its places ("slots") follow each other as in the original game: Madagascar, both parts
+-- of the plane, Welcome to Africa, the Watering Hole with its side trips, the repaired plane, the dam. Only what waits in
 -- each place is different. Whoever leaves the level in the slot of Marty's Race has finished Marty's Race as far as the
 -- story goes on, so no level can block the way, wherever it is: a mini-game cannot, and the Watering Hole itself cannot.
 --
@@ -11,16 +11,16 @@ local R = {}
 
 -- slot, name for the player, kind. The order of the story comes first, then the mini-game menu's.
 R.UNITS = {
-    { "IslandFever", "Island Fever", "story" }, { "Prepare2Launch", "Prepare to Launch", "story" },
-    { "Prepare2Launch_Plane", "Prepare to Launch: The Plane", "story" }, { "BraveNewWild", "Brave New Wild", "story" },
+    { "IslandFever", "In Madagascar", "story" }, { "Prepare2Launch", "Prepare to Launch", "story" },
+    { "Prepare2Launch_Plane", "Prepare to Launch: The Plane", "story" }, { "BraveNewWild", "Welcome to Africa", "story" },
     { "Waterhole", "The Watering Hole", "story" }, { "MartyRace", "Marty's Race", "story" },
-    { "DrMelman", "Dr. Melman", "story" }, { "RitesOfPassage", "Rites of Passage", "story" },
+    { "DrMelman", "Melman's Clinic", "story" }, { "RitesOfPassage", "Rites of Passage", "story" },
     { "penguins", "Penguin Caper", "story" }, { "penguins2", "Penguin Getaway", "story" },
     { "ConvoyChase", "Convoy Chase", "story" }, { "Watercaves", "Water Caves", "story" },
     { "Wooing_Gloria", "Wooing Gloria", "story" }, { "Morts_Adventure", "Mort's Adventure", "story" },
-    { "VolcanoRave", "Volcano Rave", "story" }, { "FixThePlane", "Fix the Plane", "story" },
+    { "VolcanoRave", "Volcano Rave", "story" }, { "FixThePlane", "Fix The Plane", "story" },
     { "Dam_Busters", "Dam Busters", "story" },
-    { "animal_chess", "Animal Chess", "mini" }, { "Card_Match_Game", "Monkey Match", "mini" },
+    { "animal_chess", "Jungle Chess", "mini" }, { "Card_Match_Game", "Monkey Match", "mini" },
     { "Minigame_Diving_Location_Menu", "Diving", "mini" }, { "Golf_minigame", "Mini Golf", "mini" },
     { "Minigame_HotDurian", "Hot Durian", "mini" }, { "HungryHippo", "Juicy Juicy", "mini" },
     { "RoP_MusicalChairs", "Musical Chairs", "mini" }, { "Soccer", "Soccer", "mini" },
@@ -61,7 +61,7 @@ end
 
 -- levels: "all" = everything anywhere, "kind" = levels of the story among themselves and mini-games among themselves, "off"
 function R.new(seed, levels)
-    local run = { seed = seed, levels = levels, map = {}, done = {}, seen = {}, played = {}, slot = {} }
+    local run = { seed = seed, levels = levels, map = {}, done = {}, seen = {}, played = {}, won = {}, slot = {} }
     local r = rng(seed)
     for try = 1, 1000 do
         for _, kinds in ipairs(levels == "all" and { { "story", "mini" } } or { { "story" }, { "mini" } }) do

@@ -5,7 +5,7 @@
  * everything after it is right by itself: no file is exchanged. Lua: modloader.on("level_request", fn(to, from, script, actor)), a level's name as the answer changes the request.
  * "level_start"(level): the placements of a new level are there, and no script of it has run yet (they are all asleep): the moment for variables the level reads at its start, and for objects.shuffle.
  * "save_new"(slot): the title is writing the empty save_gameN of a new game; "save_write"(slot): the game saves into it (both come with the next picture).
- * vars.get(name) / vars.set(name, number): the whole-number variables of the scripts that global.bld holds.
+ * vars.get(name) / vars.set(name, number): the whole-number variables of the scripts (global.bld's and those the level has itself).
  * objects.remove(name): takes an object out, like the step Remove.
  * objects.shuffle(seed, { "Generic_Coin.ai", ... }): objects trade places (their places of origin: position and turn), each with those of the same script, or of the same list:
  * { { "Generic_Coin.ai", "MonkeyPickup.ai" } }. Who gets which place depends on the seed and the level file alone, not on what
@@ -18,12 +18,21 @@ static struct { u32 cl, cls, ll, lls; } dl;
 static struct { char name[48]; u32 o, s; int looked; unsigned loads; } dl_v[64]; static int dl_vn;
 static void dl_text(u32 info, char *o, size_t n) {      /* the text of a StringInfo (+0x20, UTF-16) */
     size_t i = 0; u32 t = info && t60_ok(info, 0x34) ? rd32(info + 0x20) : 0; if (t && t60_ok(t, 2)) for (; i + 1 < n && t60_ok(t + 2 * i, 2) && rd16(t + 2 * i); i++) o[i] = (char)rd16(t + 2 * i); o[i] = 0; }
+static u32 dl_find(const char *name, u32 *strp) {      /* a ValueInfo; levels have figures and pictures of the same name */
+    static u32 vt; if (!vt) { u32 q, o = mad2_cv_find("Minigame Launch Mode", 0xffff, &q); if (!o) return 0; vt = rd32(o); }
+    size_t n = strlen(name) + 1; u32 top = g_heap_top; if (top <= 0x80001000u) return 0;
+    for (u32 a = 0x80000000u; a + n < top; a++) {
+        u8 *p = memmem(xrc_mem + a, top - a, name, n), *r; if (!p) break; a = (u32)(p - xrc_mem);
+        for (u32 q = 0x80000008u; q + 0x24 < top && (r = memmem(xrc_mem + q, top - q, &a, 4)); q++) { q = (u32)(r - xrc_mem); if (!(q & 3) && rd32(q - 8) == vt) { *strp = a; return q - 8; } }
+    }
+    return 0;
+}
 static u32 dl_var(const char *name) {      /* found once, then only checked; what is not there is looked for again in the next level */
     int i = 0; while (i < dl_vn && strcmp(dl_v[i].name, name)) i++;
     if (i == dl_vn) { if (dl_vn >= 64 || strlen(name) >= sizeof dl_v[0].name) return 0; snprintf(dl_v[dl_vn++].name, sizeof dl_v[0].name, "%s", name); }
     if (dl_v[i].o && t60_ok(dl_v[i].o, 0x28) && rd32(dl_v[i].o + 8) == dl_v[i].s) return dl_v[i].o;
     if (dl_v[i].looked && dl_v[i].loads == (unsigned)mad2_cv_loads) return 0;
-    dl_v[i].looked = 1; dl_v[i].loads = (unsigned)mad2_cv_loads; dl_v[i].o = mad2_cv_find(name, -1, &dl_v[i].s); return dl_v[i].o;
+    dl_v[i].looked = 1; dl_v[i].loads = (unsigned)mad2_cv_loads; dl_v[i].o = dl_find(name, &dl_v[i].s); return dl_v[i].o;
 }
 static int lua_vars_get(lua_State *L) { u32 o = dl_var(luaL_checkstring(L, 1)); if (o) lua_pushinteger(L, (s32)rd32(o + 0x24)); else lua_pushnil(L); return 1; }
 static int lua_vars_set(lua_State *L) { u32 o = dl_var(luaL_checkstring(L, 1)); s32 v = (s32)luaL_checkinteger(L, 2); if (o) wr32(o + 0x24, (u32)v); lua_pushboolean(L, o != 0); return 1; }
@@ -40,9 +49,9 @@ static int dl_ask(const char *event, const char *const *arg, int n, char *out, s
     }
     g_lua.emit_depth--; return got;
 }
-void mad2_door_set(u32 to) {      /* a script has just let "Change Level" refer to `to` */
+static void dl_request(u32 to, int by) {      /* "Change Level" refers to `to` now; by: a script did it, the one that runs */
     char t[64], f[64], scr[96] = "", act[96] = "", n[64] = ""; dl_text(to, t, sizeof t); dl_text(dl.ll ? rd32(dl.ll + 0x24) : 0, f, sizeof f);
-    u32 r = rd32(DL_MYSELF), who = r && t60_ok(r, 0x28) ? rd32(r + 0x24) : 0; if (who && t60_ok(who, 0x110)) { snprintf(act, sizeof act, "%s", ch_name(who)); snprintf(scr, sizeof scr, "%s", ch_base(ch_name(rd32(who + CH_SCRIPT)))); }
+    u32 r = by ? rd32(DL_MYSELF) : 0, who = r && t60_ok(r, 0x28) ? rd32(r + 0x24) : 0; if (who && t60_ok(who, 0x110)) { snprintf(act, sizeof act, "%s", ch_name(who)); snprintf(scr, sizeof scr, "%s", ch_base(ch_name(rd32(who + CH_SCRIPT)))); }
     const char *arg[4] = { t, f, scr, act }; int got = dl_ask("level_request", arg, 4, n, sizeof n);
     if (got && strcasecmp(n, t)) {
         u32 s = mad2_filename_of(n); if (!s) { fprintf(stderr, "mad2-doors: no level \"%s\"\n", n); got = 0; }
@@ -50,6 +59,8 @@ void mad2_door_set(u32 to) {      /* a script has just let "Change Level" refer 
     }
     fprintf(stderr, "mad2-doors: %s (%s) in %s asks for %s%s%s\n", act, scr, f, t, got && strcasecmp(n, t) ? " -> " : "", got && strcasecmp(n, t) ? n : "");
 }
+
+void mad2_door_set(u32 to) { dl_request(to, 1); }      /* ScriptInfoLib.doors.edit */
 
 #define DL_MAXO 2048
 static struct dl_ob { u32 a; char script[48], name[64]; float o[16]; int group, stands; u32 way; } *dl_ob; static u32 dl_wayat;      /* where an ActorInfo has its list of waypoints */ static int dl_on; static char dl_want[24][48]; static int dl_wg[24], dl_wn;
@@ -103,7 +114,8 @@ static void mad2_door_service(XCtx *c) {      /* before every handleEvents of th
     if (!dl_rm[0]) return; dl_rma = 0; ch_init(); if (mad2_ch.ready) ch_walk(dl_named); if (dl_rma && ch_state(dl_rma) != 3) { ch_sp = (c->esp - 0x800) & ~15u; ch_remove(dl_rma); }
     fprintf(stderr, "mad2-doors: %s %s\n", dl_rm, dl_rma ? "removed" : "is not there"); dl_rm[0] = 0; }
 static int lua_ml_save_slot(lua_State *L) { lua_pushinteger(L, mad2_cv_open_slot); return 1; }      /* the save_gameN that was opened last, -1 = none yet */
-static int lua_ml_change_level(lua_State *L) { lua_pushboolean(L, mad2_change_level(luaL_checkstring(L, 1))); return 1; }      /* like a script would, but nobody is asked */
+static int lua_ml_change_level(lua_State *L) {      /* like a script would, but no mod is asked; with true as the second argument "level_request" is sent as well */
+    const char *n = luaL_checkstring(L, 1); int ok = mad2_change_level(n); u32 s = ok && lua_toboolean(L, 2) && mad2_door_var ? rd32(mad2_door_var) : 0; if (s) dl_request(s, 0); lua_pushboolean(L, ok); return 1; }
 static const luaL_Reg mad2_lua_vars_funcs[] = { { "get", lua_vars_get }, { "set", lua_vars_set }, { NULL, NULL } };
 static const luaL_Reg mad2_lua_objects_funcs[] = { { "shuffle", lua_objects_shuffle }, { "remove", lua_objects_remove }, { NULL, NULL } };
 

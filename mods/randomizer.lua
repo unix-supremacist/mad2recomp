@@ -17,6 +17,7 @@ local cfg = settings.load("randomizer.cfg", { on = true, seed = 0, levels = true
 local run, pending, notice      -- the round that is played, what the level that comes needs to know, a line on the screen
 local level = "title"
 local spoiler = false
+local function say(text, sub) notice = { text = text, sub = sub, long = 7000, till = modloader.time_ms() + 7000 } end
 local COURSE = { ["title_master.ai"] = "title", ["pausecontroller.ai"] = "pause", ["videooptions_pc.ai"] = "pause", ["map_level_node.ai"] = "map" }
 
 ---------------------------------------------------------------- the file beside the save
@@ -24,7 +25,7 @@ local function path(slot) return modloader.save_dir() .. "/save_game" .. slot ..
 local function list(t) local l = {}; for k, v in pairs(t) do if v then l[#l + 1] = k end end table.sort(l); return table.concat(l, " ") end
 local function write_run(slot)
     local out = { "version=1", "seed=" .. run.seed, "levels=" .. run.levels, "coins=" .. (run.coins and 1 or 0), "monkeys=" .. (run.monkeys and 1 or 0), "enemies=" .. (run.enemies and 1 or 0),
-        "done=" .. list(run.done), "seen=" .. list(run.seen), "played=" .. list(run.played), "at=" .. (run.at or "") }
+        "done=" .. list(run.done), "seen=" .. list(run.seen), "played=" .. list(run.played), "won=" .. list(run.won), "at=" .. (run.at or "") }
     if run.fix then out[#out + 1] = "fix=" .. run.fix end
     for _, u in ipairs(R.UNITS) do out[#out + 1] = "place." .. u[1] .. "=" .. run.map[u[1]] end
     local h = {}; for k, v in pairs(run.hub or {}) do h[#h + 1] = "hub." .. k .. "=" .. v end table.sort(h)
@@ -36,8 +37,8 @@ local function read_run(slot)
     if slot < 0 then return nil end
     local f = io.open(path(slot), "r"); if not f then return nil end
     local t = {}; for l in f:lines() do local k, v = l:match("^([^=]+)=(.*)$"); if k then t[k] = v end end f:close()
-    local r = { seed = tonumber(t.seed) or 0, levels = t.levels or "off", coins = t.coins == "1", monkeys = t.monkeys == "1", enemies = t.enemies == "1", map = {}, slot = {}, done = {}, seen = {}, played = {}, fix = tonumber(t.fix) }
-    for _, k in ipairs { "done", "seen", "played" } do for w in (t[k] or ""):gmatch("%S+") do if R.KIND[w] then r[k][w] = true end end end
+    local r = { seed = tonumber(t.seed) or 0, levels = t.levels or "off", coins = t.coins == "1", monkeys = t.monkeys == "1", enemies = t.enemies == "1", map = {}, slot = {}, done = {}, seen = {}, played = {}, won = {}, fix = tonumber(t.fix) }
+    for _, k in ipairs { "done", "seen", "played", "won" } do for w in (t[k] or ""):gmatch("%S+") do if R.KIND[w] then r[k][w] = true end end end
     for _, u in ipairs(R.UNITS) do local c = t["place." .. u[1]]; if not R.KIND[c or ""] or r.slot[c] then log("save_game" .. slot .. ".randomizer is damaged, not used"); return nil end r.map[u[1]] = c; r.slot[c] = u[1] end
     for k, v in pairs(t) do local n = k:match("^hub%.(.+)$"); if n then r.hub = r.hub or {}; r.hub[n] = math.tointeger(tonumber(v)) or 0 end end
     r.at = R.KIND[t.at or ""] and t.at or nil
@@ -51,6 +52,25 @@ local function begin()
     log("a new round, seed " .. seed)
     return r
 end
+
+-- the achievements of the story: for what was played, not for the place it was in
+local DONE = { IslandFever = "new_york_or_bust", Prepare2Launch_Plane = "airborne", BraveNewWild = "wild_in_africa", penguins2 = "hit_the_road" }
+local FLAG_DONE = { ConvoyChase = "drivers_license", RitesOfPassage = "part_of_the_pride", Morts_Adventure = "log_a_rhythm", Watercaves = "expert_swimmer", Wooing_Gloria = "social_haul", VolcanoRave = "hot_footed", FixThePlane = "airborne_redux" }
+local function finished(c)      -- the level that was left; its own scripts set its flag to 2 when it is won, some of them only while the next one loads
+    if FLAG_DONE[c] and vars.get(R.FLAGS[c]) == 2 then
+        achievements.finished(FLAG_DONE[c]); run.won[c] = true
+        if run.won.VolcanoRave and run.won.Watercaves and run.won.Morts_Adventure and (vars.get("Fishing_Complete") or 0) > 0 then achievements.finished("what_a_hole") end
+    end
+end
+
+---------------------------------------------------------------- the map: open is where you have been
+local PLACES = { { "01_Island Fever", "IslandFever" }, { "02_PrepareToLaunch", "Prepare2Launch", "Prepare2Launch_Plane" }, { "03_ BraveNewWild", "BraveNewWild" },
+    { "04_Water Hole", "Waterhole" }, { "05_RitesOfPassage", "RitesOfPassage" }, { "06_PenguinSafari", "penguins", "penguins2" }, { "07_JeepChase", "ConvoyChase" },
+    { "08_WooingGloria", "Wooing_Gloria" }, { "09_Watercaves", "Watercaves" }, { "10_MortsAdventure", "Morts_Adventure" }, { "11_FixThePlane", "FixThePlane" },
+    { "12_VolcanoRave", "VolcanoRave" }, { "13_DamBusters", "Dam_Busters" } }
+local function map_places() for i, p in ipairs(PLACES) do vars.set(p[1], (i == 1 or run.seen[p[2]] or run.seen[p[3] or ""]) and 1 or 0) end end      -- (Madagascar's is where a round can always be taken up)
+local PAIR = { Prepare2Launch = "Prepare2Launch_Plane", Prepare2Launch_Plane = "Prepare2Launch", penguins = "penguins2", penguins2 = "penguins" }      -- one place on the map for both
+function mod.on_frame() if run and level:lower() == "map" then map_places() end end
 
 ---------------------------------------------------------------- doors
 -- the variable the title's mini-game menu sets; the story saves and goes on only without it
@@ -86,15 +106,14 @@ local function request(to, from, script, actor)
     if by == "map" then
         local c = R.unit(to); if not c then return end
         pending = {}
-        if run.seen[c] then mode(c); return end
-        local any; for l in pairs(run.seen) do any = any or R.KIND[l] == "story" end
-        if not any then mode(run.map.IslandFever); return run.map.IslandFever end
-        notice = { text = "You have not been to " .. R.NAME[c] .. " yet", till = modloader.time_ms() + 6000 }; pending = nil
-        return "map"
+        if not run.seen[c] and run.seen[PAIR[c] or ""] then c = PAIR[c] end
+        if not run.seen[c] then c = run.map.IslandFever end
+        mode(c); return c
     end
     if not R.unit(from) then return end
     local dest, slot = R.leave(run, from, to)
     if R.unit(dest) == R.unit(from) and not slot then return end
+    if slot and DONE[R.unit(from)] and script ~= "" then achievements.finished(DONE[R.unit(from)]) end
     mode(dest); pending = { just = slot }
     return dest
 end
@@ -104,6 +123,7 @@ local function start(name)
     level = name
     if not run then return end
     local c, p = R.unit(level), pending; pending = nil
+    if run.at and run.at ~= "Waterhole" and (c ~= run.at or p) then finished(run.at) end
     if run.at == "Waterhole" and (c ~= "Waterhole" or p) then      -- what the Watering Hole has come to
         run.hub = {}
         for _, n in pairs(R.FLAGS) do run.hub[n] = vars.get(n) end
@@ -116,7 +136,7 @@ local function start(name)
         if c == "Waterhole" then run.fix = vars.get("FixThePlane_State"); v.FixThePlane_State = run.done.FixThePlane and math.max(run.fix or 0, 1) or 0 end
         for n, x in pairs(v) do vars.set(n, x) end
         if cfg.notice then
-            local s = run.slot[c]; notice = { text = s == c and R.NAME[c] or R.NAME[c] .. "  (instead of " .. R.NAME[s] .. ")", till = modloader.time_ms() + 9000 }
+            local s = run.slot[c]; say(R.NAME[c], s == c and "where it always was" or "in the place of " .. R.NAME[s] .. (R.KIND[c] == "mini" and R.KIND[s] == "story" and " - quit it and the story goes on" or ""))
         end
     end
     R.arrive(run, c)
@@ -139,8 +159,12 @@ end
 function mod.on_hud(hud, w, h)
     if not notice then return end
     local left = notice.till - modloader.time_ms(); if left <= 0 then notice = nil; return end
-    local a = math.floor(math.min(1, left / 800) * 255); local s = h >= 900 and 3 or 2
-    hud.text((w - hud.text_width(notice.text, s)) / 2, h * .12, notice.text, a * 0x1000000 + 0xFFE9A8, s, true)
+    local f = math.min(1, left / 600, (notice.long - left) / 400); if f <= 0 then return end
+    local a = math.floor(f * 255) * 0x1000000
+    local w1, h1 = hud.write_size(notice.text, true); local w2, h2 = 0, 0; if notice.sub then w2, h2 = hud.write_size(notice.sub) end
+    local k = h / 480; local x, y, ww = 14 * k, h * .17, math.max(w1, w2)
+    hud.rect(x, y, ww + 20 * k, h1 + h2 + 14 * k, math.floor(f * 216) * 0x1000000 + 0x141C28); hud.rect(x, y, 3 * k, h1 + h2 + 14 * k, a + 0xFFD24A)
+    hud.write(x + 11 * k, y + 6 * k, notice.text, a + 0xFFFFFF, true); if notice.sub then hud.write(x + 11 * k, y + 7 * k + h1, notice.sub, a + 0xC8D0DC) end
 end
 
 ---------------------------------------------------------------- the page

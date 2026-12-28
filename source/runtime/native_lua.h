@@ -2095,6 +2095,7 @@ static void mad2_lua_on_reset_after(u32 dev, u32 w, u32 h) {
 }
 
 static void mad2_lua_ach_open(lua_State *L);      /* native_achievements.h */
+static int lua_hud_write(lua_State *L), lua_hud_write_size(lua_State *L);      /* native_achievements.h: smooth letters */
 static void mad2_lua_doors_open(lua_State *L);      /* native_doors.h: vars, objects, modloader.save_slot, change_level */
 /* ---- init -------------------------------------------------------------- */
 static const luaL_Reg mad2_lua_mem_funcs[] = {
@@ -2149,7 +2150,7 @@ static int lua_ml_files(lua_State *L) {
 }
 static const luaL_Reg mad2_lua_hud_funcs[] = {
     {"rect", lua_hud_rect}, {"outline", lua_hud_outline}, {"image", lua_hud_image},
-    {"text", lua_hud_text}, {"text_width", lua_hud_text_width}, {NULL, NULL}
+    {"text", lua_hud_text}, {"text_width", lua_hud_text_width}, {"write", lua_hud_write}, {"write_size", lua_hud_write_size}, {NULL, NULL}
 };
 static const luaL_Reg mad2_lua_ui_funcs[] = {
     {"row", lua_ui_row}, {"label", lua_ui_label}, {"label_colored", lua_ui_label_colored},

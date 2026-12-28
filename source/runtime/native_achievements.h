@@ -141,8 +141,13 @@ static int ach_l_(int w, const char *name) { u32 o = ach_lo(w, name); return o ?
 
 /* ---- the tests. 1 = reached; have/want when there is something to count. They run on the game's thread; ach_level is counted up with every level opened */
 static int ach_tick, ach_level; static double ach_clock;      /* the clock of the level, without the pause menu */
-static int ach_t_least(const char *arg, int *have, int *want) { char n[48]; const char *e = strchr(arg, '='); snprintf(n, sizeof n, "%.*s", (int)(e - arg), arg); int w = atoi(e + 1), v = ach_gv(n); if (w > 5) *have = v, *want = w; return v >= w; }
-static int ach_t_hole(const char *arg, int *have, int *want) { (void)arg; *want = 4; *have = !!ach_gv("Volcano_Complete") + !!ach_gv("Water_Caves_Complete") + !!ach_gv("Morts_Complete") + !!ach_gv("Fishing_Complete"); return *have == 4; }
+/* A randomized game (mods/randomizer.lua) keeps save_gameN.randomizer beside the save: there "..._Complete" and the stage of the story say which places are done, not which levels were played. The mod itself says when one was:
+ * achievements.finished(id). */
+static int ach_rando(void) {
+    static int is, slot = -2; static double t; double c = mad2_cv_now_ms() / 1000.; if (slot == mad2_cv_open_slot && c < t) return is; slot = mad2_cv_open_slot; t = c + 1; if (slot < 0) return is = 0;
+    char d[1024], p[1100]; mad2_save_dir(d, sizeof d); snprintf(p, sizeof p, "%s/save_game%d.randomizer", d, slot); struct stat sb; return is = !stat(p, &sb); }
+static int ach_t_least(const char *arg, int *have, int *want) { if ((strstr(arg, "_Complete=") || !strncmp(arg, "Progression_Stage", 17)) && ach_rando()) return 0; char n[48]; const char *e = strchr(arg, '='); snprintf(n, sizeof n, "%.*s", (int)(e - arg), arg); int w = atoi(e + 1), v = ach_gv(n); if (w > 5) *have = v, *want = w; return v >= w; }
+static int ach_t_hole(const char *arg, int *have, int *want) { (void)arg; if (ach_rando()) return 0; *want = 4; *have = !!ach_gv("Volcano_Complete") + !!ach_gv("Water_Caves_Complete") + !!ach_gv("Morts_Complete") + !!ach_gv("Fishing_Complete"); return *have == 4; }
 static int ach_t_nine(const char *arg, int *have, int *want) { (void)arg; (void)have; (void)want; u32 o = ach_go("best_for_9"); int v = o ? ach_num(rd32(o + 0x24)) : 27; return v > 8 && v < 27; }      /* 27 is what it begins with */
 static int ach_t_scenes(const char *arg, int *have, int *want) { *want = atoi(arg); *have = ach_gv("SavedStats_CutscenesWatched") - ach_gv("SavedStats_CutscenesSkipped"); return *have >= *want; }
 static int ach_t_arcade(const char *arg, int *have, int *want) { (void)arg; *want = 0; *have = 0; for (int i = 0; i < ACH_GN; i++) if (!strncmp(ach_gn[i], "BestDifficulty_", 15)) { ++*want; *have += ach_gv(ach_gn[i]) >= 3; } return *have == *want; }
@@ -265,12 +270,13 @@ static int ach_arg(lua_State *L) { ach_init(); const char *s = luaL_checkstring(
 static int ach_own_arg(lua_State *L) { int i = ach_arg(L); if (!ach_a[i].mod) return luaL_error(L, "achievements: \"%s\" is the game's own", ach_a[i].id); return i; }
 static int lua_ach_unlock(lua_State *L) { lua_pushboolean(L, ach_give(ach_own_arg(L), "a mod")); return 1; }
 static int lua_ach_progress(lua_State *L) { int i = ach_own_arg(L); if (!lua_isnoneornil(L, 2)) ach_progress(i, (int)luaL_checknumber(L, 2)); lua_pushinteger(L, ach_a[i].have); return 1; }
+static int lua_ach_finished(lua_State *L) { int i = ach_find(luaL_checkstring(L, 1)); if (i >= 0 && !ach_a[i].mod && (ach_a[i].test == ach_t_least || ach_a[i].test == ach_t_hole) && ach_rando()) ach_give(i, "randomizer"); return 0; }
 static int lua_ach_get(lua_State *L) {
     const struct ach *a = &ach_a[ach_arg(L)]; lua_newtable(L); lua_pushstring(L, a->id); lua_setfield(L, -2, "id"); lua_pushstring(L, a->name); lua_setfield(L, -2, "name"); lua_pushstring(L, a->text); lua_setfield(L, -2, "text"); lua_pushinteger(L, a->points); lua_setfield(L, -2, "points");
     lua_pushinteger(L, a->have); lua_setfield(L, -2, "have"); lua_pushinteger(L, a->want); lua_setfield(L, -2, "want"); if (a->when) { lua_pushinteger(L, (lua_Integer)a->when); lua_setfield(L, -2, "unlocked"); } return 1;
 }
 static int lua_ach_list(lua_State *L) { ach_init(); int n = ach_n; lua_newtable(L); for (int i = 0; i < n; i++) { lua_pushstring(L, ach_a[i].id); lua_rawseti(L, -2, i + 1); } return 1; }
-static void mad2_lua_ach_open(lua_State *L) { static const luaL_Reg f[] = { {"define", lua_ach_define}, {"unlock", lua_ach_unlock}, {"progress", lua_ach_progress}, {"get", lua_ach_get}, {"list", lua_ach_list}, {NULL, NULL} }; luaL_newlib(L, f); }
+static void mad2_lua_ach_open(lua_State *L) { static const luaL_Reg f[] = { {"define", lua_ach_define}, {"unlock", lua_ach_unlock}, {"finished", lua_ach_finished}, {"progress", lua_ach_progress}, {"get", lua_ach_get}, {"list", lua_ach_list}, {NULL, NULL} }; luaL_newlib(L, f); }
 /* ---- on the screen: a notice, and the page in the menu */
 static u32 ach_cup(const struct ach *a) { return a->points >= 30 ? 0xffffd24au : a->points >= 10 ? 0xffd8dee8u : 0xffd99a62u; }      /* gold, silver, bronze by its points */
 /* The notice has its own letters, made for the height of the picture. */
@@ -293,6 +299,14 @@ static void ach_draw_text(u32 dev, const struct nk_font *f, float x, float y, co
 static void ach_fit(const struct nk_font *f, char *s, size_t size, float room) {      /* too long (a mod's): cut with ... */
     if (ach_width(f, s) <= room) return; size_t n = strlen(s); while (n > 0) { do n--; while (n > 0 && (s[n] & 0xc0) == 0x80); if (n + 4 > size) continue; strcpy(s + n, "..."); if (ach_width(f, s) <= room) return; s[n] = 0; }
 }
+/* hud.write(x, y, text[, color[, big]]) for mods, inside on_hud: the letters of the notices, sharp at every size of the picture. hud.write_size(text[, big]) = width, height */
+static u32 ach_pic_h(void) { static u32 r[8]; return g_lua.dev && !gfx_call(g_lua.dev, 48, 2, GP(r), 0, 0, 0, 0, 0, 0, 0) && r[3] >= 64 ? r[3] : 0; }      /* GetViewport */
+static int lua_hud_write_size(lua_State *L) {
+    const char *s = luaL_checkstring(L, 1); u32 h = ach_pic_h(); if (!h || !ach_f_make(g_lua.dev, h)) { lua_pushnumber(L, 0); lua_pushnumber(L, 0); return 2; }
+    const struct nk_font *f = lua_toboolean(L, 2) ? ach_f.name : ach_f.text; lua_pushnumber(L, ach_width(f, s)); lua_pushnumber(L, f->info.height); return 2; }
+static int lua_hud_write(lua_State *L) {
+    float x = (float)luaL_checknumber(L, 1), y = (float)luaL_checknumber(L, 2); const char *s = luaL_checkstring(L, 3); u32 col = mad2_lua_color(L, 4, 0xFFFFFFFFu), h; if (!g_lua.in_hud_draw || !(h = ach_pic_h()) || !ach_f_make(g_lua.dev, h)) return 0;
+    ach_draw_text(g_lua.dev, lua_toboolean(L, 5) ? ach_f.name : ach_f.text, floorf(x + .5f), floorf(y + .5f), s, col); return 0; }
 static void mad2_ach_hud(u32 dev, u32 w, u32 h, double dt) {
     ach_init(); if (ach_q.out == ach_q.in || w < 64 || h < 64) return; if (!ach.notices) { ach_q.out = ach_q.in; return; }
     int many = ach_q.in - ach_q.out, all = many > 3; static int sum; if (ach_q.t <= 0) { if (ach_q.t == 0) ach_q.t = -1.5; sum = all ? many : 0; } ach_q.t += dt > .1 ? .1 : dt; if (ach_q.t <= 0) { if (ach_q.t == 0) ach_q.t = .001; if (ach_q.t < 0) return; }      /* a moment later: a loaded game brings many at once */
