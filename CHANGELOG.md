@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0 beta 2 rc16
+
+- **Direct3D 11**: a new backend of our own (`source/d3d9on11/`) that draws the whole game with Direct3D 11, in the launcher's row **Renderer**. Windows: on Windows' own Direct3D 11 or on DXVK's, each with the
+  32-bit or the 64-bit program. Linux: *GPU, Direct3D 11*, on DXVK's. All settings, mods and the menu work with it, and the picture is the same as before. Direct3D 9 and DXVK stay, and stay the normal choice
+- Not tried on a real Windows PC yet, only in Proton. If it does not start there, the game takes Direct3D 9 by itself
+
 ## 1.0 beta 2 rc15
 
 - **Android: the launcher makes the app**, on Linux and on Windows, without any other program: page **Android phone**. It is made on your PC from your own game; the launcher then copies app and game to the phone over the cable (for that it needs

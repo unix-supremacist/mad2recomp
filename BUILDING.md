@@ -32,6 +32,7 @@ Runtime options are environment variables; `run-retail.sh` shows the common ones
 | `tools/gfx/` | shaders of the picture effects, button pictures |
 | `tools/ship/` | `build_parts.sh` makes the libraries, the Windows translator and the compiler folders; `make_release.py` packs the downloads, the AppImage too; `make_languages.py` packs your `.lang` files; `common.py` searches the repository for personal paths (run it before a commit) |
 | `android/`, `tools/android/` | finished parts of the Android app and how they are made; test scripts |
-| `lib/` | 32-bit DXVK (native), vkd3d-shader and SDL3; `lib/launcher/` 64-bit SDL3 for the launcher |
+| `source/d3d9on11/` | our Direct3D 11 backend: a library that takes the game's Direct3D 9 calls and draws with Direct3D 11 (`docs/GRAPHICS-NOTES.md`). `sh source/d3d9on11/build.sh linux32\|linux64\|win32\|win64 OUTPUT [dxvk-native folder]` |
+| `lib/` | 32-bit DXVK (native), our Direct3D 11 backend, vkd3d-shader and SDL3; `lib/launcher/` 64-bit SDL3 for the launcher |
 
 `source/XRC/xrc` is built from `source/XRC/src` with [Odin](https://odin-lang.org) (`build.sh`); the C it writes is the same.

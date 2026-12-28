@@ -47,6 +47,9 @@ if [ "${MAD2_NOVSYNC:-0}" = 1 ]; then
 fi
 LIBS=${MAD2_LIB_DIR:-$HERE/lib}          # MAD2_LIB_DIR: other libraries, for the 64-bit test program (tools/android/build_pc64.sh)
 export LD_LIBRARY_PATH="$LIBS" XDG_CACHE_HOME="$HERE/.cache"
+if [ "${MAD2_D3D11:-0}" = 1 ]; then      # our Direct3D 11 backend on DXVK's Direct3D 11
+    export MAD2_DXVK_LIB="$LIBS/libd3d9on11.so" MAD2_D3D11_LIB="$LIBS/libdxvk_d3d11.so.0" MAD2_D3D11_CACHE="${MAD2_D3D11_CACHE:-$HERE/.cache/d3d11}"
+fi
 export MAD2_SDL_LIB="$LIBS/libSDL3.so.0" MAD2_DXVK_LIB="${MAD2_DXVK_LIB:-$LIBS/libdxvk_d3d9.so.0}"
 export MAD2_NATIVE_D3DX_CTAB=1 MAD2_NATIVE_D3DX_SEMANTICS=1 MAD2_NATIVE_D3DX_COMPILER="$LIBS/libvkd3d-shader.so.1"
 

@@ -39,6 +39,7 @@ type Config struct {
 	KeysAsPad   bool   `json:"keys_as_controller"`
 	GPU         bool   `json:"gpu"`              // false = software (lavapipe) Vulkan
 	WinRenderer string `json:"windows_renderer"` // Windows: winRenderers
+	D3D11       bool   `json:"d3d11"`            // Linux: draw with Direct3D 11 (GPU only)
 	FPSCap      int    `json:"fps_cap"`          // index into capNames; only applies with VSync on
 	Logic       int    `json:"logic_rate"`       // MAD2_TICK60: steps of the game's logic a second, with pictures in between (to compare); 0 = one for every picture
 	Tick60      bool   `json:"tick60"`           // up to rc5: 60 of them
@@ -310,8 +311,9 @@ func (c Config) iconIndex() int {
 
 var aaModes = [][2]string{{"", "Off"}, {"fxaa", "FXAA"}, {"taa", "TAA"}, {"msaa2", "MSAA 2x"}, {"msaa4", "MSAA 4x"}, {"msaa8", "MSAA 8x"}}
 
-// The Windows program and what draws: Windows' own Direct3D 9 or DXVK (dxvk/, the Linux version's), each with the 32-bit or the 64-bit program.
-var winRenderers = [][2]string{{"", "Direct3D 9"}, {"dxvk", "DXVK (Vulkan)"}, {"d3d9-64", "Direct3D 9, 64-bit"}, {"dxvk-64", "DXVK, 64-bit"}}
+// The Windows program and what draws: Direct3D 9 or our Direct3D 11 backend (d3d11/, source/d3d9on11), Windows' own or DXVK's (dxvk/), each with the 32-bit or the 64-bit program.
+var winRenderers = [][2]string{{"", "Direct3D 9"}, {"dxvk", "DXVK (Vulkan)"}, {"d3d11", "Direct3D 11"}, {"d3d11dxvk", "Direct3D 11, DXVK"},
+	{"d3d9-64", "Direct3D 9, 64-bit"}, {"dxvk-64", "DXVK, 64-bit"}, {"d3d11-64", "Direct3D 11, 64-bit"}, {"d3d11dxvk-64", "Direct3D 11, DXVK, 64-bit"}}
 
 func (c Config) winIndex() int {
 	return max(0, slices.IndexFunc(winRenderers, func(m [2]string) bool { return m[0] == c.WinRenderer }))
@@ -320,13 +322,19 @@ func (c Config) winIndex() int {
 // apply tells the parts that do not see the settings which program is meant.
 func (c Config) apply() { use64 = strings.HasSuffix(winRenderers[c.winIndex()][0], "-64") }
 
-// dxvkLib is DXVK's file for the chosen Windows program, relative to the program's folder; "" = Windows' own Direct3D.
-func (c Config) dxvkLib() string {
-	r := winRenderers[c.winIndex()][0]
-	if !strings.HasPrefix(r, "dxvk") {
-		return ""
+// winLibs are the files for the chosen Windows program, relative to the program's folder: what the game takes as Direct3D 9, and the Direct3D 11 below it; "" = Windows' own.
+func (c Config) winLibs() (d3d9, d3d11 string) {
+	r, x64 := strings.CutSuffix(winRenderers[c.winIndex()][0], "-64")
+	arch := map[bool]string{false: "x86", true: "x64"}[x64]
+	switch r {
+	case "dxvk":
+		return `dxvk\` + arch + `\d3d9.dll`, ""
+	case "d3d11":
+		return `d3d11\` + arch + `\d3d9.dll`, ""
+	case "d3d11dxvk":
+		return `d3d11\` + arch + `\d3d9.dll`, `dxvk\` + arch + `\d3d11.dll`
 	}
-	return `dxvk\` + map[bool]string{false: "x86", true: "x64"}[strings.HasSuffix(r, "-64")] + `\d3d9.dll`
+	return "", ""
 }
 
 // render scales: below 100 the picture is upscaled with FSR 1 (its four quality modes), above it is supersampled
@@ -382,7 +390,13 @@ func launchEnv(root string, c Config) ([]string, error) {
 		}
 	}
 	if runtime.GOOS == "windows" && os.Getenv("MAD2_DXVK_LIB") == "" {
-		opt("MAD2_DXVK_LIB", c.dxvkLib())
+		d3d9, d3d11 := c.winLibs()
+		opt("MAD2_DXVK_LIB", d3d9)
+		opt("MAD2_D3D11_LIB", d3d11)
+		opt("MAD2_D3D11_CACHE", map[bool]string{true: `.cache\d3d11`}[strings.HasPrefix(d3d9, "d3d11")])
+	}
+	if runtime.GOOS != "windows" {
+		opt("MAD2_D3D11", map[bool]string{true: "1"}[c.D3D11 && c.GPU])
 	}
 	opt("MAD2_WINDOW_MODE", windowModes[c.windowIndex()][0])
 	opt("MAD2_ICONS", iconModes[c.iconIndex()][0])

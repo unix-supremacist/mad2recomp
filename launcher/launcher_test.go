@@ -175,9 +175,13 @@ func TestKeyboardNavigationAndPersistence(t *testing.T) {
 	if u.sel != rGPU {
 		t.Fatalf("sel = %d, want %d", u.sel, rGPU)
 	}
-	u.handle(keyEv(scReturn)) // toggles on a non-button row
-	if u.cfg.GPU {
-		t.Fatal("Enter on Renderer should have toggled GPU off")
+	u.handle(keyEv(scReturn)) // GPU -> GPU, Direct3D 11 -> software
+	if !u.cfg.GPU || !u.cfg.D3D11 {
+		t.Fatal("Enter on Renderer should have chosen Direct3D 11")
+	}
+	u.handle(keyEv(scReturn))
+	if u.cfg.GPU || u.cfg.D3D11 {
+		t.Fatal("Enter on Renderer again should have turned the GPU off")
 	}
 	u.sel = rQuality
 	u.handle(keyEv(scRight))

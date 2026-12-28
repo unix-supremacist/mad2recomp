@@ -77,6 +77,9 @@ def main():
                     "bin/SDL3.dll": parts / "windows/SDL3-x86.dll", "bin/libvkd3d-shader-1.dll": parts / "windows/libvkd3d-shader-1.dll",
                     "bin64/SDL3.dll": parts / "windows/SDL3-x64.dll", "bin64/libvkd3d-shader-1.dll": parts / "windows/vkd3d-shader-x64.dll",
                     "dxvk/x86/d3d9.dll": parts / "windows/dxvk-x86.dll", "dxvk/x64/d3d9.dll": parts / "windows/dxvk-x64.dll"})
+        for a in ("x86", "x64"):
+            win.update({"d3d11/%s/d3d9.dll" % a: parts / ("windows/d3d9on11-%s.dll" % a), "dxvk/%s/d3d11.dll" % a: parts / ("windows/dxvk-d3d11-%s.dll" % a),
+                        "dxvk/%s/dxgi.dll" % a: parts / ("windows/dxvk-dxgi-%s.dll" % a)})
         bad = problems("linux", app) + problems("windows", win)
         for f in ("lib/launcher/libSDL3.so.0", "source/XRC/xrc", "patches/demo-levels/patch.json", "LICENSE", "toolchain/bin/clang", "toolchain/bin/ld", "toolchain/bin/ld.lld", "toolchain/android/usr/include/jni.h", "android/AndroidManifest.bin"):
             if f not in app:

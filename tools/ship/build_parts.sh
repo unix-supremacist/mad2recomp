@@ -12,6 +12,7 @@ get 58deaaa79fea67fea6ee87e3af4bd10bf82d185980acb9ec2477d3bb3a81df9e w64devkit.7
 get 274a51d063f1e66dc4a529af80e52e5f9de382be3f045b84f0560d76b277f417 SDL3-x64.zip https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22-win32-x64.zip
 get e6b549abf20568a9c841fe75bc8a44452620ce1d464707de344a9a7de1d9828b SDL3-x86.zip https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22-win32-x86.zip
 get 18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c dxvk-3.2.1.tar.gz https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz
+get 506fa1ea5bb6ce9a89e11436f7ab5191bc0196e8a577e0cf0b16a45bbc9991b7 dxvk-native.tar.gz https://github.com/doitsujin/dxvk/releases/download/v3.1.1/dxvk-native-3.1.1-steamrt-sniper.tar.gz
 get 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427 SDL3-3.4.22.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
 get 9ad29bb236808186a47ec66e853b21e6fca59b9dc62a9474b05d5e3eda2710ef vkd3d-2.0.tar.xz https://dl.winehq.org/vkd3d/source/vkd3d-2.0.tar.xz
 get 576284b5e66c1f10ef90e9d0408e8c920c4a84729e463071ed070662dc876b32 vkd3d-1.18.tar.xz https://dl.winehq.org/vkd3d/source/vkd3d-1.18.tar.xz
@@ -33,6 +34,12 @@ podman run --rm --network=host -v "$P/work:/w" docker.io/library/debian:bookworm
 podman run --rm --network=host -v "$P/work:/w" docker.io/library/debian:bookworm bash -c 'bash /w/setup.sh 64 && bash /w/sdl.sh 64 && bash /w/vkd3d_windows.sh 64'
 cp work/out32/* linux/; mkdir -p linux/launcher; cp work/out64/libSDL3.so.0 linux/launcher/; cp work/outwin/libvkd3d-shader-1.dll windows/; cp work/outwin64/libvkd3d-shader-1.dll windows/vkd3d-shader-x64.dll
 mkdir -p work/dxvk; tar xf dl/dxvk-3.2.1.tar.gz -C work/dxvk --strip-components=1; cp work/dxvk/x32/d3d9.dll windows/dxvk-x86.dll; cp work/dxvk/x64/d3d9.dll windows/dxvk-x64.dll
+for a in 32:x86 64:x64; do for f in d3d11 dxgi; do cp work/dxvk/x${a%:*}/$f.dll windows/dxvk-$f-${a#*:}.dll; done; done
+# our Direct3D 11 backend: Windows here, Linux in Ubuntu 22.04 (the oldest system README names), with the headers of DXVK's own package for Linux, whose Direct3D 11 is lib/libdxvk_{d3d11,dxgi}.so.0
+sh "$ROOT/source/d3d9on11/build.sh" win32 "$P/windows/d3d9on11-x86.dll"; sh "$ROOT/source/d3d9on11/build.sh" win64 "$P/windows/d3d9on11-x64.dll"
+mkdir -p work/native work/src/third_party/include; tar xf dl/dxvk-native.tar.gz -C work/native; cp -r "$ROOT/source/d3d9on11" work/src/; cp -r "$ROOT/source/third_party/include/vkd3d" work/src/third_party/include/
+podman run --rm --network=host -v "$P/work:/w" docker.io/library/ubuntu:22.04 bash -c 'dpkg --add-architecture i386; apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++-multilib > /dev/null; sh /w/src/d3d9on11/build.sh linux32 /w/libd3d9on11.so /w/native'
+cp work/libd3d9on11.so work/native/usr/lib32/libdxvk_d3d11.so.0 work/native/usr/lib32/libdxvk_dxgi.so.0 linux/
 bsdtar -xOf dl/SDL3-x64.zip SDL3.dll > windows/SDL3-x64.dll; bsdtar -xOf dl/SDL3-x86.zip SDL3.dll > windows/SDL3-x86.dll
 
 # --- the compiler for the AppImage (in Debian 12): clang, GNU ld and the 32-bit system files, with the sources of the GPL and LGPL parts

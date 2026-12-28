@@ -14,7 +14,7 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | `source/third_party/include/SDL3`, `lib/libSDL3.so.0`, `lib/launcher/libSDL3.so.0`; Windows: `SDL3.dll`, `bin/SDL3.dll`, `bin64/SDL3.dll` | SDL 3.4.22 | zlib |
 | `source/third_party/include/vkd3d`, `lib/libvkd3d-shader.so.1`; Windows: `bin/libvkd3d-shader-1.dll`, `bin64/libvkd3d-shader-1.dll` | vkd3d 2.0, unchanged | LGPL 2.1 or later |
 | `source/third_party/wine/msvcr80.dll` | C runtime of Wine 11.23 (`dlls/msvcr80`, `dlls/msvcrt`), as built by Kron4ek/Wine-Builds, moved to address 0x60000000 with `source/scripts/rebase_pe.py` | LGPL 2.1 or later |
-| `lib/libdxvk_d3d9.so.0`; Windows: `dxvk/*/d3d9.dll` (version 3.2.1, unchanged) | DXVK | zlib, `licenses/DXVK.txt` |
+| `lib/libdxvk_{d3d9,d3d11,dxgi}.so.0` (3.1.1, unchanged); Windows: `dxvk/*/{d3d9,d3d11,dxgi}.dll` (3.2.1, unchanged) | DXVK | zlib, `licenses/DXVK.txt` |
 | `android/lib/*/libdxvk_d3d9.so` | DXVK 2.5.3, changed (`tools/android/dxvk-2.5.3-android.patch`) | zlib |
 | `android/lib/*/libSDL3.so`, `android/classes.dex` | SDL 3.4.22 for Android | zlib |
 | `android/lib/*/libvkd3d-shader.so` | vkd3d 1.18 (source: dl.winehq.org/vkd3d/source; built by `tools/android/build_libs.sh`) | LGPL 2.1 or later |

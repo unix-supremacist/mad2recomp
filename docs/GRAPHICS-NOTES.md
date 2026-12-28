@@ -63,3 +63,16 @@ there, so FSR brings no speed on a normal graphics card; it is for weak ones.
 - FSR 2/3, XeSS and DLSS are not in. All need motion vectors per object, which the game does not make (skinned characters
   would need last frame's bones). DLSS is also a 64-bit-only library and this is a 32-bit program, FSR 2 has no Direct3D 9
   version. It would take motion vectors plus a 64-bit helper process or a pass inside the Vulkan layer.
+
+## The Direct3D 11 backend (`source/d3d9on11/`)
+
+A library with the interface of Direct3D 9 that draws with Direct3D 11. The game, our effects and the menu do not know about it: it is loaded where DXVK is loaded (`MAD2_DXVK_LIB`). It contains nothing
+of the game and is shipped finished; `tools/ship/build_parts.sh` makes it.
+
+- `sm3_hlsl.h` turns a program of the game (shader model 2/3) into HLSL text, `compiler.h` has it compiled (Windows: Microsoft's compiler, else and if that refuses vkd3d-shader) and keeps the result in the
+  folder `MAD2_D3D11_CACHE`; `d3d9on11.cpp` has textures, buffers and formats, `device.h` the states, drawing, clearing, copying and the window.
+- Variants of a program exist for: alpha test, depth textures that compare (shadows), formats with fewer channels, integer vertex data, clip planes.
+- Direct3D 9's half pixel is added in every vertex program. Constants a program defines itself lie over those of the device when it reads them by an index (the bones' matrices need that).
+- What is below: `MAD2_D3D11_LIB` = a `d3d11` library with its `dxgi` beside it (DXVK's), nothing = Windows' own. `MAD2_D3D11_DEBUG=1` asks for Microsoft's checks, `MAD2_D3D11_DUMP=folder` writes the
+  HLSL texts, `MAD2_D3D11_VKD3D=1` leaves Microsoft's compiler out.
+- Something it cannot do says so once in the log: `mad2-d3d11: not done: ...`.
