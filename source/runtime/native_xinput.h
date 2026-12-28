@@ -98,7 +98,7 @@ static int mad2_xi_init_locked(void) {
 }
 #undef XI_LOAD
 struct Mad2XiPad { u16 mask; s16 lt, rt, ax[4]; };
-struct Mad2XiSnap { int ready, have_any, have_real, tp; struct Mad2XiPad pl[4]; unsigned joined; u16 mask; s16 lt, rt, ax[4]; float tpdx, tpdy; unsigned tpbtn; };
+struct Mad2XiSnap { int ready, have_any, have_real, nreal, tp; struct Mad2XiPad pl[4]; unsigned joined; u16 mask; s16 lt, rt, ax[4]; float tpdx, tpdy; unsigned tpbtn; };
 static struct Mad2XiSnap mad2_xi_snap;
 static pthread_mutex_t mad2_xi_snap_mu = PTHREAD_MUTEX_INITIALIZER;
 static void mad2_xi_trackpad_worker(void);
@@ -235,7 +235,7 @@ static void *mad2_xi_worker(void *arg) {
         for (int k = 0; k < 4; k++) {
             Mad2XInputSlot *s = &mad2_xi_slot[k]; struct Mad2XiPad *q = &cur[k]; int used;
             if (!s->pad) continue;
-            n.have_any = 1; if (!xi_is_virtual(s->id)) n.have_real = 1;
+            n.have_any = 1; if (!xi_is_virtual(s->id)) { n.have_real = 1; n.nreal++; }
             for (unsigned i = 0; i < sizeof buttons / sizeof buttons[0]; i++) if (xi_button(s->pad, buttons[i].b)) q->mask |= buttons[i].mask;
             q->lt = xi_axis(s->pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER); q->rt = xi_axis(s->pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
             q->ax[0] = xi_axis(s->pad, SDL_GAMEPAD_AXIS_LEFTX); q->ax[1] = xi_axis(s->pad, SDL_GAMEPAD_AXIS_LEFTY);
@@ -491,6 +491,7 @@ static int mad2_xi_remove_override(u32 handle) {
 }
 
 /* ERROR_DEVICE_NOT_CONNECTED=1167, ERROR_BAD_ARGUMENTS=160. */
+int mad2_tp_index, mad2_tp_pads, mad2_tp_keys;      /* two players (native_twoplayers.h): the number of the second one's controller, 0 = off; pads 0: by itself, 1: keyboard and controller, 2: two controllers */
 static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
     {
         static unsigned polls;
@@ -502,6 +503,9 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
     mad2_xi_start_worker();
     struct Mad2XiSnap sn; pthread_mutex_lock(&mad2_xi_snap_mu); sn = mad2_xi_snap; pthread_mutex_unlock(&mad2_xi_snap_mu);
     if (index && (sn.joined >> index & 1)) { sn.mask = sn.pl[index].mask; sn.lt = sn.pl[index].lt; sn.rt = sn.pl[index].rt; memcpy(sn.ax, sn.pl[index].ax, sizeof sn.ax); }
+    int two = mad2_tp_index && apply_overrides, second = two && index == (u32)mad2_tp_index;
+    if (two) { int kb = mad2_tp_pads == 1 || (!mad2_tp_pads && sn.nreal < 2); mad2_tp_keys = kb;      /* the keyboard is the first player's, a single controller the second one's */
+        const struct Mad2XiPad *q = second ? kb ? &sn.pl[0] : &sn.pl[1] : index == 0 && !kb ? &sn.pl[0] : 0; static const struct Mad2XiPad none; if (!q) q = &none; sn.mask = q->mask; sn.lt = q->lt; sn.rt = q->rt; memcpy(sn.ax, q->ax, sizeof sn.ax); }
     /* Before the placeholder pad is due (frame ~150) report "not connected" like before; after that the game always has a connected pad, even if the SDL
      * worker is stuck in a wedged USB device and never produced one (neutral state + keyboard mapping). */
     if (!sn.ready && !mad2_xi_want_vpad) return 1167u;
@@ -531,7 +535,7 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
             lmask=m_; llt=state[6]; lrt=state[7]; memcpy(lax,ax_,sizeof lax);
         }
     }
-    if (mad2_env_on("MAD2_KEYBOARD_PAD")) {
+    if (mad2_env_on("MAD2_KEYBOARD_PAD") && (!two || index == 0)) {
         /* Read the runtime's single authoritative snapshot (X11 when
          * MAD2_X11_KEYS is set, SDL otherwise) so the pad sees the same keys
          * as PeekMessage and DirectInput. */
@@ -564,11 +568,12 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
     }
     /* Test driver: MAD2_PAD_SCRIPT="t_ms+dur_ms=0xMASK;..." presses pad buttons at wall-clock offsets (ms since process
      * start), e.g. "40000+150=0x0002;41000+150=0x1000" = Down then A. Lets the menus be driven without a human. */
-    if (getenv("MAD2_PAD_SCRIPT")) {
-        static struct { unsigned long t, d; unsigned m; } ev[256]; static int nev = -1;
+    const char *script = second ? getenv("MAD2_PAD_SCRIPT2") : two && index ? 0 : getenv("MAD2_PAD_SCRIPT");
+    if (script) {
+        static struct pev { unsigned long t, d; unsigned m; } evs[2][256]; static int nevs[2] = { -1, -1 }; struct pev *ev = evs[second]; int nev = nevs[second];
         if (nev < 0) {
             nev = 0;
-            for (const char *p = getenv("MAD2_PAD_SCRIPT"); *p && nev < 256;) {
+            for (const char *p = script; *p && nev < 256;) {
                 char *e; unsigned long t = strtoul(p, &e, 10); if (*e != '+') break;
                 unsigned long d = strtoul(e + 1, &e, 10); if (*e != '=') break;
                 unsigned m = (unsigned)strtoul(e + 1, &e, 0);
@@ -576,6 +581,7 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
                 p = e; while (*p == ';' || *p == ',' || *p == ' ') p++;
             }
         }
+        nevs[second] = nev;
         struct timespec ts_; clock_gettime(CLOCK_MONOTONIC, &ts_);
         unsigned long el = (unsigned long)(ts_.tv_sec - start_monotonic) * 1000ul + (unsigned long)(ts_.tv_nsec / 1000000);
         for (int i = 0; i < nev; i++) if (el >= ev[i].t && el < ev[i].t + ev[i].d) {

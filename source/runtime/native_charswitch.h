@@ -42,10 +42,11 @@ static int ch_in(const u32 *l, int n, u32 a) { for (int i = 0; i < n; i++) if (l
 static void ch_put(u32 *l, int *n, u32 a) { if (a && *n < 64 && !ch_in(l, *n, a)) l[(*n)++] = a; }
 static void ch_drop(u32 *l, int *n, u32 a) { for (int i = 0; i < *n; i++) if (l[i] == a) { l[i] = l[--*n]; return; } }
 static struct ch_one *ch_known(u32 a) { for (int i = 0; a && i < mad2_ch.n; i++) if (mad2_ch.c[i].a == a) return &mad2_ch.c[i]; return 0; }
+u32 mad2_tp_who;      /* the second player (native_twoplayers.h): never "the player" */
 static u32 ch_player(void) {      /* there and holding the controller: the list of players is a few ticks late, and some never join it */
-    u32 r = ch_rd(mad2_ch.resolver), l = r ? ch_rd(r + 0x1c) : 0, p = ch_count(l) ? ch_get(l, 0) : 0; if (!ch_isactor(p)) p = 0;
+    u32 r = ch_rd(mad2_ch.resolver), l = r ? ch_rd(r + 0x1c) : 0, p = ch_count(l) ? ch_get(l, 0) : 0; if (!ch_isactor(p) || p == mad2_tp_who) p = 0;
     if (p && ch_state(p) < 2 && rd32(p + CH_CTRL)) return p;
-    for (int i = 0; i < mad2_ch.n; i++) { struct ch_one *c = &mad2_ch.c[i]; if (c->kind != CH_OTHER && ch_isactor(c->a) && ch_state(c->a) < 2 && rd32(c->a + CH_CTRL)) return c->a; }
+    for (int i = 0; i < mad2_ch.n; i++) { struct ch_one *c = &mad2_ch.c[i]; if (c->kind != CH_OTHER && c->a != mad2_tp_who && ch_isactor(c->a) && ch_state(c->a) < 2 && rd32(c->a + CH_CTRL)) return c->a; }
     return p && ch_state(p) < 2 ? p : 0;
 }
 static int ch_cmp(const void *a, const void *b) { const struct ch_one *x = a, *y = b; int d = x->kind - y->kind; if (!d) d = strcasecmp(x->name, y->name); return d ? d : x->a < y->a ? -1 : x->a > y->a; }

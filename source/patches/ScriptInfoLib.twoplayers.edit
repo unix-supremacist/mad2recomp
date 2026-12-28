@@ -1,0 +1,13 @@
+# Two players (local test): "controller 1" is "controller 2" while the second player's own script runs (source/runtime/native_twoplayers.h).
+file page_4a01.c
+<<<<
+void XRC_CC xf_4a016190(XCtx *c) {
+====
+extern u32 mad2_tp_who __attribute__((weak)); void XRC_CC xf_4a016210(XCtx *c);
+static void XRC_CC mad2_controller1_body(XCtx *c);
+void XRC_CC xf_4a016190(XCtx *c) {
+    if (&mad2_tp_who && mad2_tp_who) { u32 r_, w_ = 0; __builtin_memcpy(&r_, (const void *)(__UINTPTR_TYPE__)0x4a0a2578u, 4); if (r_) __builtin_memcpy(&w_, (const void *)(__UINTPTR_TYPE__)(r_ + 0x24u), 4); if (w_ == mad2_tp_who) { xf_4a016210(c); return; } }
+    mad2_controller1_body(c);
+}
+static void XRC_CC mad2_controller1_body(XCtx *c) {
+>>>>

@@ -751,6 +751,7 @@ static int mad2_env_on(const char *name);
 #include "native_sceneblend.h"
 #include "native_charswitch.h"
 #include "native_objects.h"
+#include "native_twoplayers.h"
 #include "native_close.h"
 #include "native_camdrop.h"
 static void mad2_mouse_apply_capture(void);
