@@ -477,7 +477,7 @@ beside it), so ordinary saves next to it stay ordinary, and a randomized one goe
 off, such a save is an ordinary one that has got as far as its flags say.
 
 - **Levels.** The story has 17 places and the arcade 8, and any level can have any place. Finishing the level in a place leads to where the story would have gone from there.
-  A mini-game in the story counts as finished when you leave it ("Exit Minigame" or its own end); a story level in the arcade is played as in the story.
+  A mini-game in the story counts as finished when you leave it ("Exit Minigame" on the pause page, or "Quit" in its own menu, where it goes when it is over); a story level in the arcade is played as in the story.
 - Two rules keep every round possible: enough monkeys for the door that asks for 60 can be reached, and Dam Busters' place does not hold Fix the Plane or the Watering Hole.
 - **The map** shows the levels you have been to. The page of the mod lists them with their places, and can show the whole route.
 - **Coins and monkeys** trade places inside their level, the same way each time it is loaded. Monkeys that dive or hang and those a script brings stay.
