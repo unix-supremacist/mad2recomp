@@ -347,6 +347,8 @@ back place and properties too, `remove` only the properties (0x42bca0). Scripts 
 
 **`message value` with a property** (`message value.34`, the number is hexadecimal: 0x34 = ID) is that property of whoever sent the message, also with a component behind it (`message value.7:1`); alone it is the number sent, with a component only (`message value:4`) the place where it happened.
 
+**`[message senders]`** belongs to whoever is "my" at that moment (0x43bb70, called by `control` and `spawn`): Alex asks inside `control $my claw swipe` whom his claws touched.
+
 **`create variable behavior:$x`** (`::user::behavior`) is a reference to a behavior, not one of its own: `$x -> behavior:behavior` remembers where the script is, `set behavior behavior:$x` goes back there.
 
 **Attach points** = set 5 of the model object (`CTFBModel`; set 4 = how many), 64 bytes each: [1] kind (0 = `[attach points]`; 1 and 2 = `[turrets]`, not done), [3] index (`:1`), [4] joint, [7] heading, [8-10] offset, [11] roll, [12] pitch (0x42e2a0, 0x42e0c0). Matrix = roll, pitch, heading, offset (0x40a4c0), then the joint's in the running pose, then the figure's. A figure with a body that is teleported to one **hangs on it** from then on (0x42b250, 0x426460): it takes over the whole matrix (its own scale is lost, its heading comes from there, it neither falls nor runs) until it is teleported elsewhere, reset, or the other one is gone. `mv_hooks`, `mvh_hooks`, `mp_matrix`.

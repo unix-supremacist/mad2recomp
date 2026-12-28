@@ -342,6 +342,8 @@ static int mv_cut(int c)
 }
 
 /* ---- running ---- */
+/* [message senders]: who sent something to the one that is directed now (0x43bb70): Alex asks his claws whom they touched */
+static void mv_senders(M1Obj *o) { M1Obj *w = mv_global(M1_SET, "message senders"); int i; w->nit = 0; if (o && o->kind == M1_ACTOR) for (i = 0; i < o->nin; i++) if (o->in[i].at < g_mv.now) mv_add(w, o->in[i].who); }
 static int mv_exec(void); static void mv_activate(M1Obj *o);
 static void mv_anim(M1Obj *o, int k) { if (o->anim == k && o->animdone != 2) return; o->anim = k; o->animt = g_mv.now; o->animdone = 0; mvh_changed(o, -1); }          /* starts one, unless it runs */
 static int mv_skip(const M1Rec *r) { g_mv.pc += r->flags >> 11; return 1; }          /* a condition that is false */
@@ -423,7 +425,7 @@ static int mv_exec(void)
             if (w && s2.v && s2.v->t == 0x40) memcpy(at, s2.v->v, 12); else if (w && w->kind == M1_VAR && w->val.t == 0x40) memcpy(at, w->val.v, 12); else if (w && w->kind == M1_SET && w->nit) memcpy(at, mv_pick(w, 3)->pos, 12); else memcpy(at, w ? w->pos : o->pos, 12);
             f = mv_angle(d + 8, r->len > 14, 1, &ok); if (!ok) f = 0;
             o = mv_spawn(o, at, f); i = r->len > 14 ? 19 : 13; if (r->len > i && !d[i] && o->kind == M1_ACTOR) o->wait = 1; }
-        in: k0 = g_mv.self; k1 = g_mv.ctl; g_mv.ctl = k0; g_mv.self = o; res = mv_block(r); k = g_mv_done; g_mv.self = k0; g_mv.ctl = k1; g_mv_done = k; return res;
+        in: k0 = g_mv.self; k1 = g_mv.ctl; g_mv.ctl = k0; g_mv.self = o; if (o != k0) mv_senders(o); res = mv_block(r); k = g_mv_done; g_mv.self = k0; g_mv.ctl = k1; if (o != k0) mv_senders(k0); g_mv_done = k; return res;
         case O_FIND: {
             M1Obj *was = g_mv.found, *var = 0; i = (int)(mv_u32(d) >> 14); a = mv_obj(mv_u32(d + 4)); const char *want = i < g_mv.sc->next ? g_mv.sc->ext[i] : i >= 0x3fc0d && i - 0x3fc0d < g_mv.sc->nloc ? g_mv.sc->loc[i - 0x3fc0d] : "?";
             if (a && a->kind == M1_ACTOR && a->state < 2 && a->script && a->loc) for (n = 0; n < a->script->nloc; n++) if (mv_samevar(a->script->loc[n], want)) { var = a->loc[n]; break; }
@@ -527,8 +529,8 @@ static int mv_exec(void)
 static void mv_forget(M1Obj *o) { int i, k; for (i = k = 0; i < o->nin; i++) if (o->in[i].at >= g_mv.now) o->in[k++] = o->in[i]; o->nin = k; }          /* a message can be read for one tick, also by somebody else who directs the figure */
 static void mv_run(M1Obj *o)
 {   /* one tick of an actor: PRESCRIPT with STARTUP and SHUTDOWN in it, then the behaviour */
-    M1Script *sc = o->script; int k, end, i, blocks = 0, go = 1, n = o->nin; uint32_t now = g_mv.now; if (!sc) return;
-    { M1Obj *w = mv_global(M1_SET, "message senders"); w->nit = 0; for (i = 0; i < n; i++) if (o->in[i].at < now) mv_add(w, o->in[i].who); }
+    M1Script *sc = o->script; int k, end, blocks = 0, go = 1, n = o->nin; uint32_t now = g_mv.now; if (!sc) return;
+    mv_senders(o);
     g_mv.me = g_mv.self = g_mv.ctl = o; g_mv.each = g_mv.found = 0; g_mv.subset = 0; g_mv.sc = sc; g_mv.pc = 1; end = 1 + (int)(sc->r[0].flags >> 11);
     while (g_mv.pc < end) {
         const M1Rec *r = &sc->r[g_mv.pc];
