@@ -177,13 +177,19 @@ rave = e.const(e.op(sc.ops[chk], {lm: refs['Mad1_Mode']}, br=('rel', 3)), 3); e.
 own = lambda test, name: [test, e.op(sc.ops[at], {hot: e.string(name)}), e.op(sc.ops[at + 1], br=('pc', sc.br(at + 1)))]
 e.insert(sc, at, own(rave, 'Pause_Lemur_Rave') + own(e.op(sc.ops[chk], {lm: refs['Mad1_Mode']}, br=('rel', 3)), 'Pause_Shuffleboard'))
 # Video options: the picture's size and shape follow at once (native_view.h), only the quality needs its shaders loaded anew. For that the original goes to the title; now the level that runs starts
-# again, like Restart (native_doors.h exchanges the request), and says so before, with the words of the demo. Nobody plays on the title and the map: those keep the original's words.
-vo = e.script(next(u.name(a) for a in u.find('ScriptInfo') if (u.name(a) or '').endswith('/VideoOptions_PC.ai'))); L = Lines(e, vo); here = '[ActorInfo.players SetVariant.count] > 0'
+# again, like Restart (native_doors.h exchanges the request), and says so before, with the words of the demo. On the title it stays as it was. (System.Load Level is empty until the first level has been loaded.)
+vo = e.script(next(u.name(a) for a in u.find('ScriptInfo') if (u.name(a) or '').endswith('/VideoOptions_PC.ai'))); L = Lines(e, vo)
 shape = e.pc1(vo, 'OpCheckValue', L.vars['current_resolution']); words = e.pc1(vo, 'OpSetReference', e.one('StringInfo', 'SG_settings_correct_PC_demo')); to_title = e.pc1(vo, 'OpSetReference', e.one('StringInfo', 'filename_Title'))
 assert u.obj_class(vo.ops[words - 1]) == 'OpCheckValue' and u.obj_class(vo.ops[shape + 3]) == 'OpCheckValue' and [u.obj_class(o) for o in vo.ops[to_title + 1:to_title + 3]] == ['OpReset'] * 2 and u.obj_class(vo.ops[to_title + 6]) == 'OpSetBehavior'
 L.insert(shape, f'GOTO @{shape + 3}')
-L.insert(words - 1, f'IF {here} else menu\nGOTO @{words}\nmenu:')
-L.insert(to_title + 1, f'IF {here} else menu\nGOTO @{to_title + 6}\nmenu:')
+for at, there in ((words - 1, words), (to_title + 1, to_title + 6)):
+    L.insert(at, f'''IF [ActorInfo.players SetVariant.count] > 0 else none
+      GOTO @{there}
+      none:
+      IFREF [System.Load Level] != [AbstractScriptGroup.null] else menu
+      IFREF [System.Load Level] != [String:filename_Title] else menu
+      GOTO @{there}
+      menu:''')
 # ... and the options of the pause page have the entry "Video" as well (the original leaves it out there, except in the demo)
 pc = e.script(next(u.name(a) for a in u.find('ScriptInfo') if (u.name(a) or '').endswith('/PauseController.ai'))); at = e.pcs(pc, 'OpChangeMembership', e.one('StringInfo', 'Options_Opt_Video'))
 at = [x for x in at if u.obj_class(pc.ops[x - 2]) == 'OpCheckValue' and u.obj_class(pc.ops[x - 1]) == 'OpFlow']; at = at[-1]      # the last one: "Options" chosen on the pause page

@@ -224,6 +224,12 @@ static void gfx_next_jitter(void) {
 
 /* our target -> back buffer. effects = 0 only copies (the game reads the back buffer in the middle of the world). */
 static void gfx_leaf_edges(int on);
+/* The look belongs to quality High, as in the launcher: who takes a lower one in the game's video options wants a faster game. The level was loaded with this quality (0..2, System::_videoQuality). */
+static int gfx_look(void) {
+    static unsigned loads; static int q = 2; if (!mad2_gfx.look) return 0;
+    if (!mad2_cv_loads || loads != (unsigned)mad2_cv_loads) { int n = (int)rd32(0x4a0a2768u); if (n != q) fprintf(stderr, "mad2-gfx: quality %d, Shaders %s\n", n, n == 2 ? "on" : "off"); q = n; loads = (unsigned)mad2_cv_loads; }
+    return q == 2;
+}
 static void gfx_resolve(int effects) {
     u32 d = mad2_gfx.dev; int rw = mad2_gfx.rw, rh = mad2_gfx.rh;
     if (mad2_gfx.msrt) gfx_call(d, 34, 6, mad2_gfx.msrt, 0, mad2_gfx.color.surf, 0, 1, 0, 0, 0);
@@ -236,7 +242,7 @@ static void gfx_resolve(int effects) {
     u32 cur = mad2_gfx.color.tex; int t = 0;
     int down = mad2_gfx.scale > 1, up = mad2_gfx.scale < 1, sharp = mad2_gfx.sharpen > 0;
     /* the last pass of all writes the back buffer: count them */
-    int left = mad2_gfx.fxaa + mad2_gfx.taa + mad2_gfx.look + (up || down) + sharp;
+    int look = gfx_look(), left = mad2_gfx.fxaa + mad2_gfx.taa + look + (up || down) + sharp;
 #define NEXT(ps_, sw_, sh_, full_) do { int last = --left <= 0; GfxRT *o_ = (full_) ? &mad2_gfx.out : &mad2_gfx.tmp[t ^= 1]; \
         gfx_pass(ps_, cur, sw_, sh_, last ? mad2_gfx.bb : o_->surf, last ? mad2_gfx.w : o_->w, last ? mad2_gfx.h : o_->h); cur = last ? 0 : o_->tex; } while (0)
     if (left == 0) { left = 1; NEXT(GFX_COPY, rw, rh, 0); }
@@ -257,7 +263,7 @@ static void gfx_resolve(int effects) {
         mad2_gfx.cur ^= 1; mad2_gfx.have_hist = 1; memcpy(mad2_gfx.prev, mad2_gfx.vpm, sizeof mad2_gfx.prev); mad2_gfx.have_prev = mad2_gfx.have_vp;
         if (left <= 0) { left = 1; NEXT(GFX_COPY, rw, rh, 0); }
     }
-    if (mad2_gfx.look) {
+    if (look) {
         GfxRT *q = mad2_gfx.q; float k[4] = { 2.3f, 0, 0, 0 };
         gfx_ps_const(2, k, 1); GFX3(d, 65, 1, 0); gfx_pass(GFX_BRIGHT, cur, rw, rh, q[0].surf, q[0].w, q[0].h);
         for (int i = 0; i < 3; i++) {

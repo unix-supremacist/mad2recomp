@@ -57,7 +57,7 @@ static void dl_again_step(void) {
 static void dl_request(u32 to, int by) {      /* "Change Level" refers to `to` now; by: a script did it, the one that runs */
     char t[64], f[64], scr[96] = "", act[96] = "", n[64] = ""; dl_text(to, t, sizeof t); dl_text(dl.ll ? rd32(dl.ll + 0x24) : 0, f, sizeof f);
     u32 r = by ? rd32(DL_MYSELF) : 0, who = r && t60_ok(r, 0x28) ? rd32(r + 0x24) : 0; if (who && t60_ok(who, 0x110)) { snprintf(act, sizeof act, "%s", ch_name(who)); snprintf(scr, sizeof scr, "%s", ch_base(ch_name(rd32(who + CH_SCRIPT)))); }
-    if (by && !strcasecmp(scr, "VideoOptions_PC.ai") && !strncasecmp(t, "title", 5) && f[0] && strncasecmp(f, "title", 5)) {      /* another quality: the original goes to the title for it. Here the level starts again. */
+    if (by && !strcasecmp(scr, "VideoOptions_PC.ai") && !strcasecmp(t, "title") && f[0] && strncasecmp(f, "title", 5)) {      /* another quality: the original goes to the title for it. Here the level starts again. (The demo goes to its own title, which leads back into the level.) */
         u32 sr = dl_var("Savegame Request"); wr32(mad2_door_var, 0); wr32(to + 4, rd32(to + 4) - 1); if (sr) wr32(sr + 0x24, 1); dl_again = 1; fprintf(stderr, "mad2-doors: other video options, %s starts again\n", f); return;
     }
     const char *arg[4] = { t, f, scr, act }; int got = dl_ask("level_request", arg, 4, n, sizeof n);
