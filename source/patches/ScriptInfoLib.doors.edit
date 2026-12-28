@@ -1,0 +1,14 @@
+# Randomizer: a script asks for another level by a SetReference step on the variable "Change Level". Seen here at once, before PauseController.ai reads it (source/runtime/native_doors.h).
+file page_4a01.c
+<<<<
+void XRC_CC xf_4a01c560(XCtx *c) {
+====
+extern u32 mad2_door_var __attribute__((weak)); extern void mad2_door_set(u32) __attribute__((weak));
+static void XRC_CC mad2_setref_body(XCtx *c);
+void XRC_CC xf_4a01c560(XCtx *c) {
+    u32 v_ = &mad2_door_var ? mad2_door_var : 0, w_ = 0; if (v_) __builtin_memcpy(&w_, (const void *)(__UINTPTR_TYPE__)v_, 4);
+    mad2_setref_body(c);
+    if (v_) { u32 n_; __builtin_memcpy(&n_, (const void *)(__UINTPTR_TYPE__)v_, 4); if (n_ != w_ && n_) mad2_door_set(n_); }
+}
+static void XRC_CC mad2_setref_body(XCtx *c) {
+>>>>

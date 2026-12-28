@@ -185,9 +185,11 @@ static void mad2_cv_slot_path(int slot, char *out, size_t n) { char sd[1024]; ma
  * is its completion in 1/100 percent; the title writes a new one with 0, every later save has at least 1 (SaveGameManager_PC.ai). Called from the WriteFile hook. */
 static volatile int mad2_cv_fresh = -1;
 static int mad2_cv_writing = -1;          /* the slot whose file was just opened to be written */
+static void mad2_lua_event_push(const char *name, const char *data);      /* native_lua.h */
 static void mad2_cv_note_write(const u8 *b, u32 n) {
     u32 pct; int slot = mad2_cv_writing; if (slot < 0 || n < 0x1000) return;
     mad2_cv_writing = -1; memcpy(&pct, b + 12, 4); if (!pct || pct == 0xffffffffu) mad2_cv_fresh = slot;
+    char t[4] = { (char)('0' + slot), 0 }; mad2_lua_event_push(!pct || pct == 0xffffffffu ? "save_new" : "save_write", t);
 }
 /* a profile deleted in-game takes its cheats with it (same recoverable rename as the save) */
 static void mad2_cv_note_delete(const char *bn) {

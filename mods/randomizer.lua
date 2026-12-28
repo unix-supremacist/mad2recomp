@@ -1,0 +1,176 @@
+-- Randomizer
+--
+-- Every place of the story holds another level: behind Marty's Race may be Soccer, the first level of all may be Volcano
+-- Rave, and the Watering Hole itself can be anywhere. The story goes on by its places (mods/lib/route.lua), so nothing
+-- can end in a dead end. Coins and monkeys change places within their level.
+--
+-- No file is exchanged. When a script asks for a level it gets another one (the "level_request" event), so the game's own
+-- saving, Restart, Continue, the coins of a level and the loading picture are right by themselves. What was drawn belongs
+-- to a saved game: save_gameN.randomizer beside it, written when the game writes that. Saved games without that file are
+-- played as ever.
+
+local mod = { id = "randomizer", name = "Randomizer", version = "1.0" }
+local R = require("route")
+local settings = require("settings")
+local cfg = settings.load("randomizer.cfg", { on = true, seed = 0, levels = true, minigames = true, coins = true, monkeys = true, enemies = false, notice = true })
+
+local run, pending, notice      -- the round that is played, what the level that comes needs to know, a line on the screen
+local level = "title"
+local spoiler = false
+local COURSE = { ["title_master.ai"] = "title", ["pausecontroller.ai"] = "pause", ["videooptions_pc.ai"] = "pause", ["map_level_node.ai"] = "map" }
+
+---------------------------------------------------------------- the file beside the save
+local function path(slot) return modloader.save_dir() .. "/save_game" .. slot .. ".randomizer" end
+local function list(t) local l = {}; for k, v in pairs(t) do if v then l[#l + 1] = k end end table.sort(l); return table.concat(l, " ") end
+local function write_run(slot)
+    local out = { "version=1", "seed=" .. run.seed, "levels=" .. run.levels, "coins=" .. (run.coins and 1 or 0), "monkeys=" .. (run.monkeys and 1 or 0), "enemies=" .. (run.enemies and 1 or 0),
+        "done=" .. list(run.done), "seen=" .. list(run.seen), "played=" .. list(run.played), "at=" .. (run.at or "") }
+    if run.fix then out[#out + 1] = "fix=" .. run.fix end
+    for _, u in ipairs(R.UNITS) do out[#out + 1] = "place." .. u[1] .. "=" .. run.map[u[1]] end
+    local h = {}; for k, v in pairs(run.hub or {}) do h[#h + 1] = "hub." .. k .. "=" .. v end table.sort(h)
+    for _, l in ipairs(h) do out[#out + 1] = l end
+    local name = path(slot); local f = io.open(name .. ".tmp", "w"); if not f then log("cannot write " .. name); return end
+    f:write(table.concat(out, "\n"), "\n"); f:close(); os.remove(name); os.rename(name .. ".tmp", name)
+end
+local function read_run(slot)
+    if slot < 0 then return nil end
+    local f = io.open(path(slot), "r"); if not f then return nil end
+    local t = {}; for l in f:lines() do local k, v = l:match("^([^=]+)=(.*)$"); if k then t[k] = v end end f:close()
+    local r = { seed = tonumber(t.seed) or 0, levels = t.levels or "off", coins = t.coins == "1", monkeys = t.monkeys == "1", enemies = t.enemies == "1", map = {}, slot = {}, done = {}, seen = {}, played = {}, fix = tonumber(t.fix) }
+    for _, k in ipairs { "done", "seen", "played" } do for w in (t[k] or ""):gmatch("%S+") do if R.KIND[w] then r[k][w] = true end end end
+    for _, u in ipairs(R.UNITS) do local c = t["place." .. u[1]]; if not R.KIND[c or ""] or r.slot[c] then log("save_game" .. slot .. ".randomizer is damaged, not used"); return nil end r.map[u[1]] = c; r.slot[c] = u[1] end
+    for k, v in pairs(t) do local n = k:match("^hub%.(.+)$"); if n then r.hub = r.hub or {}; r.hub[n] = math.tointeger(tonumber(v)) or 0 end end
+    r.at = R.KIND[t.at or ""] and t.at or nil
+    return r
+end
+
+local function begin()
+    local seed = cfg.seed > 0 and cfg.seed or (os.time() * 7919 + modloader.time_ms() // 1) % 999999 + 1
+    local r = R.new(seed, not cfg.levels and "off" or cfg.minigames and "all" or "kind")
+    r.coins, r.monkeys, r.enemies = cfg.coins, cfg.monkeys, cfg.enemies
+    log("a new round, seed " .. seed)
+    return r
+end
+
+---------------------------------------------------------------- doors
+-- the variable the title's mini-game menu sets; the story saves and goes on only without it
+local function mode(level)
+    local mini = R.KIND[R.unit(level) or ""] == "mini"
+    if not mini and vars.get("Minigame Launch Mode") == 1 then objects.remove("MinigameModeManager") end
+    vars.set("Minigame Launch Mode", mini and 1 or 0); vars.set("Tournament Mode Active", 0); vars.set("start_point", 0)
+end
+local function new_game() return (vars.get("Last Loaded Level") or 0) == 0 end
+
+local function request(to, from, script, actor)
+    local by = COURSE[script:lower()]
+    pending = nil
+    if by == "pause" then return end      -- Restart, out to the map or the title: as asked
+    if by == "title" then
+        local menu = vars.get("Minigame Launch Mode") == 1
+        if menu then
+            run = read_run(modloader.save_slot())
+            if not run or vars.get("Tournament Mode Active") ~= 0 or (vars.get("Mad1_Mode") or 0) ~= 0 or not R.unit(to) then return end
+        elseif new_game() and R.unit(to) == "IslandFever" then
+            local slot = modloader.save_slot()
+            run = read_run(slot) or cfg.on and begin() or nil      -- (it has a file already: begun, but left before the game saved for the first time)
+            if not run then return end
+            if slot >= 0 then write_run(slot) end
+        else
+            run = read_run(modloader.save_slot()); if run then log("going on with the round of seed " .. run.seed) end
+            return      -- it is the level that was played last already
+        end
+        local dest = R.enter(run, to); mode(dest); pending = { }
+        return dest
+    end
+    if not run then return end
+    if by == "map" then
+        local c = R.unit(to); if not c then return end
+        pending = {}
+        if run.seen[c] then mode(c); return end
+        local any; for l in pairs(run.seen) do any = any or R.KIND[l] == "story" end
+        if not any then mode(run.map.IslandFever); return run.map.IslandFever end
+        notice = { text = "You have not been to " .. R.NAME[c] .. " yet", till = modloader.time_ms() + 6000 }; pending = nil
+        return "map"
+    end
+    if not R.unit(from) then return end
+    local dest, slot = R.leave(run, from, to)
+    if R.unit(dest) == R.unit(from) and not slot then return end
+    mode(dest); pending = { just = slot }
+    return dest
+end
+
+---------------------------------------------------------------- a level begins, none of its scripts has run
+local function start(name)
+    level = name
+    if not run then return end
+    local c, p = R.unit(level), pending; pending = nil
+    if run.at == "Waterhole" and (c ~= "Waterhole" or p) then      -- what the Watering Hole has come to
+        run.hub = {}
+        for _, n in pairs(R.FLAGS) do run.hub[n] = vars.get(n) end
+        for _, n in ipairs(R.OTHERS) do run.hub[n] = vars.get(n) end
+        if run.fix then vars.set("FixThePlane_State", run.fix); run.fix = nil end
+    end
+    if not c then if level:lower() ~= "title" then run.at = nil end return end
+    if p then
+        local v = c == "Waterhole" and R.hub_view(run, p.just) or R.level_view(run, c)
+        if c == "Waterhole" then run.fix = vars.get("FixThePlane_State"); v.FixThePlane_State = run.done.FixThePlane and math.max(run.fix or 0, 1) or 0 end
+        for n, x in pairs(v) do vars.set(n, x) end
+        if cfg.notice then
+            local s = run.slot[c]; notice = { text = s == c and R.NAME[c] or R.NAME[c] .. "  (instead of " .. R.NAME[s] .. ")", till = modloader.time_ms() + 9000 }
+        end
+    end
+    R.arrive(run, c)
+    if R.KIND[c] == "mini" then return end
+    -- a monkey looks like the other, so it is with the coins that they trade places; coins alone: gold where bronze was
+    local what = run.monkeys and { { "Generic_Coin.ai", "MonkeyPickup.ai" } } or run.coins and { "Generic_Coin.ai" } or {}
+    if run.enemies and c == "Waterhole" then what[#what + 1] = { "Crocodile.ai", "Lion_Fruit_Throwers.ai" } end
+    if #what > 0 then local h = run.seed; for i = 1, #level do h = (h * 31 + level:lower():byte(i)) % 1000003 end; objects.shuffle(h, what) end
+end
+
+function mod.init()
+    modloader.on("level_request", request)
+    modloader.on("level_start", start)
+    modloader.on("save_new", function(slot) run = nil; os.remove(path(slot)) end)      -- another game in that place
+    modloader.on("save_write", function(slot) if run and level:lower() ~= "title" then write_run(slot) end end)
+    modloader.on("file_delete", function(p) local n = p:match("save_game(%d)$"); if n then os.remove(path(n)) end end)
+    if modloader.save_slot() >= 0 then run = read_run(modloader.save_slot()) end      -- switched on in the middle
+end
+
+function mod.on_hud(hud, w, h)
+    if not notice then return end
+    local left = notice.till - modloader.time_ms(); if left <= 0 then notice = nil; return end
+    local a = math.floor(math.min(1, left / 800) * 255); local s = h >= 900 and 3 or 2
+    hud.text((w - hud.text_width(notice.text, s)) / 2, h * .12, notice.text, a * 0x1000000 + 0xFFE9A8, s, true)
+end
+
+---------------------------------------------------------------- the page
+function mod.page_render(ui)
+    ui.section("New games")
+    ui.hint("Every place of the story holds another level. It is drawn when a new game begins, and belongs to that saved game. Games that were saved without it stay as they are.", 50)
+    cfg.on = ui.checkbox_row("Randomize new games", cfg.on)
+    if cfg.on then
+        cfg.seed = ui.prop_int_row("Seed (0 = another one every time)", cfg.seed, 0, 999999, 1)
+        cfg.levels = ui.checkbox_row("Levels", cfg.levels)
+        if cfg.levels then cfg.minigames = ui.checkbox_row("Mini-games in the story, story in the mini-game menu", cfg.minigames) end
+        cfg.coins = ui.checkbox_row("Coins change places within their level", cfg.coins or cfg.monkeys)
+        if cfg.coins then cfg.monkeys = ui.checkbox_row("Monkeys and coins trade places", cfg.monkeys) else cfg.monkeys = false end
+        cfg.enemies = ui.checkbox_row("Crocodiles and lions of the Watering Hole trade places", cfg.enemies)
+    end
+    cfg.notice = ui.checkbox_row("Say at the start of a level whose place it has", cfg.notice)
+    settings.keep(cfg)
+    ui.section("This game")
+    if not run then ui.hint("Not randomized."); return end
+    local n, all = 0, 0; for _, u in ipairs(R.UNITS) do if u[3] == "story" then all = all + 1; if run.done[u[1]] then n = n + 1 end end end
+    ui.label_wrap(string.format("Seed %d, %d of %d places of the story finished", run.seed, n, all), 24, 0xFFB0FFB0)
+    ui.hint("Lost? The pause menu leads to the map, and the map to every level you have been to. From here you can also go to those that the map does not have.", 50)
+    spoiler = ui.checkbox_row("Show the whole route (spoiler)", spoiler)
+    for _, u in ipairs(R.UNITS) do
+        local c = run.map[u[1]]
+        if spoiler or run.seen[c] then
+            ui.row(26, 3); ui.label(u[2]); ui.label_colored(R.NAME[c], run.done[u[1]] and 0xFFB0FFB0 or 0xFFFFFFFF)
+            if run.seen[c] and u[3] == "story" then if ui.button("Go there") then pending = {}; mode(c); modloader.change_level(c) end else ui.label(run.seen[c] and "" or "not seen yet") end
+        end
+    end
+end
+mod.page = { title = "Randomizer", render = mod.page_render }
+return mod

@@ -2095,6 +2095,7 @@ static void mad2_lua_on_reset_after(u32 dev, u32 w, u32 h) {
 }
 
 static void mad2_lua_ach_open(lua_State *L);      /* native_achievements.h */
+static void mad2_lua_doors_open(lua_State *L);      /* native_doors.h: vars, objects, modloader.save_slot, change_level */
 /* ---- init -------------------------------------------------------------- */
 static const luaL_Reg mad2_lua_mem_funcs[] = {
     {"read_u8", lua_mem_read_u8}, {"read_u16", lua_mem_read_u16}, {"read_i16", lua_mem_read_i16},
@@ -2245,10 +2246,10 @@ static void mad2_lua_init(void) {
     luaL_newlib(L, mad2_lua_snd_funcs); lua_setfield(L, -2, "sound");
     luaL_newlib(L, mad2_lua_gfx_funcs); lua_setfield(L, -2, "gfx");
     luaL_newlib(L, mad2_lua_fx_funcs); lua_setfield(L, -2, "fx");
-    mad2_lua_ach_open(L); lua_setfield(L, -2, "achievements");
+    mad2_lua_ach_open(L); lua_setfield(L, -2, "achievements"); mad2_lua_doors_open(L);
     lua_setglobal(L, "modloader");
     lua_getglobal(L, "modloader");
-    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "fx", "characters", "sound", "achievements" };
+    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "fx", "characters", "sound", "achievements", "vars", "objects" };
     for (unsigned i = 0; i < sizeof subs / sizeof subs[0]; i++) {
         lua_getfield(L, -1, subs[i]);
         lua_setglobal(L, subs[i]);

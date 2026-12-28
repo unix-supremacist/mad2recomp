@@ -1973,6 +1973,7 @@ static u32 guest_free(u32 p) {
 #include "native_modsound.h"
 #include "native_claws.h"
 #include "native_achievements.h"
+#include "native_doors.h"
 #include "native_quiet.h"         /* which device calls the hooks above want to see */
 
 /* ---- native D3DX constant-table bridge (opt-in) ----------------------
