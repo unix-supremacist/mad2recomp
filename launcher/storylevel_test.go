@@ -179,6 +179,14 @@ func TestStoryFollows(t *testing.T) {
 	if n != 12 || k != "battle" || storyNext("shuffle") != nil {
 		t.Fatal(n, k)
 	}
+	for n, k = 1, "kingofnyplay"; storyNext(k) != nil; n++ {
+		if k = storyNext(k).key; !storyOf(k).play() {
+			t.Fatal("from a played level to one for exploring:", k)
+		}
+	}
+	if n != 11 || k != "battleplay" {
+		t.Fatal(n, k)
+	}
 	for _, d := range []string{"beach", "rescue", "Waterhole.bld"} {
 		os.MkdirAll(storyLevelDir(d), 0o755)
 	}

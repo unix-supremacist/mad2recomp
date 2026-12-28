@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	storyVersion = 13 // raise it when the result changes: it is made again
+	storyVersion = 14 // raise it when the result changes: it is made again
 	storyBase    = "Content/Streams/win/Waterhole.bld"
 	storyLeast   = 150 // triangles; smaller areas are leftovers of cutscenes
 )
@@ -1135,7 +1135,9 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 			}
 		}
 	}
-	if next := storyNext(lv.key); next != nil && !lv.play() {
+	if next := storyNext(lv.key); next != nil && lv.play() { // its own scripts say when it is over
+		lines = append(lines, "N "+next.key)
+	} else if next != nil {
 	ends:
 		for _, n := range storyEnds[lv.key] {
 			for _, a := range acts {

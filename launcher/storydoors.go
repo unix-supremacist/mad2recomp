@@ -52,7 +52,7 @@ var storyEnds = map[string][]string{
 // storyNext is the level that follows in the story, nil = none.
 func storyNext(key string) *storyLevel {
 	for i := range storyLevels {
-		if storyLevels[i].key == key && i+1 < len(storyLevels) && !storyLevels[i+1].mini() && !storyLevels[i+1].play() && !storyLevels[i].mini() {
+		if storyLevels[i].key == key && i+1 < len(storyLevels) && !storyLevels[i+1].mini() && !storyLevels[i].mini() && storyLevels[i+1].play() == storyLevels[i].play() {
 			return &storyLevels[i+1]
 		}
 	}

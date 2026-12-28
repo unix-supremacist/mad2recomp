@@ -3,6 +3,9 @@
 ## 1.0 beta 2 rc11
 
 - The first game's story levels: Alex, Marty, Gloria and Melman are Madagascar 2's in the scenes as well, moving as the first game's do. The levels are converted once more on the first start
+- First game's story: the end of a level leads to the next one (King of New York to Final Battle); losing the last life starts the same level again instead of ending on the title screen.
+- First game's story: the penguins' fishing game can be won. Fish that swam into each other stopped for good, until nothing took the bait any more.
+- First game's story: a rare crash when a level was started again.
 
 ## 1.0 beta 2 rc10
 

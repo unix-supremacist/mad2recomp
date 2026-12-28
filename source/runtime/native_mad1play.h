@@ -31,7 +31,7 @@ static struct {
     double last, acc; u32 cam[8]; int ncam; M1Obj *camera, *from; double seek; float eye[3], look[3], fov; u16 was; u32 blk, dev; float vp[16]; int have_vp, clears, clears_was, persp, leaving; char dir[1100];
 } mp;
 static int mp_trace(void) { static int t = -1; if (t < 0) t = getenv("MAD2_MP_TRACE") ? atoi(getenv("MAD2_MP_TRACE")) : 0; return t; }
-static int mad2_load_level(const char *name), mad2_change_level(const char *level);
+static int mad2_load_level(const char *name), mad2_change_level(const char *level), mad2_ml_over(int won);
 /* a level's areas were put together by the launcher (storylevel.go), each has its own shift: mp.org = the one of the area this place is in or nearest to */
 static int mp_at(const float *p)
 {
@@ -74,7 +74,7 @@ static void mp_switch(int k)
     if (!mp_sw && mp_swno) return;          /* looked for once a level: the search goes through all memory */
     if (!mp_sw) for (a = 0x80000000u; a + sizeof N < top; a++) {
         u8 *p = memmem(xrc_mem + a, top - a, N, sizeof N); if (!p) break; a = (u32)(p - xrc_mem); u32 s = a; while (s > a - 200 && memcmp(xrc_mem + s, ":/", 2)) s--; s--;          /* "C:/TFB/Content/..." */
-        for (q = 0x80000000u; q + 4 <= top; q++) { u8 *r = memmem(xrc_mem + q, top - q, &s, 4); if (!r) break; q = (u32)(r - xrc_mem); if (q & 3) continue; u32 l = rd32(q + 0x18); if (mp_trace()) fprintf(stderr, "mad1play: totem? %x: %x %x %x %x %x %x %x\n", q - 8, rd32(q), rd32(q + 0x14), l, rd32(q + 0x1c), l > 0x10000 && l < top ? rd32(l + 8) : 0, l > 0x10000 && l < top ? rd32(l + 0xc) : 0, l > 0x10000 && l < top ? rd32(l + 0x14) : 0); if (l < 0x80000000u || l + 0x20 > top || (l & 3) || rd32(l + 8) < 230 || rd32(l + 8) > 256) continue;
+        for (q = 0x80000000u; q + 4 <= top; q++) { u8 *r = memmem(xrc_mem + q, top - q, &s, 4); if (!r) break; q = (u32)(r - xrc_mem); if (q & 3) continue; u32 l = rd32(q + 0x18); if (mp_trace()) fprintf(stderr, "mad1play: totem? %x: %x %x %x %x %x %x %x\n", q - 8, rd32(q), rd32(q + 0x14), l, rd32(q + 0x1c), l >= 0x80000000u && l + 0x18 < top ? rd32(l + 8) : 0, l >= 0x80000000u && l + 0x18 < top ? rd32(l + 0xc) : 0, l >= 0x80000000u && l + 0x18 < top ? rd32(l + 0x14) : 0); if (l < 0x80000000u || l + 0x20 > top || (l & 3) || rd32(l + 8) < 230 || rd32(l + 8) > 256) continue;
             u32 n, d = rd32(l + 0x14); n = rd32(l + 8) - 230; if (d < 0x80000000u || d + 920 + 4 * n > top) continue; for (i = 0; i < 230 + (int)n; i++) op[i] = rd32(d + 4 * i);
             /* the four "the new one is X" must be where they are expected: the same kind of step, writing to the same variable, three apart, four different values */
             int good = 1; for (i = 0; i < 4; i++) { u32 c = op[189 + n + 3 * i], c0 = op[189 + n]; if (c < 0x80000000u || c >= top || rd32(c) != rd32(c0) || rd32(c + 0x24) != rd32(c0 + 0x24) || (i && rd32(c + 0x28) == rd32(op[186 + n + 3 * i] + 0x28))) good = 0; } if (!good) { fprintf(stderr, "mad1play: a totem script of %u steps that is not as expected\n", n + 230); continue; }
@@ -247,8 +247,63 @@ static float mvh_sound_time(M1Obj *o, int left)
 }
 static uint32_t mvh_anim_ms(M1Obj *o, int id) { struct mp_look *l = mp_vis(o)->look; float r = mv_num(o->p[30]); return l && id > 0 && id <= 80 && l->a[id - 1] ? (uint32_t)(l->a[id - 1]->len * 1000 / (r > .01f ? r : 1)) : 0; }
 static u16 mp_bits; static float mp_stick[4];
+static M1Val *mp_own(M1Obj *o, const char *n) { if (o && o->script && o->loc) for (int i = 0; i < o->script->nloc; i++) if (o->loc[i] && !strcasecmp(o->loc[i]->name, n)) return &o->loc[i]->val; return NULL; }
+static M1Obj *mp_ownref(M1Obj *o, const char *n) { if (o && o->script && o->loc) for (int i = 0; i < o->script->nloc; i++) if (o->loc[i] && !strcasecmp(o->loc[i]->name, n)) return o->loc[i]->ref; return NULL; }
+static float mp_ownnum(M1Obj *o, const char *n) { M1Val *v = mp_own(o, n); return v ? mv_num(*v) : 0; }
+static int mp_bait;
+static void mp_angler(void)
+{   /* test, MAD2_MP_FISH=1: plays the penguins' fishing game (King of New York) by its own rules: turns to what is asked for, throws, pulls in on the right bite. The distance of a throw is learned from the ones before. */
+    static int on = -1, st, n; static float V[64], R[64], want; static double t; static M1Obj *goal; static int tc, got, wave, over; M1Obj *c = mv_get(M1_ACTOR, "PenguinFishingController"), *l = mv_get(M1_ACTOR, "FishingLure"), *s = mv_get(M1_ACTOR, "PenguingFishingSegmentController"), *k = mv_get(M1_CAMERA, "DEFAULT_FishingCamera"); int i; if (on < 0) on = getenv("MAD2_MP_FISH") != NULL; mp_bait = 0;
+    if (!on || !c || !l || !s || !k || s->state >= 2 || c->state >= 2) return; double now = g_mv.now * .001;
+    { int a = (int)mp_ownnum(s, "TypeChecker"), b = (int)mp_ownnum(s, "ConsecutiveItemsGotten"), w = (int)mp_ownnum(s, "ItemWave") * 10 + (int)mp_ownnum(s, "NumberOfItemsToGetValue"); if (a != tc || b != got || w != wave) fprintf(stderr, "angler %.1f: asked for %d, caught in a row %d, items %d, behaviour %d\n", now, a, b, w, s->beh); tc = a; got = b; wave = w; }
+    { static int from; M1Val *w = mp_own(s, "Wave_Control_Value"); if (!from && w) { from = atoi(getenv("MAD2_MP_FISH")); if (from > 1) *w = mv_flt(from); } }          /* =4: begins with the things to fetch */
+    if (mp_scene) { st = 0; if (!mp_ff && t < now) mp_ff = 1; return; } if (mp.camera != k) { t = now + 1; return; }
+    { static double tl; if (now > tl) { tl = now + 5; for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->state < 2 && mp_own(o, "MyFishType")) fprintf(stderr, "angler %.1f: %s kind %d%s state %d behaviour %d wait %d moving %d at %.0f %.0f %.0f to %.0f %.0f, speed %.1f, waypoints %d, colour %d, runs from %s %d\n", now, o->name, (int)mp_ownnum(o, "MyFishType") + 1, o->proto ? " clone" : "", o->state, o->beh, o->wait, o->moving, o->pos[0], o->pos[1], o->pos[2], o->dest[0], o->dest[2], mv_num(o->p[14]), o->set[0] ? o->set[0]->nit : -1, o->p[55].c[3], mp_ownref(o, "FishToRunFrom") ? mp_ownref(o, "FishToRunFrom")->name : "-", mp_ownref(o, "FishToRunFrom") ? (int)mv_dist(mp_ownref(o, "FishToRunFrom")->pos, o->pos) : 0); } } }
+    static float g0[3], lead[2]; static double tg; if (!st && goal && tg && now > tg + .4) { lead[0] = (goal->pos[0] - g0[0]) / (float)(now - tg); lead[1] = (goal->pos[2] - g0[2]) / (float)(now - tg); if (goal->state >= 2 || mv_len(lead[0], 0, lead[1]) > 400) goal = NULL, tg = 0; }          /* somebody walks about with it: throws ahead of them */
+    if (!st && now > t && !(goal && tg && now <= tg + .4)) {
+        M1Obj *had = tg ? goal : NULL; float best = 1e9f; goal = NULL; int items = mp_ownnum(s, "WhatAmIDoing") == 2; for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->state >= 2 || o == c || o == l || o->p[55].c[3] < 90) continue; if (items ? !mp_own(o, "ThingToClingTo") || mp_ownnum(o, "Type") != tc : !mp_own(o, "MyFishType") || mp_ownnum(o, "MyFishType") != tc - 1) continue; float d = mv_dist(o->pos, c->pos); if (d < best) best = d, goal = o; }
+        if (!goal) { t = now + 1; fprintf(stderr, "angler %.1f: nothing of kind %d\n", now, tc); return; }
+        if (items && had != goal) { memcpy(g0, goal->pos, 12); tg = now; return; } if (!items) lead[0] = lead[1] = 0; tg = 0;
+        float dx = goal->pos[0] + lead[0] * 1.9f - c->pos[0], dz = goal->pos[2] + lead[1] * 1.9f - c->pos[2], d = sqrtf(dx * dx + dz * dz) + (items ? 12 * over : 0), v = 8, lo = 0, hi = 0, vl = 0, vh = 0; for (i = 0; i < n; i++) { if (R[i] <= d && (lo == 0 || R[i] > lo)) lo = R[i], vl = V[i]; if (R[i] > d && (hi == 0 || R[i] < hi)) hi = R[i], vh = V[i]; }
+        v = lo && hi ? vl + (vh - vl) * (d - lo) / (hi - lo) : lo ? vl + (vl < 0.6f ? 0 : -1) : hi ? vh + 1 : 8; if (v > 16) v = 16; if (v < 0) v = 0; want = v; k->p[3] = mv_flt(v); k->p[4] = mv_flt(mv_wrap(atan2f(dx, dz) * 57.29578f - 180)); st = 1; t = now; return;
+    }
+    if (st == 1) { if (now > t + .4) st = 2, t = now; return; }          /* the angler turns */
+    if (st < 2) return; mp_bait = 1; if (now < t + 1) return;
+    float d = sqrtf((l->pos[0] - c->pos[0]) * (l->pos[0] - c->pos[0]) + (l->pos[2] - c->pos[2]) * (l->pos[2] - c->pos[2])), near_ = 1e9f; M1Obj *who = NULL; int stop = 0, right = 0; static float was[3]; int rest = mv_dist(was, l->pos) < .5f; memcpy(was, l->pos, 12);
+    if (st == 2 && (rest || now > t + 4)) { st = 3; if (n < 64) V[n] = want, R[n++] = d; fprintf(stderr, "angler %.1f: threw at %s, %.1f ft off, height %.1f gives %.0f units; it lies at %.0f %.0f %.0f, the hook at %.0f %.0f %.0f\n", now, goal->name, mv_dist(l->pos, goal->pos) / 12, want, d, goal->pos[0], goal->pos[1], goal->pos[2], l->pos[0], l->pos[1], l->pos[2]); }
+    for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->state < 2 && mp_own(o, "MyFishType") && mv_dist(o->pos, l->pos) < near_) near_ = mv_dist(o->pos, l->pos), who = o; } right = who && mp_ownnum(who, "MyFishType") == tc - 1;
+    if (mv_num(mv_global(M1_VAR, "LureHasAnItem")->val) == 1) stop = 1; if (mv_num(mv_global(M1_VAR, "FishEatingBait")->val) == 1 && right && near_ < 40) { static double b; if (b < t) b = now; if (now > b + .15) stop = 2; } if (now > t + (goal->state >= 2 || mp_ownnum(s, "WhatAmIDoing") == 2 ? 5 : 14)) stop = 3;
+    if (stop) over = (over + 1) % 7;          /* things are held up high: thrown further and further over them */
+    if (stop) { fprintf(stderr, "angler %.1f: pulls in, %s, nearest fish kind %d at %.1f ft\n", now, stop == 1 ? "something hangs on it" : stop == 2 ? "a bite" : "nobody came", who ? (int)mp_ownnum(who, "MyFishType") + 1 : 0, near_ / 12); st = 0; t = now + 2.5; mp_bait = 0; }
+}
+static void mp_later(void)
+{   /* test, MAD2_MP_VARS="name=value@55": from that second of the script on, once */
+    static u32 did, was; int i = 0; u32 now = g_mv.now; if (now < was) did = 0; was = now;
+    for (const char *e = getenv("MAD2_MP_VARS"); e && *e && i < 32; i++) { char n[64]; float f, t; if (sscanf(e, "%63[^=]=%f@%f", n, &f, &t) == 3 && !(did >> i & 1) && now * .001f >= t) { M1Obj *o = mv_get(M1_VAR, n); did |= 1u << i; if (o) o->val = mv_flt(f); fprintf(stderr, "mad1play %.1f: %s = %g%s\n", now * .001f, n, f, o ? "" : " (no such variable)"); } e += strcspn(e, ";"); if (*e) e++; }
+}
+static int mp_roar;
+static void mp_copper(M1Obj *me)
+{   /* test, MAD2_MP_COPS=1: the street's cop game: steps behind a cop so that a dinosaur is on the far side, and roars */
+    static int on = -1, had = -1, st; static double t; if (on < 0) on = getenv("MAD2_MP_COPS") != NULL; mp_roar = 0; M1Obj *m = mv_get(M1_ACTOR, "cop_game_master"), *all = mv_get(M1_SET, "Cop_potential targets"), *c = NULL, *d = NULL; if (!on || !me || !m || !all || mp_scene) return;
+    int n = (int)mp_ownnum(m, "cops_disabled"), i, k; double now = g_mv.now * .001; if (n != had) fprintf(stderr, "copper %.1f: %d cops out, behaviour %d, %d dinosaurs\n", now, n, m->beh, all->nit); had = n; if (now < t || m->state >= 2 || n >= 6 || (int)mv_num(mv_global(M1_VAR, "Cop_Zapping Alex")->val)) return;
+    if (st) { mp_roar = 1; if (now > t + .15) st = 0, t = now + 5; return; }
+    float best = 1e9f; for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->state >= 2 || strncmp(o->name, "cop_game_cop_", 13) || (int)mv_num(o->p[52]) != 98) continue; for (k = 0; k < all->nit; k++) if (all->it[k]->state < 2 && mv_dist(o->pos, all->it[k]->pos) < best) best = mv_dist(o->pos, all->it[k]->pos), c = o, d = all->it[k]; }
+    if (!c) { t = now + 1; return; } float x = c->pos[0] - d->pos[0], z = c->pos[2] - d->pos[2], l = sqrtf(x * x + z * z); if (l < 1) return; me->pos[0] = c->pos[0] + x / l * 96; me->pos[2] = c->pos[2] + z / l * 96; me->pos[1] = c->pos[1] + 6; me->face = atan2f(-x, -z) * 57.29578f; st = 1; t = now + .15; fprintf(stderr, "copper %.1f: %s, %.0f ft from %s\n", now, c->name, l / 12, d->name);
+}
+static int mp_ace; static float mp_acex, mp_acey;
+static void mp_pilot(void)
+{   /* test, MAD2_MP_ACE=1: flies the street's plane game: towards the nearest enemy, firing */
+    static int on = -1; static double tl; static int sc, pl, en; M1Obj *me = mv_get(M1_ACTOR, "Biplane_Player"), *b = NULL; int i; float best = 1e9f; if (on < 0) on = getenv("MAD2_MP_ACE") != NULL; mp_ace = 0; if (!on || !me || me->state || mp_scene) return;
+    int a = (int)mv_num(mv_global(M1_VAR, "BP_Score")->val), c = (int)mv_num(mv_global(M1_VAR, "BP_Your Planes")->val), d = (int)mv_num(mv_global(M1_VAR, "Enemy Planes")->val); double now = g_mv.now * .001; if (a != sc || c != pl || d != en) fprintf(stderr, "ace %.1f: score %d, own planes %d, enemies %d\n", now, a, c, d); sc = a; pl = c; en = d;
+    for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->state < 2 && !strncmp(o->name, "Biplane_enemy", 13) && mv_num(o->p[31 - 0]) >= 0 && !mp_ownnum(o, "Death Switch") && mv_dist(o->pos, me->pos) < best) best = mv_dist(o->pos, me->pos), b = o; }
+    if (!b) return; float t = best / 1800, x = b->pos[0] + b->p[7].v[0] * t - me->pos[0], z = b->pos[2] + b->p[7].v[2] * t - me->pos[2], h = mv_wrap(atan2f(x, z) * 57.29578f - me->face), y = b->pos[1] - me->pos[1];
+    mp_ace = 1; mp_acex = fabsf(h) < 2 ? 0 : h > 0 ? 1 : -1; mp_acey = y > 60 ? -1 : y < -60 ? 1 : 0; if (now > tl) { tl = now + 3; fprintf(stderr, "ace %.1f: %s %.0f ft away, %.0f degrees aside, %.0f ft higher; %d enemies about\n", now, b->name, best / 12, h, y / 12, d); }
+}
 static float mvh_button(int pad, int p)
 {
+    if (mp_roar && pad == 1 && p == 4) return 1;
+    if (mp_ace && pad == 1) switch (p) { case 2: case 3: break; case 4: return 1; case 15: return mp_acex < 0 ? 100 : 0; case 16: return mp_acex > 0 ? 100 : 0; case 17: return mp_acey > 0 ? 100 : 0; case 18: return mp_acey < 0 ? 100 : 0; }
+    if (p == 1 && pad == 1 && mp_bait) return 1;
     static const u16 bit[15] = {0, 0x2000, 0x8000, 0x1000, 0x4000, 0x20, 0 /* start: Mad2's own pause */, 0x100, 0x200, 0, 0, 4, 8, 1, 2}; if (p == 27) return pad == 1; if (pad != 1) return 0;
     for (int i = 0; i < mp_nkey; i++) if (mp_key[i].p == p && g_mv.now * .001 >= mp_key[i].at && g_mv.now * .001 < mp_key[i].at + .12) return p > 14 ? 100 : 1;
     if (p > 0 && p < 15) return mp_bits & bit[p] ? 1 : 0;
@@ -595,7 +650,9 @@ static void mp_hint(u32 dev, const char *say)
         for (c = say; *c; c++, x += g) { int q = f->map[(u8)*c]; g = 0; if (q >= f->n) continue; const float *G = f->g + 5 * q; g = G[4] * f->h * k; int btn = *c == '*' ? 1 : *c == '@' ? 2 : 0, own = btn && mad2_icons_button(btn, NULL) >= 0; GFX3(dev, 65, 0, mp_texture(dev, own ? &mp_btn[btn] : t)); if (own) mp_quad(dev, &pv, x, (f->h * k - g) / 2, x + g, (f->h * k + g) / 2, 0, 0, 1, 1, 0xffffffffu); else mp_quad(dev, &pv, x, 0, x + g, f->h * k, G[0], G[1], G[2], G[3], 0xc0ffffffu); }
     }
 }
-static void mad2_mp_hud(u32 dev, u32 w, u32 h)
+static void mp_hudin(u32 dev, u32 w, u32 h);
+static void mad2_mp_hud(u32 dev, u32 w, u32 h) { mp_lock(); mp_hudin(dev, w, h); mp_unlock(); }
+static void mp_hudin(u32 dev, u32 w, u32 h)
 {
     static M1Obj *l[2000]; int n = 0, i, z; mad2_no2d = mp.on && mp.run > 0 && mad2_ml.on && !mad2_paused();          /* this game's torches and counters mean nothing here */
     if (mp.on && mp.nar > 1 && mad2_ml.on && mp.run >= 0 && (!mp.run || g_mv.now < 100) && h >= 64 && mp_begin(dev)) {      /* nothing to see until the scripts have begun (the level's own start would show for a second); not for longer than 8 s */
@@ -644,10 +701,10 @@ static void mad2_mp_hud(u32 dev, u32 w, u32 h)
 static void mad2_sr_world(u32 dev);          /* native_mad1riders.h */
 static void mad2_mp_hook(int kind, unsigned slot, u32 self, u32 *args)
 {
-    if ((!mp.on && sr_n <= 0) || kind != 1) return; if (slot == 16) { mp_drop(); return; } if (!mp.run && sr_n <= 0) return;
+    if ((!mp.on && sr_n <= 0) || kind != 1) return; if (slot == 16) { mp_lock(); mp_drop(); mp_unlock(); return; } if (!mp.run && sr_n <= 0) return;
     if (slot == 94 && args[1] == 0 && args[3] >= 4 && args[2] > 0x10000) { float m[4][4]; memcpy(m, (const void *)G2H(args[2]), 64); if (mad2_mirror_is_vp(m)) { memcpy(mp.vp, m, 64); mp.have_vp = 1; } }
     if (slot >= 81 && slot <= 84 && mad2_mirror_effective_persp()) mp.persp++;
-    if (slot == 43 && args[3] == 2 && mp.persp) { mp.persp = 0; if (++mp.clears == mp.clears_was) { if (sr_n > 0) mad2_sr_world(self); else mp_world(self); } }
+    if (slot == 43 && args[3] == 2 && mp.persp) { mp.persp = 0; if (++mp.clears == mp.clears_was) { mp_lock(); if (sr_n > 0) mad2_sr_world(self); else mp_world(self); mp_unlock(); } }
     if (slot == 17) { mp.clears_was = mp.clears; mp.clears = mp.persp = 0; mp.have_vp = 0; }
 }
 /* ---- a level begins, a picture goes by ---- */
@@ -683,7 +740,7 @@ static void mp_start(void)
     mp_sw = 0; mp_swno = 0; mp_ff = 0; mp_scene = 0; if (mp.nar > 1) mp_switch(-1);
     memset(&g_mv, 0, sizeof g_mv); g_mvnf = 0; g_mv.trace = mp_trace(); mp.stream = t; mp.kit = k; if (g) mv_load(g, (int)ng, 0); g_mv.nfile = (int)m; if (!mv_load(t, (int)m, 1)) return; { int page = mp_page; mp_page = 0; mp_songpage(page); }
     for (int i = 1; i < 4; i++) { char b[40]; snprintf(b, sizeof b, "player_has_rave_song_%d?", i); M1Obj *o = mv_get(M1_VAR, b); if (o) o->val = mv_int(1); }          /* the first game's shop sold these three songs; there is none here */
-    mp.run = 1; mp.last = mad2_game_clock; mp.was = 0xffff; mp_nkey = 0; mp_keys(getenv("MAD2_MP_KEYS")); for (const char *e = getenv("MAD2_MP_VARS"); e && *e; ) { char n[64]; float f; int c = 0; if (sscanf(e, "%63[^=]=%f%n", n, &f, &c) != 2) break; M1Obj *o = mv_get(M1_VAR, n); if (o) o->val = mv_flt(f); else fprintf(stderr, "mad1play: no variable <%s>\n", n); e += c; if (*e == ';') e++; }          /* test: "TG_Door_Open=1;..." */
+    mp.run = 1; mp.last = mad2_game_clock; mp.was = 0xffff; mp_nkey = 0; mp_keys(getenv("MAD2_MP_KEYS")); for (const char *e = getenv("MAD2_MP_VARS"); e && *e; ) { char n[64]; float f; int c = 0; if (sscanf(e, "%63[^=]=%f%n", n, &f, &c) != 2) break; if (e[c] == '@') { e += c + strcspn(e + c, ";"); if (*e) e++; continue; } M1Obj *o = mv_get(M1_VAR, n); if (o) o->val = mv_flt(f); else fprintf(stderr, "mad1play: no variable <%s>\n", n); e += c; if (*e == ';') e++; }          /* test: "TG_Door_Open=1;..." */
     srand((unsigned)time(NULL)); fprintf(stderr, "mad1play: %d scripts, %d models, %d animations, %d pictures, %d sounds, %d texts\n", g_mv.nscripts, mp.nm, mp.na, mp.nt, mp.ns, mp.ntxt);
 }
 static void mp_dress(M1Obj *o, float dt, int mine)
@@ -724,7 +781,7 @@ static void mp_friends(void)
 }
 int mad2_mp_opaque;          /* a camera of the first game's: figures close to it stay solid (source/patches/AlchemyCommonLib.near.edit) */
 static int mp_play(void);
-static int mad2_mad1_play(void) { int r = mp_play(); if (r && mp.run > 0 && !mad2_paused() && !mp.leaving) mp_friends(); mad2_mp_opaque = r && mp.run > 0 && !(mp.own && mp_ownview()); return r; }
+static int mad2_mad1_play(void) { mp_lock(); int r = mp_play(); if (r && mp.run > 0 && !mad2_paused() && !mp.leaving) mp_friends(); mad2_mp_opaque = r && mp.run > 0 && !(mp.own && mp_ownview()); mp_unlock(); return r; }
 static int mp_play(void)
 {   /* 1 = this level is played by the first game's scripts */
     if (!mp.on || !mad2_ml.on) { if (mp.run > 0) { mp_pl_off(); memset(mp_our, 0, sizeof mp_our); mad2_sb_silence(); mad2_sb_own = 0; mp.run = 0; mad2_mp_fov = 0; } return 0; }
@@ -759,9 +816,11 @@ static int mp_play(void)
     if (mp.own && mp_pl.on) { u32 who, b, h, ph; if (mp_body(&who, &b, &h, &ph)) mp_pl_out(mp.own, b, h); }
     for (int i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->kind == M1_ACTOR && o->state < 2) mp_advance(o, mp_vis(o), dt); } { M1Obj *a = mv_global(M1_SET, "active"); for (int i = 0; i < a->nit; i++) if (mv_num(a->it[i]->p[7])) mp_advance(a->it[i], mp_vis(a->it[i]), dt); }
     {   /* the scripts ask for another level by its number (14 = the map): out of a minigame that is the way back to the title */
-        int n = (int)mv_num(mv_global(M1_VAR, "Next Level Auto Load")->val); if (n > 0 && !mp.leaving && mad2_change_level("title")) { mp.leaving = n; fprintf(stderr, "mad1play: the scripts ask for level %d\n", n); mad2_sb_silence(); }
+        int n = (int)mv_num(mv_global(M1_VAR, "Next Level Auto Load")->val); int won = mv_num(mv_global(M1_VAR, "furthest_level_unlocked")->val) > 0;          /* only a real end raises it */
+        if (n > 0 && !mp.leaving && (mad2_ml_over(won) || mad2_change_level("title"))) { mp.leaving = n; fprintf(stderr, "mad1play: the scripts ask for level %d, %s\n", n, won ? "won" : "lost"); mad2_sb_silence(); }
         if (mp.leaving) { mad2_sb_own = 0; return 1; }
     }
+    mp_later(); mp_angler(); mp_pilot(); mp_copper(mp.own);
     mp_solids(now);
     mp_crouch(mp.own);
     if (mp.own) { sb_hide = 0; mad2_pose_for = 0; if (mp_figure()) { u32 who, b, h, ph; if (mp_body(&who, &b, &h, &ph)) sb_hide = h >= 0x80000000u ? rd32(h + 0x6c) : 0; mp_our[0].comb = 0; struct mp_vis *v = mp_vis(mp.own);

@@ -395,7 +395,7 @@ static int mv_exec(void)
             uint32_t l = mv_u32(d); n = mv_resolve(mv_u32(d + 4), &s2); i = (int)(l >> 14); o = 0;
             if (i == 0x3fffa) o = g_mv.found; else if (i >= 0x3fc0d && i - 0x3fc0d < g_mv.sc->nloc && g_mv.me->loc) o = g_mv.me->loc[i - 0x3fc0d]; else if (i < g_mv.sc->next) o = g_mv.sc->bind[i];
             if (!(l & 0x3fff) && o && o->kind == M1_VAR) {
-                if (o->base == M1_VAR) { if (n) { M1Val x = mv_read(&s2); o->val = x; } } else if (n && s2.v && s2.v->t == 0x40) { o->ref = 0; mv_place(o, s2.v->v); } else mv_link(o, n && !s2.v ? mv_deref(s2.o) : 0);
+                if (o->base == M1_VAR) { if (n) { M1Val x = mv_read(&s2); o->val = x; } } else if (n && s2.v && s2.v->t == 0x40) { o->ref = 0; mv_place(o, s2.v->v); } else mv_link(o, mv_u32(d + 4) == 0x3fffbu << 14 ? mv_obj(0x3fffbu << 14) : n && !s2.v ? mv_deref(s2.o) : 0);          /* "-> message value" = whoever sent it: the fish one ran into */
             } else if (n && (l >> 8 & 63) && !s2.v && (o = mv_obj(l & ~0x3fffu)) && o->kind == M1_CAMERA) { k = l >> 8 & 63; if (k == 1 || k == 6) o->rp[k == 6] = mv_deref(s2.o); }
             else if (n && mv_resolve(l, &s)) mv_write(&s, mv_read(&s2));
             return r->flags & 7; }
