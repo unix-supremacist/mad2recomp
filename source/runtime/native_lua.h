@@ -1108,16 +1108,7 @@ static void mad2_lua_text_quad(Mad2LuaTexVertex *v, int *nv, float x, float y, f
     v[n + 5] = (Mad2LuaTexVertex){ x, y + h, 0, 1, color, u0, v1 };
     *nv = n + 6;
 }
-static int lua_hud_text(lua_State *L) {
-    if (!g_lua.in_hud_draw || !g_lua.dev) return 0;
-    float x = (float)luaL_checknumber(L, 1), y = (float)luaL_checknumber(L, 2);
-    const char *text = luaL_checkstring(L, 3);
-    u32 color = mad2_lua_color(L, 4, 0xFFFFFFFFu);
-    float scale = (float)luaL_optnumber(L, 5, 2.0);
-    if (scale < 0.25f) scale = 0.25f;
-    int outline = lua_isnoneornil(L, 6) ? 1 : (lua_toboolean(L, 6) ? 1 : 0);
-    if (!mad2_lua_ensure_font_tex()) return 0;
-    u32 dev = g_lua.dev;
+static void mad2_lua_text_raw(u32 dev, float x, float y, const char *text, u32 color, float scale, int outline) {      /* mad2_lua_ensure_font_tex() before it */
     mad2_lua_hud_use_textured(dev, g_lua.font_tex);
     enum { CAP = 2048 };
     Mad2LuaTexVertex verts[CAP];
@@ -1151,6 +1142,17 @@ static int lua_hud_text(lua_State *L) {
         cx += gw;
     }
     if (nv) mad2_lua_hud_draw_tex(dev, MAD2_D3DPT_TRIANGLELIST, verts, (unsigned)nv, (unsigned)(nv / 3));
+}
+static int lua_hud_text(lua_State *L) {
+    if (!g_lua.in_hud_draw || !g_lua.dev) return 0;
+    float x = (float)luaL_checknumber(L, 1), y = (float)luaL_checknumber(L, 2);
+    const char *text = luaL_checkstring(L, 3);
+    u32 color = mad2_lua_color(L, 4, 0xFFFFFFFFu);
+    float scale = (float)luaL_optnumber(L, 5, 2.0);
+    if (scale < 0.25f) scale = 0.25f;
+    int outline = lua_isnoneornil(L, 6) ? 1 : (lua_toboolean(L, 6) ? 1 : 0);
+    if (!mad2_lua_ensure_font_tex()) return 0;
+    mad2_lua_text_raw(g_lua.dev, x, y, text, color, scale, outline);
     return 0;
 }
 
@@ -2082,6 +2084,7 @@ static void mad2_lua_on_reset_after(u32 dev, u32 w, u32 h) {
     if (w && h) { g_lua.dev_w = (int)w; g_lua.dev_h = (int)h; }
 }
 
+static void mad2_lua_ach_open(lua_State *L);      /* native_achievements.h */
 /* ---- init -------------------------------------------------------------- */
 static const luaL_Reg mad2_lua_mem_funcs[] = {
     {"read_u8", lua_mem_read_u8}, {"read_u16", lua_mem_read_u16}, {"read_i16", lua_mem_read_i16},
@@ -2229,9 +2232,10 @@ static void mad2_lua_init(void) {
     luaL_newlib(L, mad2_lua_snd_funcs); lua_setfield(L, -2, "sound");
     luaL_newlib(L, mad2_lua_gfx_funcs); lua_setfield(L, -2, "gfx");
     luaL_newlib(L, mad2_lua_fx_funcs); lua_setfield(L, -2, "fx");
+    mad2_lua_ach_open(L); lua_setfield(L, -2, "achievements");
     lua_setglobal(L, "modloader");
     lua_getglobal(L, "modloader");
-    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "fx", "characters", "sound" };
+    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "fx", "characters", "sound", "achievements" };
     for (unsigned i = 0; i < sizeof subs / sizeof subs[0]; i++) {
         lua_getfield(L, -1, subs[i]);
         lua_setglobal(L, subs[i]);

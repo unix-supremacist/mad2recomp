@@ -287,6 +287,23 @@ on first draw and recreated automatically after a device reset.
 `sound.load(path)` loads a .wav with 8 or 16 bits (relative paths as in `gfx.load`), returns a handle or `nil`; at most 32. `sound.play(handle[, volume])`
 plays it once over the game's own sound, as loud as the sound effects are set, up to 11 at once.
 
+### achievements — achievements of a mod
+They stand in the list of the recomp menu beside the game's own, give the same notice, and are kept in the same file (`achievements.txt` beside the saves), also while the mod is off.
+
+| Function | What it does |
+|---|---|
+| `achievements.define{ id=, name=, text=, points=, want= }` | Once, in `init` or at the top of the file. `id`: without spaces, never change it later; begin it with your mod's name (`"my_mod.first"`). `points` and `want` may be left out; `want` = how many, when there is something to count |
+| `achievements.unlock(id)` | true when it was still locked. Only a mod's own ones: the game's are earned |
+| `achievements.progress(id [, n])` | Sets how many there are now, unlocks at `want`; returns the number, also after a restart of the game |
+| `achievements.get(id)` | `id, name, text, points, have, want`, and `unlocked` (seconds since 1970) or nil. The game's own too |
+| `achievements.list()` | All ids |
+
+```lua
+achievements.define{ id = "my_mod.hopper", name = "Hopper", text = "Jump 100 times.", points = 5, want = 100 }
+-- each jump:
+achievements.progress("my_mod.hopper", achievements.progress("my_mod.hopper") + 1)
+```
+
 ### fx — picture filters
 
 `fx.set{ {"name", n1, ... n8}, ... }` sets this mod's filters; they run one after the other on the finished picture of every frame, under

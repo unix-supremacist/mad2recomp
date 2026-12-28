@@ -174,6 +174,8 @@ static void mad2_lua_on_reset_after(u32 dev, u32 w, u32 h);
 static void mad2_lua_on_frame(u32 dev, u32 w, u32 h, double dt);
 static void mad2_mp_hud(u32 dev, u32 w, u32 h);          /* native_mad1play.h */
 static void mad2_sb_hud(u32 dev, u32 w, u32 h);          /* native_mad1shuffle.h */
+static void mad2_ach_hud(u32 dev, u32 w, u32 h, double dt);      /* native_achievements.h */
+static void mad2_ach_page(struct nk_context *ctx);
 static int mad2_lua_mod_count(void);
 static const char *mad2_lua_mod_id(int i);
 static const char *mad2_lua_mod_name(int i);
@@ -914,6 +916,7 @@ static void mad2_menu_render_help(struct nk_context *ctx) {
     nk_layout_row_dynamic(ctx, 20, 1);
     nk_label_colored(ctx, "Pages", NK_TEXT_LEFT, nk_rgb(255, 215, 90));
     mad2_menu_help_para(ctx, "Graphics: live widescreen/HUD/FOV and renderer workaround switches.", 18);
+    mad2_menu_help_para(ctx, "Achievements: the list, what is unlocked and how far you are; switches the notices off.", 18);
     mad2_menu_help_para(ctx, "Runtime: OOB warp mode, current level, save dir and status.", 18);
     mad2_menu_help_para(ctx, "Mods: toggle Lua mods live (unload/load from disk), Reload re-reads a .lua file and runs init(); disabled mods persist in mods/data/disabled_mods.txt.", 46);
     mad2_menu_help_para(ctx, "Lua mod pages (from mods/*.lua; shared libraries in mods/lib/): the shipped Lua mods add Live Cheats, Player Coords editor + HUD, Save Editor, IGT Timer, Input Display, Game Effects and Input Chaos pages plus HUD overlays.", 58);
@@ -939,6 +942,7 @@ static void mad2_menu_build_ui(struct nk_context *ctx, int screen_w, int screen_
         int ncat = 0;
         cats[ncat++] = "Graphics";
         cats[ncat++] = "Mods";
+        cats[ncat++] = "Achievements";
         int npages = mad2_lua_page_count();
         for (int i = 0; i < npages && ncat < MAD2_MENU_MAX_CATEGORIES - 5; i++)
             if (mad2_lua_page_active(i)) cats[ncat++] = mad2_lua_page_title(i);
@@ -962,6 +966,7 @@ static void mad2_menu_build_ui(struct nk_context *ctx, int screen_w, int screen_
         if (nk_group_begin(ctx, "content", NK_WINDOW_BORDER)) {
             if (!strcmp(g_menu.category, "Graphics")) mad2_menu_render_graphics(ctx);
             else if (!strcmp(g_menu.category, "Mods")) mad2_menu_render_mods(ctx);
+            else if (!strcmp(g_menu.category, "Achievements")) mad2_ach_page(ctx);
             else if (!strcmp(g_menu.category, "Runtime")) mad2_menu_render_runtime(ctx);
             else if (!strcmp(g_menu.category, "Diagnostics")) mad2_menu_render_diagnostics(ctx);
             else if (!strcmp(g_menu.category, "Help")) mad2_menu_render_help(ctx);
@@ -1354,6 +1359,7 @@ static void mad2_menu_on_endscene(u32 dev) {
     mad2_mp_hud(dev, w, h);
     /* Lua mods run every frame even when the Nuklear menu is closed/disabled. */
     mad2_lua_on_frame(dev, w, h, dt);
+    mad2_ach_hud(dev, w, h, dt);
 
     if (g_menu.enabled != 1) return;
     if (g_menu.toggle_pending) {

@@ -64,6 +64,8 @@ Built-in C pages:
   rate for the game's logic with its steps a second (`MAD2_TICK60=N`, 10 to
   1000, off by default, only to compare) and "No speed boost out of a landing" (on; `MAD2_LANDING_SLIDE=1`
   = as in the original), `docs/PHYSICS-NOTES.md` section 4.
+- **Achievements** — the list, when each was unlocked or how far the player is,
+  and a switch for the notices (docs/ACHIEVEMENTS.md).
 - **Mods** — live enable/disable checkboxes for every Lua mod (unloads/loads
   it from disk), per-mod Reload, Enable all/Disable all/Reload all. All mods are
   off until switched on, here or in the launcher (Mods); both use the list

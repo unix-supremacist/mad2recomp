@@ -75,7 +75,7 @@ If something goes wrong, the game's messages are in `~/.config/mad2recomp-launch
 
 - [CHANGELOG.md](CHANGELOG.md)
 - [BUILDING.md](BUILDING.md): how it is put together and how to build it from the source tree, for developers. The notes in `docs/` go into detail.
-- [docs/CHEAT-CODES.md](docs/CHEAT-CODES.md), [docs/MODS.md](docs/MODS.md) (Lua mods; all are off until you switch them on)
+- [docs/CHEAT-CODES.md](docs/CHEAT-CODES.md), [docs/MODS.md](docs/MODS.md) (Lua mods; all are off until you switch them on), [docs/ACHIEVEMENTS.md](docs/ACHIEVEMENTS.md)
 - Licence: MIT ([LICENSE](LICENSE)); [THIRD-PARTY.md](THIRD-PARTY.md) lists what is by others and what belongs to the owners of the game
 
 ## Thanks

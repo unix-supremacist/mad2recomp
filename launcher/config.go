@@ -443,6 +443,9 @@ func launchEnv(root string, c Config) ([]string, error) {
 					return nil, err
 				}
 				env = setEnv(env, "MAD2_SAVE_DIR", sp(dir))
+				if os.Getenv("MAD2_ACH_FILE") == "" { // one list of achievements for everything
+					env = setEnv(env, "MAD2_ACH_FILE", sp(filepath.Join(gd, "saves", "achievements.txt")))
+				}
 			}
 		}
 	}

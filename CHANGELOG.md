@@ -2,6 +2,9 @@
 
 ## 1.0 beta 2 rc9
 
+- **Achievements**, 82 of them: the 49 of the console game under their own names, and 33 more from the RetroAchievements set for the PS2 game (without the ones both have). A notice at the top of the picture, and a list with
+  your progress in the recomp menu (`), page Achievements, which also switches the notices off. What a saved game has already reached (monkeys, coins, finished levels, arcade games on hard …) counts as soon as it is
+  loaded and played. The game's own scripts still award most of them; the ones they kept for the Xbox are opened. Mods can add their own (`achievements` in docs/MODS.md). See docs/ACHIEVEMENTS.md
 - **Debug camera: Drop Player and Reset were missing in every level except the first one after starting the game** (after Restart, from the title menu, from the map). The camera did not know that there was a player
 - **Cutscenes at the full frame rate.** Figures and camera of scenes moved 30 times a second, whatever the frame rate, and unevenly at that. Their stored poses are now blended, and they follow a clock that runs on evenly instead of
   jumping with each block of sound. `MAD2_SCENE_BLEND=0` and `MAD2_SOUND_CLOCK=0` give back the original's way

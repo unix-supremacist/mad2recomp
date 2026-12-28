@@ -1,0 +1,13 @@
+# Achievements: the game's scripts set System.Game Achievement to a number, and nobody on the PC reads it (source/runtime/native_achievements.h).
+file page_4a01.c
+<<<<
+u32 XRC_CC xd_4a01e5e0(XCtx *c, XEA_T e, u32 x_c, u32 x_d) {
+====
+extern void mad2_ach_set(u32) __attribute__((weak));
+static u32 XRC_CC mad2_ach_body(XCtx *c, XEA_T e, u32 x_c, u32 x_d);
+u32 XRC_CC xd_4a01e5e0(XCtx *c, XEA_T e, u32 x_c, u32 x_d) {
+    if (mad2_ach_set) { u32 p_, n_; __builtin_memcpy(&p_, (const void *)(__UINTPTR_TYPE__)(e + 4u), 4); __builtin_memcpy(&n_, (const void *)(__UINTPTR_TYPE__)p_, 4); mad2_ach_set(n_); }
+    return mad2_ach_body(c, e, x_c, x_d);
+}
+static u32 XRC_CC mad2_ach_body(XCtx *c, XEA_T e, u32 x_c, u32 x_d) {
+>>>>
