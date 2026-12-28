@@ -166,7 +166,9 @@ typedef struct {
 } Mad2MenuState;
 
 static Mad2MenuState g_menu;
-static int mad2_touch_event(const SDL_Event *ev); static void mad2_touch_init(void); static void mad2_touch_draw(u32 dev, u32 w, u32 h);      /* native_touch.h */
+static int mad2_touch_event(const SDL_Event *ev); static void mad2_touch_init(void); static void mad2_touch_draw(u32 dev, u32 w, u32 h); static int mad2_touch_screen(void);
+static int mad2_settings_on(void); static void mad2_menu_render_settings(struct nk_context *ctx);      /* native_settings.h */
+           /* native_touch.h */
 static struct { u16 b; s16 ly, ry; } mad2_ui_pad[4];      /* what the controllers hold, also while a menu keeps it from the game (native_xinput.h) */
 
 /* Lua modloader hooks (native_lua.h is included after native_menu.h). */
@@ -325,7 +327,7 @@ static int mad2_menu_create_font_texture(void) {
     int w = 0, h = 0;
     nk_font_atlas_init_default(&g_menu.atlas);
     nk_font_atlas_begin(&g_menu.atlas);
-    { const char *e = getenv("MAD2_MENU_SCALE"); float s = e ? (float)atof(e) : 0; g_menu.scale = s >= .5f && s <= 6 ? s : g_menu.dev_h > 720 ? g_menu.dev_h / 720.0f : 1; }
+    { const char *e = getenv("MAD2_MENU_SCALE"); float s = e ? (float)atof(e) : 0; g_menu.scale = s >= .5f && s <= 6 ? s : mad2_touch_screen() ? g_menu.dev_h / 460.0f /* for fingers */ : g_menu.dev_h > 720 ? g_menu.dev_h / 720.0f : 1; }
     const float px = floorf(15.0f * g_menu.scale + .5f);
     g_menu.font = ui_font_add(&g_menu.atlas, 0, px); g_menu.bold = ui_font_add(&g_menu.atlas, 1, px);
     const void *image = nk_font_atlas_bake(&g_menu.atlas, &w, &h, NK_FONT_ATLAS_RGBA32);
@@ -380,7 +382,7 @@ static void mad2_menu_init_ui(void) {
     g_menu.ctx.style.checkbox.cursor_hover = nk_style_item_color(nk_rgb(255, 235, 140));
     g_menu.ctx.style.checkbox.text_background = nk_rgba(0, 0, 0, 0);
     nk_input_begin(&g_menu.ctx);
-    snprintf(g_menu.category, sizeof g_menu.category, "%s", "Graphics");
+    snprintf(g_menu.category, sizeof g_menu.category, "%s", mad2_settings_on() ? "Settings" : "Graphics");
     const char *page = getenv("MAD2_MENU_PAGE");
     if (page && !strcasecmp(page, "Achievements")) g_menu.which = 1;
     else if (page && *page) snprintf(g_menu.category, sizeof g_menu.category, "%s", page);
@@ -400,7 +402,7 @@ static bool SDLCALL mad2_menu_event_watch(void *userdata, SDL_Event *ev) {
     (void)userdata;
     if (ev && mad2_touch_event(ev)) return true;
     if (!g_menu.enabled || !ev) return true;
-    if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode == g_menu.toggle_sc) {
+    if (ev->type == SDL_EVENT_KEY_DOWN && (ev->key.scancode == g_menu.toggle_sc || ev->key.scancode == SDL_SCANCODE_AC_BACK /* Android: back */)) {
         if (!ev->key.repeat) g_menu.toggle_pending = 1;
         return true;
     }
@@ -487,7 +489,7 @@ static void mad2_menu_set_open(int open) {
     if (open) {
         mad2_menu_evq_clear();
         g_menu.toggle_pending = 0;
-        if (g_menu.start_text_input && mad2_native_window && !g_menu.which)
+        if (g_menu.start_text_input && mad2_native_window && !g_menu.which && !mad2_touch_screen() /* the phone's keyboard would cover it all */)
             g_menu.start_text_input((SDL_Window *)MAD2_SDLWIN);
         mad2_mouse_apply_capture();
         /* Seed Nuklear's pointer with the current SDL mouse position. */
@@ -593,7 +595,7 @@ static void mad2_menu_on_device(u32 dev, u32 w, u32 h) {
         } else {
             snprintf(g_menu.toggle_name, sizeof g_menu.toggle_name, "`");
             g_menu.toggle_sc = 53;
-            snprintf(g_menu.category, sizeof g_menu.category, "%s", "Graphics");
+            snprintf(g_menu.category, sizeof g_menu.category, "%s", mad2_settings_on() ? "Settings" : "Graphics");
         }
     }
     g_menu.dev = dev;
@@ -980,21 +982,23 @@ static void mad2_menu_build_ui(struct nk_context *ctx, int screen_w, int screen_
         if (content_h < 100.0f) content_h = 100.0f;
         const char *cats[MAD2_MENU_MAX_CATEGORIES];
         int ncat = 0;
+        if (mad2_settings_on()) cats[ncat++] = "Settings";
         cats[ncat++] = "Graphics";
         cats[ncat++] = "Mods";
         int npages = mad2_lua_page_count();
-        for (int i = 0; i < npages && ncat < MAD2_MENU_MAX_CATEGORIES - 5; i++)
+        for (int i = 0; i < npages && ncat < MAD2_MENU_MAX_CATEGORIES - 6; i++)
             if (mad2_lua_page_active(i)) cats[ncat++] = mad2_lua_page_title(i);
         cats[ncat++] = "Runtime";
         cats[ncat++] = "Diagnostics";
         cats[ncat++] = "Help";
         int found_sel = 0;
         for (int i = 0; i < ncat; i++) if (!strcmp(cats[i], g_menu.category)) found_sel = 1;
-        if (!found_sel) snprintf(g_menu.category, sizeof g_menu.category, "%s", "Graphics");
+        if (!found_sel) snprintf(g_menu.category, sizeof g_menu.category, "%s", mad2_settings_on() ? "Settings" : "Graphics");
         float ratios[2] = { 0.27f, 0.73f };
         nk_layout_row(ctx, NK_DYNAMIC, content_h, 2, ratios);
         if (nk_group_begin(ctx, "categories", NK_WINDOW_BORDER)) {
             nk_layout_row_dynamic(ctx, 25, 1);
+            if (mad2_touch_screen() && nk_button_label(ctx, "Back to the game")) g_menu.toggle_pending = 1;
             for (int i = 0; i < ncat; i++) {
                 int selected = !strcmp(g_menu.category, cats[i]);
                 if (nk_selectable_label(ctx, cats[i], NK_TEXT_LEFT, &selected) && selected)
@@ -1003,7 +1007,8 @@ static void mad2_menu_build_ui(struct nk_context *ctx, int screen_w, int screen_
             nk_group_end(ctx);
         }
         if (nk_group_begin(ctx, "content", NK_WINDOW_BORDER)) {
-            if (!strcmp(g_menu.category, "Graphics")) mad2_menu_render_graphics(ctx);
+            if (!strcmp(g_menu.category, "Settings")) mad2_menu_render_settings(ctx);
+            else if (!strcmp(g_menu.category, "Graphics")) mad2_menu_render_graphics(ctx);
             else if (!strcmp(g_menu.category, "Mods")) mad2_menu_render_mods(ctx);
             else if (!strcmp(g_menu.category, "Runtime")) mad2_menu_render_runtime(ctx);
             else if (!strcmp(g_menu.category, "Diagnostics")) mad2_menu_render_diagnostics(ctx);

@@ -41,6 +41,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char **argv) {
         for (char l[1024]; f && fgets(l, sizeof l, f);) { l[strcspn(l, "\r\n")] = 0; char *v = strchr(l, '='); if (!v || *l == '#') continue; *v = 0; setenv(l, v + 1, 1); }
         if (f) fclose(f);
     }
+    static char own_file[600]; snprintf(own_file, sizeof own_file, "%s/my-settings.txt", dir); setenv("MAD2_SETTINGS_FILE", own_file, 0);      /* the menu's page Settings writes it */
     if (getenv("MAD2_ONE_CORE")) {      /* a test for a phone with strange crashes: on one core the order of memory accesses cannot matter */
         cpu_set_t one; CPU_ZERO(&one); CPU_SET(sched_getcpu() < 0 ? 0 : sched_getcpu(), &one); fprintf(stderr, "mad2-android: one core: %d\n", sched_setaffinity(0, sizeof one, &one)); }
     for (unsigned i = 0; i < sizeof fixed / sizeof *fixed; i++) {      /* a name of ours that is a file or folder: with its full path */
@@ -51,7 +52,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char **argv) {
     umask(0); mkdir(getenv("MAD2_SAVE_DIR"), 0777); mkdir(getenv("MAD2_MODS_DIR"), 0777); mkdir(getenv("MAD2_OVERRIDE_DIR"), 0777);      /* (adb reads the saves) */
     if (access(getenv("MAD2_EXE_IMAGE"), R_OK) || access("input/recomp-retail/igCore.dll", R_OK)) {
         bool (*box)(unsigned, const char *, const char *, void *) = (bool (*)(unsigned, const char *, const char *, void *))dlsym(sdl, "SDL_ShowSimpleMessageBox");
-        fprintf(stderr, "mad2-android: no game files in %s\n", dir); if (box) box(0x10, "The game is not on this phone yet", "Connect the phone to your PC and run: mad2launcher --phone", NULL); return 1; }
+        fprintf(stderr, "mad2-android: no game files in %s\n", dir); if (box) box(0x10, "The game is not on this phone yet", "Connect the phone to your PC and press Send on the page Android phone of the launcher.", NULL); return 1; }
     int w = 1280, h = 720, lines = getenv("MAD2_ANDROID_LINES") ? atoi(getenv("MAD2_ANDROID_LINES")) : 720;      /* the picture's height; the phone scales it up */
     mad2_android_screen((void *(*)(void))dlsym(sdl, "SDL_GetAndroidJNIEnv"), (void *(*)(void))dlsym(sdl, "SDL_GetAndroidActivity"), &w, &h);
     if (h > 0) { char s[40]; snprintf(s, sizeof s, "%dx%d", (w * lines / h + 1) & ~1, lines); setenv("MAD2_WINDOW_SIZE", s, 0); }

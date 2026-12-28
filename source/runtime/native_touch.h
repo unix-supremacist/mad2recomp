@@ -17,22 +17,31 @@ static const struct Mad2TouchKey mad2_touch_keys[] = {
 #define MAD2_TOUCH_NKEYS (int)(sizeof mad2_touch_keys / sizeof *mad2_touch_keys)
 #define MAD2_TOUCH_STICK .15f
 struct Mad2Finger { u64 id; int used, what, menu; float x, y, x0, y0; };      /* what: a key + 1, or a stick; menu: 1 not decided, 2 drags, 3 scrolls */
-static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready; float w, h; struct { float x, y; int n; } tap; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
+static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready, screen; float w, h; struct { float x, y; int n; } tap; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
 
 static float mad2_touch_unit(void) { float u = g_touch.w * .5625f < g_touch.h ? g_touch.w * .5625f : g_touch.h; return u * g_touch.size / 100.f; }
 static void mad2_touch_place(const struct Mad2TouchKey *k, float *x, float *y, float *r) { float u = mad2_touch_unit(); *x = k->ax * g_touch.w + k->dx * u; *y = k->ay * g_touch.h + k->dy * u; *r = k->r * u; }
-static void mad2_touch_init(void) {
-    if (g_touch.ready) return; g_touch.ready = 1; const char *e = getenv("MAD2_TOUCH");
+static void mad2_touch_settings(void) {      /* also when the settings page changes one */
+    const char *e = (getenv)("MAD2_TOUCH");
 #ifdef __ANDROID__
     g_touch.mode = 2;
 #endif
     if (e && *e) g_touch.mode = !strcmp(e, "auto") ? 2 : atoi(e) != 0;
     g_touch.shown = g_touch.mode != 0;
-    if ((e = getenv("MAD2_TOUCH_SIZE")) && atoi(e) >= 50 && atoi(e) <= 150) g_touch.size = atoi(e);
-    if ((e = getenv("MAD2_TOUCH_ALPHA")) && atoi(e) >= 5 && atoi(e) <= 100) g_touch.alpha = atoi(e);
-    __typeof__(&SDL_SetHint) hint = mad2_native_sdl ? (__typeof__(&SDL_SetHint))dlsym(mad2_native_sdl, "SDL_SetHint") : NULL;
-    if (hint && g_touch.mode) hint("SDL_TOUCH_MOUSE_EVENTS", "0");      /* else every touch would also move the game's mouse */
+    if ((e = (getenv)("MAD2_TOUCH_SIZE")) && atoi(e) >= 50 && atoi(e) <= 150) g_touch.size = atoi(e);
+    if ((e = (getenv)("MAD2_TOUCH_ALPHA")) && atoi(e) >= 5 && atoi(e) <= 100) g_touch.alpha = atoi(e);
 }
+static void mad2_touch_init(void) {
+    if (g_touch.ready) return; g_touch.ready = 1; mad2_touch_settings();
+#ifdef __ANDROID__
+    g_touch.screen = 1;
+#else
+    g_touch.screen = g_touch.mode != 0;
+#endif
+    __typeof__(&SDL_SetHint) hint = mad2_native_sdl ? (__typeof__(&SDL_SetHint))dlsym(mad2_native_sdl, "SDL_SetHint") : NULL;
+    if (hint && g_touch.screen) hint("SDL_TOUCH_MOUSE_EVENTS", "0"), hint("SDL_ANDROID_TRAP_BACK_BUTTON", "1");      /* else every touch would also move the game's mouse */
+}
+static int mad2_touch_screen(void) { return g_touch.ready && g_touch.screen; }
 static int mad2_touch_hit(float x, float y) {      /* the nearest key within reach of a thumb, + 1 */
     int best = 0; float bd = 1.35f; for (int i = 0; i < MAD2_TOUCH_NKEYS; i++) { float kx, ky, r; mad2_touch_place(&mad2_touch_keys[i], &kx, &ky, &r); float d = hypotf(x - kx, y - ky) / r; if (d < bd) bd = d, best = i + 1; }
     return best;
@@ -51,6 +60,7 @@ static void mad2_touch_finger(u64 id, int kind, float x, float y) {      /* kind
     if (kind == 0) {
         memset(f, 0, sizeof *f); f->id = id; f->used = 1; f->x = f->x0 = x; f->y = f->y0 = y;
         if (g_menu.open) { f->menu = 1; goto out; }
+        if (!g_touch.mode) goto out;      /* switched off: only the menu */
         if (!g_touch.shown) { g_touch.shown = 1; goto out; }      /* the first touch only brings the controls */
         f->what = mad2_touch_hit(x, y);
         if (f->what && mad2_touch_keys[f->what - 1].what == TC_MENU) { if (g_menu.enabled == 1) g_menu.toggle_pending = 1; f->what = 0; goto out; }
@@ -74,7 +84,10 @@ out:
 /* from the event watch; 1 = it was a finger */
 static int mad2_touch_event(const SDL_Event *ev) {
     if (ev->type != SDL_EVENT_FINGER_DOWN && ev->type != SDL_EVENT_FINGER_MOTION && ev->type != SDL_EVENT_FINGER_UP && ev->type != SDL_EVENT_FINGER_CANCELED) return 0;
-    if (g_touch.mode) mad2_touch_finger(ev->tfinger.fingerID, ev->type == SDL_EVENT_FINGER_DOWN ? 0 : ev->type == SDL_EVENT_FINGER_MOTION ? 1 : 2, ev->tfinger.x, ev->tfinger.y);
+#ifndef __ANDROID__
+    if (g_touch.mode)
+#endif
+    mad2_touch_finger(ev->tfinger.fingerID, ev->type == SDL_EVENT_FINGER_DOWN ? 0 : ev->type == SDL_EVENT_FINGER_MOTION ? 1 : 2, ev->tfinger.x, ev->tfinger.y);
     return 1;
 }
 static void mad2_touch_script(void) {
@@ -109,11 +122,11 @@ static void mad2_touch_circle(u32 dev, float x, float y, float r, float in, u32 
     mad2_lua_hud_draw_color(dev, MAD2_D3DPT_TRIANGLESTRIP, v, 2 * N + 2, 2 * N);
 }
 static void mad2_touch_draw(u32 dev, u32 w, u32 h) {
-    if (!g_touch.mode) return;
+    if (!g_touch.ready) return;
     struct Mad2Finger f[10]; int taps = 0; float tx = 0, ty = 0; pthread_mutex_lock(&g_touch.mu); g_touch.w = w; g_touch.h = h; memcpy(f, g_touch.f, sizeof f); int shown = g_touch.shown;
     if (g_touch.tap.n && --g_touch.tap.n == 0) taps = 1, tx = g_touch.tap.x, ty = g_touch.tap.y; pthread_mutex_unlock(&g_touch.mu);
     if (taps) { mad2_touch_menu_btn(tx, ty, 0); mad2_touch_menu_btn(-1000, -1000, -1); }      /* (no finger, no pointer) */
-    if (!shown || g_menu.open) return;
+    if (!shown || !g_touch.mode || g_menu.open) return;
     Mad2LuaHudState st; mad2_lua_begin_hud(dev, (int)w, (int)h, &st); const float u = mad2_touch_unit(); const u32 a = (u32)g_touch.alpha * 255 / 100; int font = mad2_lua_ensure_font_tex();
     static const u32 colour[4] = { 0x6cc24a, 0xe04b3f, 0x4a8fe0, 0xe8c33c };
     for (int i = 0; i < MAD2_TOUCH_NKEYS; i++) {

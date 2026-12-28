@@ -757,6 +757,7 @@ static int mad2_env_on(const char *name);
 static void mad2_mouse_apply_capture(void);
 #include "native_menu.h"
 #include "native_touch.h"
+#include "native_settings.h"
 
 /* ---- boot progress --------------------------------------------------
  * The demo load streams ~132 MB of level archive and takes 30-120 s; tell
