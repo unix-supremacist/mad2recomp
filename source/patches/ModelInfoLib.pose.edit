@@ -6,4 +6,5 @@ file page_4600.c
 ====
     XRC_FN_ENTER(0x460042f0u)
     { extern void mad2_pose_hook(u32); extern u32 mad2_pose_for; if (mad2_pose_for && (mad2_pose_for == 1u || r_ecx == mad2_pose_for) && (MX32(r_esp + 4) & 0xffu)) mad2_pose_hook(r_ecx); }
+    { extern void mad2_tp_posehook(u32) __attribute__((weak)); extern u32 mad2_tp_pose __attribute__((weak)); if (&mad2_tp_pose && mad2_tp_pose && (MX32(r_esp + 4) & 0xffu)) mad2_tp_posehook(r_ecx); }
 >>>>
