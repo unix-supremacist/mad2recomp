@@ -45,7 +45,7 @@ type Config struct {
 	Tick60      bool   `json:"tick60"`           // up to rc5: 60 of them
 	Patch       bool   `json:"patch"`            // apply the patch packs in <root>/patches into the private override dir
 	HudWide     bool   `json:"hud_wide"`         // widescreen HUD: true = widen the 2D canvas, false = stretch it (vanilla)
-	AA          string `json:"anti_aliasing"`    // MAD2_AA: "", fxaa, taa, msaa2, msaa4, msaa8
+	AA          string `json:"anti_aliasing"`    // MAD2_AA: "", fxaa, taa, msaa2, msaa4, msaa8; Windows also fsr, xess (upscalers.go)
 	Scale       int    `json:"render_scale"`     // percent of the resolution the world is drawn at; 0 = 100
 	Shaders     bool   `json:"shaders"`          // the recomp's own look; only with quality High
 	Shadows     int    `json:"shadow_map"`       // MAD2_SHADOW_RES: size of the characters' shadow map
@@ -343,6 +343,14 @@ var renderScales = []struct {
 	name    string
 }{{100, "100%"}, {77, "FSR Ultra Quality"}, {67, "FSR Quality"}, {59, "FSR Balanced"}, {50, "FSR Performance"}, {150, "150%"}, {200, "200%"}}
 
+func init() {
+	if runtime.GOOS == "windows" { // upscalers.go
+		for _, s := range upscalers {
+			aaModes = append(aaModes, [2]string{s.key, s.name})
+		}
+	}
+}
+
 func (c Config) aaIndex() int {
 	return max(0, slices.IndexFunc(aaModes, func(m [2]string) bool { return m[0] == c.AA }))
 }
@@ -400,7 +408,15 @@ func launchEnv(root string, c Config) ([]string, error) {
 	}
 	opt("MAD2_WINDOW_MODE", windowModes[c.windowIndex()][0])
 	opt("MAD2_ICONS", iconModes[c.iconIndex()][0])
-	opt("MAD2_AA", aaModes[c.aaIndex()][0])
+	aa, up := aaModes[c.aaIndex()][0], ""
+	if s := findUpscaler(aa); s != nil { // TAA is what the game falls back to
+		if aa = "taa"; c.canUpscale() && s.there(root) {
+			up = s.key
+		}
+	}
+	opt("MAD2_AA", aa)
+	opt("MAD2_UPSCALER", up)
+	opt("MAD2_UPSCALER_DIR", map[bool]string{true: upscalerDir(root)}[up != ""])
 	opt("MAD2_RENDER_SCALE", map[bool]string{true: "", false: fmt.Sprintf("%.2f", float64(renderScales[c.scaleIndex()].percent)/100)}[c.scaleIndex() == 0])
 	opt("MAD2_SHADOW_RES", map[bool]string{false: fmt.Sprint(shadowSizes[c.shadowIndex()].size)}[c.shadowIndex() == 0])
 	opt("MAD2_SHADOW_DIST", map[bool]string{false: fmt.Sprint(distIndex(c.ShadowDist))}[distIndex(c.ShadowDist) == 1])

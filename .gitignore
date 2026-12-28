@@ -21,3 +21,4 @@ __pycache__/
 *.AppImage
 /*_d3d11.log
 /*_dxgi.log
+/upscalers/

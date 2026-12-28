@@ -60,9 +60,7 @@ there, so FSR brings no speed on a normal graphics card; it is for weak ones.
   it is the sky's, which goes along with the player. Every draw is compared with the same one in the last picture, and what moved is drawn once more into a picture of motion vectors (characters with both sets of bones, from a
   small float texture; of fur only the outermost shell). Not covered: grass and water, which their shaders move, and particles.
   Tests: `MAD2_MOTION=0` without it, `MAD2_MOTION_VIEW=1` shows the vectors, `=2` the difference to the last picture (black = right), `MAD2_MOTION_LOG=1` counts.
-- FSR 2/3, XeSS and DLSS are not in. All need motion vectors per object, which the game does not make (skinned characters
-  would need last frame's bones). DLSS is also a 64-bit-only library and this is a 32-bit program, FSR 2 has no Direct3D 9
-  version. It would take motion vectors plus a 64-bit helper process or a pass inside the Vulkan layer.
+- FSR (AMD) and XeSS (Intel): only in the 64-bit Windows program with the renderer Direct3D 11, see the last section. DLSS is not in.
 
 ## The Direct3D 11 backend (`source/d3d9on11/`)
 
@@ -76,3 +74,13 @@ of the game and is shipped finished; `tools/ship/build_parts.sh` makes it.
 - What is below: `MAD2_D3D11_LIB` = a `d3d11` library with its `dxgi` beside it (DXVK's), nothing = Windows' own. `MAD2_D3D11_DEBUG=1` asks for Microsoft's checks, `MAD2_D3D11_DUMP=folder` writes the
   HLSL texts, `MAD2_D3D11_VKD3D=1` leaves Microsoft's compiler out.
 - Something it cannot do says so once in the log: `mad2-d3d11: not done: ...`.
+
+## FSR and XeSS (64-bit Windows program, renderer Direct3D 11)
+Both makers' libraries want Direct3D 12, so `source/d3d9on11/upscale.h` keeps a second device on the same card, four shared textures and a shared fence. The runtime
+(`source/runtime/native_upscale.h`) hands over the picture, its depth, the motion of what moved by itself and the matrix from this picture to the last; the upscaler takes the place of TAA and FSR 1.
+If anything is missing or fails, the game uses TAA (and FSR 1) and the log says why.
+- The libraries are not part of this project. The launcher downloads them from AMD's and Intel's own repositories when the player asks for it (fixed version, checked by SHA-256) into `upscalers/`.
+- Which FSR draws is up to AMD's library and the card; the log names it (`upscaler: FSR 3.1.5, 640x360 -> 1280x720` on a Radeon RX 6600 in Proton). XeSS is not tied to Intel cards (tried on the same Radeon).
+- `MAD2_UPSCALER=fsr|xess`, `MAD2_UPSCALER_DIR`. Tests: `MAD2_UPSCALER=copy` with `MAD2_UPSCALER_CHECK=1` (through Direct3D 12 and back, counts wrong pixels), `MAD2_UPSCALER_VIEW=1` (motion vectors),
+  `MAD2_UPSCALER_FLIP=1|2|3` and `MAD2_UPSCALER_BACKWARDS=1` (wrong on purpose: has to look worse).
+- Tried in Proton only, not on a real Windows PC.

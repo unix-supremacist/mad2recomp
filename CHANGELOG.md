@@ -1,5 +1,10 @@
 # Changes
 
+## Next
+
+- **FSR and XeSS** for the 64-bit Windows program with the renderer Direct3D 11: in the launcher's row **Anti-aliasing**, with **Render scale** for the quality. AMD's and Intel's files are not in the
+  package; the launcher downloads them from their makers when you press Enter on the row. Without them, or if they do not run, the game uses TAA. Tried in Proton only so far
+
 ## 1.0 beta 2 rc16
 
 - **Direct3D 11**: a new backend of our own (`source/d3d9on11/`) that draws the whole game with Direct3D 11, in the launcher's row **Renderer**. Windows: on Windows' own Direct3D 11 or on DXVK's, each with the

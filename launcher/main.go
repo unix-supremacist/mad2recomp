@@ -361,8 +361,14 @@ func (u *ui) value(row int) string {
 	case rQuality:
 		return qualityNames[c.Quality]
 	case rAA:
+		if s := u.missingUpscaler(rAA); s != nil {
+			return s.name + " (download)"
+		}
 		return aaModes[c.aaIndex()][1]
 	case rScale:
+		if n, ok := strings.CutPrefix(renderScales[c.scaleIndex()].name, "FSR "); ok && findUpscaler(aaModes[c.aaIndex()][0]) != nil {
+			return n
+		}
 		return renderScales[c.scaleIndex()].name
 	case rShaders:
 		if c.Shaders && c.Quality != len(qualityNames)-1 {
@@ -493,6 +499,10 @@ func (u *ui) adjust(row, dir int) {
 		c.Quality = wrap(c.Quality, len(qualityNames))
 	case rAA:
 		c.AA = aaModes[wrap(c.aaIndex(), len(aaModes))][0]
+		u.run.setStatus("")
+		if s := findUpscaler(c.AA); s != nil {
+			u.run.setStatus(s.hint(u.root, *c))
+		}
 	case rScale:
 		c.Scale = renderScales[wrap(c.scaleIndex(), len(renderScales))].percent
 	case rShaders:
@@ -831,6 +841,8 @@ func (u *ui) onKey(sc uint32) {
 	case scReturn, scKpEnter, scSpace:
 		if isButton(u.sel) {
 			u.activate(u.sel)
+		} else if s := u.missingUpscaler(u.sel); s != nil && !running {
+			u.getUpscaler(s)
 		} else if !running {
 			u.adjust(u.sel, 1)
 		}
@@ -875,6 +887,8 @@ func (u *ui) onClick(x, y float32) {
 	switch {
 	case isButton(row):
 		u.activate(row)
+	case x < valX0 && !running && u.missingUpscaler(row) != nil:
+		u.getUpscaler(u.missingUpscaler(row))
 	default:
 		if !running && x >= valX0 {
 			if x < (valX0+valX1)/2 {

@@ -18,6 +18,7 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | `android/lib/*/libdxvk_d3d9.so` | DXVK 2.5.3, changed (`tools/android/dxvk-2.5.3-android.patch`) | zlib |
 | `android/lib/*/libSDL3.so`, `android/classes.dex` | SDL 3.4.22 for Android | zlib |
 | `android/lib/*/libvkd3d-shader.so` | vkd3d 1.18 (source: dl.winehq.org/vkd3d/source; built by `tools/android/build_libs.sh`) | LGPL 2.1 or later |
+| `source/third_party/include/ffx` | headers of AMD's FidelityFX SDK 2.3.0 | MIT, in each file |
 | `tools/gfx/post.hlsl` (EASU, RCAS) | AMD FidelityFX Super Resolution 1 | MIT, `tools/gfx/LICENSE-FSR1.txt` |
 | `source/runtime/native_uifont.h` | DejaVu Sans, a part of its letters (`tools/content/make_ui_font.py`) | Bitstream Vera / DejaVu |
 | `source/runtime/native_lua_font.h` | DejaVu Sans Mono | Bitstream Vera / DejaVu |
@@ -39,3 +40,5 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 - `patches/`, only in the release downloads: differences to the game's files. They only work with the game, but contain pieces taken from it (demo levels, the
   costumes of the console versions, translated texts). The texts and voices of the Czech, Polish and Russian releases are not in any download: the launcher takes them from a copy of that release
 - function lists and declarations in `source/maps` and `source/overrides` describe the game's DLLs; they contain no code of it
+
+Not included: AMD's FSR and Intel's XeSS libraries. The launcher downloads them from their makers when the player asks for it; they keep their makers' licences, which are saved beside them in `upscalers/`.
