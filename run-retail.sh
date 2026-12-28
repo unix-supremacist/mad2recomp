@@ -47,7 +47,7 @@ if [ "${MAD2_NOVSYNC:-0}" = 1 ]; then
 fi
 LIBS=${MAD2_LIB_DIR:-$HERE/lib}          # MAD2_LIB_DIR: other libraries, for the 64-bit test program (tools/android/build_pc64.sh)
 export LD_LIBRARY_PATH="$LIBS" XDG_CACHE_HOME="$HERE/.cache"
-export MAD2_SDL_LIB="$LIBS/libSDL3.so.0" MAD2_DXVK_LIB="$LIBS/libdxvk_d3d9.so.0"
+export MAD2_SDL_LIB="$LIBS/libSDL3.so.0" MAD2_DXVK_LIB="${MAD2_DXVK_LIB:-$LIBS/libdxvk_d3d9.so.0}"
 export MAD2_NATIVE_D3DX_CTAB=1 MAD2_NATIVE_D3DX_SEMANTICS=1 MAD2_NATIVE_D3DX_COMPILER="$LIBS/libvkd3d-shader.so.1"
 
 # The game: MAD2_DEMO names the start program (that of the demo, without copy protection), MAD2_RETAIL the full game's DLLs and levels.

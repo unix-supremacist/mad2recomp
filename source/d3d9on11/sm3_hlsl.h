@@ -14,7 +14,7 @@ struct Sm3Info { bool pixel = false; uint32_t samplers = 0; uint8_t dim[16] = {}
 
 #define SM3_LINK "struct Link { float4 pos : SV_Position; float4 c0 : COLOR0; float4 c1 : COLOR1; float4 t0 : TEXCOORD0; float4 t1 : TEXCOORD1; float4 t2 : TEXCOORD2; float4 t3 : TEXCOORD3; " \
     "float4 t4 : TEXCOORD4; float4 t5 : TEXCOORD5; float4 t6 : TEXCOORD6; float4 t7 : TEXCOORD7; float4 t8 : TEXCOORD8; float4 t9 : TEXCOORD9; float4 fog : FOG0; };\n"
-#define SM3_CB_VS "cbuffer B0 : register(b0) { float4 c[256]; };\ncbuffer B1 : register(b1) { float4 half_pixel; int4 ic[16]; int4 bc[4]; };\n"
+#define SM3_CB_VS "cbuffer B0 : register(b0) { float4 c[256]; };\ncbuffer B1 : register(b1) { float4 half_pixel; int4 ic[16]; int4 bc[4]; float4 view; };\n"
 #define SM3_CB_PS "cbuffer B0 : register(b0) { float4 c[224]; };\ncbuffer B1 : register(b1) { float4 alpha_ref; float4 tfactor; int4 ic[16]; int4 bc[4]; };\n"
 
 class Sm3Hlsl {
