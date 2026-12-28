@@ -48,7 +48,7 @@ static void tp_begin(u32 p1) {
     for (int pass = 0; pass < 2 && !t; pass++) for (int i = 0; i < mad2_ch.n && !t; i++) { struct ch_one *o = &mad2_ch.c[i];
         if (o->kind != CH_PLAYER || o->a == p1 || !ch_isactor(o->a) || !strcmp(ch_name(rd32(o->a + CH_SCRIPT)), s1) || ch_in(mad2_tp.bad, mad2_tp.nbad, o->a)) continue;
         if (pass || !strcasecmp(o->name, mad2_tp.want)) t = o->a; }
-    if (!t) { tp_say("nobody else to play in this level"); mad2_tp.wait = 600; return; }
+    if (!t) { tp_say("nobody else to play in this level"); mad2_tp.wait = 180; return; }
     if (ch_state(t) < 3) ch_remove(t);
     ch_assign(t + CH_CTRL, mad2_tp.c2); mad2_tp.t = t; mad2_tp.frames = 120; mad2_tp.good = 0; mad2_tp_who = t;
     memcpy(mad2_tp.origin, xrc_mem + t + CH_ORIGIN, 64); mad2_tp.moved = 1; float m[16]; tp_beside((float *)(xrc_mem + p1 + CH_WORLD), m); memcpy(xrc_mem + t + CH_ORIGIN, m, 64);
@@ -56,22 +56,23 @@ static void tp_begin(u32 p1) {
 }
 static void tp_end(void) { u32 t = mad2_tp.t; tp_origin(); if (t && ch_isactor(t)) { if (ch_state(t) < 3) ch_remove(t); ch_assign(t + CH_CTRL, 0); } tp_forget(30); }
 static void mad2_tp_service(XCtx *c) {      /* before every handleEvents of the main loop, behind mad2_ch_service */
+    { static double off = -1; if (off < 0) { const char *e = getenv("MAD2_TWO_OFF"); off = e ? atof(e) : 1e9; } if (mad2_game_clock > off) { off = 1e9; mad2_tp.on = 0; } }      /* test */
     static int env; if (!env) { env = 1; const char *e = getenv("MAD2_TWO"); mad2_tp.lg = getenv("MAD2_TWO_LOG") != 0; if (getenv("MAD2_TWO_PADS")) mad2_tp_pads = atoi(getenv("MAD2_TWO_PADS")); if (getenv("MAD2_TWO_LEASH")) mad2_tp.leash = (float)atof(getenv("MAD2_TWO_LEASH")); if (e && *e && *e != '0') { snprintf(mad2_tp.want, sizeof mad2_tp.want, "%s", e); mad2_tp.on = 1; } }
     { static double at = -1; static char who[48]; if (at < 0) { at = 1e9; const char *e = getenv("MAD2_TWO_TAKE"); if (e) sscanf(e, "%lf:%47s", &at, who); } if (mad2_game_clock > at) { at = 1e9; for (int i = 0; i < mad2_ch.n; i++) if (!strcasecmp(mad2_ch.c[i].name, who)) { mad2_ch.req_a = mad2_ch.c[i].a; mad2_ch.req = CHR_ACTOR; } } }      /* test: MAD2_TWO_TAKE=SEC:NAME, the first player becomes that one */
     if (!mad2_tp.on && !mad2_tp.t && !mad2_tp.mapped && !mad2_tp_index) return;
     mad2_ch.used = 1; if (!mad2_ch.ready || !mad2_place_mgr) return;
     ch_sp = (c->esp - 0x800) & ~15u;
-    if (mad2_tp.loads != (unsigned)mad2_cv_loads || mad2_tp.mgr != mad2_place_mgr) { mad2_tp.loads = (unsigned)mad2_cv_loads; mad2_tp.mgr = mad2_place_mgr; tp_forget(90); mad2_tp.nbad = 0; mad2_tp.last1 = 0; mad2_tp.msg[0] = 0; return; }      /* another level: nothing of the old one may be touched */
+    if (mad2_tp.loads != (unsigned)mad2_cv_loads || mad2_tp.mgr != mad2_place_mgr) { mad2_tp.loads = (unsigned)mad2_cv_loads; mad2_tp.mgr = mad2_place_mgr; tp_forget(90); mad2_tp.nbad = 0; mad2_tp.last1 = 0; mad2_tp.msg[0] = 0; mad2_tp_index = 0; if (mad2_tp.c1) tp_own(0); return; }      /* another level: nothing of the old one may be touched */
     static u32 seen; if (seen == t60_ticks) return; seen = t60_ticks;
     if (!mad2_tp.var) { const char *S = "ScriptInfoLib.dll"; mad2_tp.f1 = mad2_oob_export(S, "?getController1ToVariant@ScriptController@TFBScriptInfo@Gap@@ABEPBVigMetaObject@Core@3@AAVScriptVariant@23@@Z"); mad2_tp.f2 = mad2_oob_export(S, "?getController2ToVariant@ScriptController@TFBScriptInfo@Gap@@ABEPBVigMetaObject@Core@3@AAVScriptVariant@23@@Z");
         mad2_tp.vk = mad2_oob_export("igDisplay.dll", "??_7igWin32KeyboardMouseController@Display@Gap@@6B@"); mad2_tp.vu = mad2_oob_export("igDisplay.dll", "??_7igWin32UnifiedController@Display@Gap@@6B@");
         if (!mad2_tp.f1 || !mad2_tp.f2 || !(mad2_tp.var = guest_try_alloc(32))) { mad2_tp.on = 0; tp_say("not available with this version of the game"); return; } }
     if (!mad2_tp.on) { if (mad2_tp.t) { tp_end(); tp_say("the second player has left"); } tp_own(0); if (mad2_tp.mapped) { wr32(TP_MAPPING + 4, (u32)mad2_tp.oldmap); mad2_tp.mapped = 0; } mad2_tp_index = 0; return; }
-    { s32 m = (s32)rd32(TP_MAPPING + 4); if (m < 0 || m > 3 || m == (s32)rd32(TP_MAPPING)) { if (!mad2_tp.mapped) { mad2_tp.oldmap = m; mad2_tp.mapped = 1; } wr32(TP_MAPPING + 4, rd32(TP_MAPPING) == 1 ? 0 : 1); } mad2_tp_index = 1; }
+    { s32 m = (s32)rd32(TP_MAPPING + 4); if (m < 0 || m > 3 || m == (s32)rd32(TP_MAPPING)) { if (!mad2_tp.mapped) { mad2_tp.oldmap = m; mad2_tp.mapped = 1; } wr32(TP_MAPPING + 4, rd32(TP_MAPPING) == 1 ? 0 : 1); } }
     mad2_tp.c1 = tp_controller(mad2_tp.f1); mad2_tp.c2 = tp_controller(mad2_tp.f2);
     static int told; if (!told) { told = 1; fprintf(stderr, "mad2-two: numbers %d %d %d %d, controllers %08x %08x\n", (int)rd32(TP_MAPPING), (int)rd32(TP_MAPPING + 4), (int)rd32(TP_MAPPING + 8), (int)rd32(TP_MAPPING + 12), mad2_tp.c1, mad2_tp.c2); }
     if (!mad2_tp.c2 || mad2_tp.c2 == mad2_tp.c1) { static int s; if (!s++) tp_say("the game has no second controller"); return; }
-    tp_own(1);
+    { int split = mad2_tp.t && !mad2_tp.moved && mad2_in_play(); static int was; if (split != was && mad2_tp.lg) fprintf(stderr, "mad2-two: controls %s\n", split ? "apart" : "together"); was = split; mad2_tp_index = split; tp_own(split); }      /* menus, scenes and levels without a second one belong to whichever device is used */
     u32 t = mad2_tp.t, p1 = ch_player(); if (t && !ch_isactor(t)) { tp_forget(60); t = 0; }
     static int beat; if (mad2_tp.lg && ++beat % 60 == 0) { float *a = p1 ? ob_at(p1) : 0, *b = t ? ob_at(t) : 0; fprintf(stderr, "mad2-two: one %s %.2f %.2f %.2f c%d | two %s state %d %.2f %.2f %.2f c%d\n", p1 ? ch_name(p1) : "-", a ? a[0] : 0, a ? a[1] : 0, a ? a[2] : 0, p1 ? rd32(p1 + CH_CTRL) == mad2_tp.c1 ? 1 : rd32(p1 + CH_CTRL) == mad2_tp.c2 ? 2 : 0 : -1,
         t ? ch_name(t) : "-", t ? ch_state(t) : -1, b ? b[0] : 0, b ? b[1] : 0, b ? b[2] : 0, t ? rd32(t + CH_CTRL) == mad2_tp.c1 ? 1 : rd32(t + CH_CTRL) == mad2_tp.c2 ? 2 : 0 : -1); }
@@ -79,8 +80,13 @@ static void mad2_tp_service(XCtx *c) {      /* before every handleEvents of the 
     if (!t) { if (mad2_tp.wait > 0) mad2_tp.wait--; else if (p1 && !ch_p.t && ch_state(p1) == 0 && rd32(p1 + CH_BODY) && mad2_in_play()) tp_begin(p1); return; }
     int st = ch_state(t);
     if (mad2_tp.again) { mad2_tp.again = 0; if (mad2_tp.want[0] && strcasecmp(mad2_tp.want, ch_name(t))) { tp_end(); return; } }      /* another one is wanted */
-    if (!p1 && st < 2 && mad2_in_play()) {      /* the first player took this very character (totem): it is theirs now, and somebody else joins */
-        if (++mad2_tp.off1 >= 8) { tp_origin(); ch_assign(t + CH_CTRL, mad2_tp.c1); tp_say("%s is the first player now", ch_name(t)); tp_forget(90); } return; }
+    /* The totem takes the first one away while its menu is open: nothing to do then. Only when this very character was started anew (taken away and back, another body, another place, controller 1) it is the first player's from now on, and somebody else joins. */
+    static u32 body; static float at[3]; static int taken; float *now = ob_at(t); int fresh = body && st < 2 && ((rd32(t + CH_BODY) && rd32(t + CH_BODY) != body) || fabsf(now[0] - at[0]) + fabsf(now[1] - at[1]) + fabsf(now[2] - at[2]) > 4 || rd32(t + CH_CTRL) == mad2_tp.c1);
+    static int steady; if (mad2_tp.moved) { taken = steady = 0; body = 0; } else if ((fresh || st >= 2) && !taken) { taken = 1; if (mad2_tp.lg) fprintf(stderr, "mad2-two: %s started anew? first %s, state %d\n", ch_name(t), p1 ? ch_name(p1) : "-", st); }
+    steady = p1 ? steady + 1 : 0;      /* in between somebody may be "the player" for a moment */
+    if (!p1) { if (taken && st < 2 && ++mad2_tp.off1 >= 8) { taken = 0; body = 0; ch_assign(t + CH_CTRL, mad2_tp.c1); tp_say("%s is the first player now", ch_name(t)); tp_forget(90); return; } if (!taken) memcpy(at, now, 12); if (st < 2) return; }
+    else if (steady > 30 && !mad2_tp.moved) { taken = 0; body = st < 2 ? rd32(t + CH_BODY) : 0; memcpy(at, now, 12); }
+    else if (!taken) memcpy(at, now, 12);
     mad2_tp.off1 = 0;
     if (rd32(t + CH_CTRL) == mad2_tp.c1) ch_assign(t + CH_CTRL, mad2_tp.c2);
     if (mad2_tp.moved) {      /* starting: alive with a body for ten ticks */
