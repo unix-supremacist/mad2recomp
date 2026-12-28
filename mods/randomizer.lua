@@ -16,6 +16,7 @@ local cfg = settings.load("randomizer.cfg", { on = true, seed = 0, levels = true
 
 local run, pending, notice      -- the round that is played, what the level that comes needs to know, a line on the screen
 local level = "title"
+local arcade = false            -- Volcano Rave as a mini-game: it is not mixed, and leaving it finishes nothing
 local spoiler = false
 local function say(text, sub) notice = { text = text, sub = sub, long = 7000, till = modloader.time_ms() + 7000 } end
 local COURSE = { ["title_master.ai"] = "title", ["pausecontroller.ai"] = "pause", ["videooptions_pc.ai"] = "pause", ["map_level_node.ai"] = "map" }
@@ -84,12 +85,17 @@ local function new_game() return (vars.get("Last Loaded Level") or 0) == 0 end
 local function request(to, from, script, actor)
     local by = COURSE[script:lower()]
     pending = nil
-    if by == "pause" then return end      -- Restart, out to the map or the title: as asked
+    if arcade and by ~= "title" then return end
+    if by == "pause" then      -- Restart, out to the map or the title: as asked. But who quits a mini-game that has the place of a story level goes on with the story
+        local c = R.unit(from); if not (run and c and R.KIND[c] == "mini" and R.KIND[run.slot[c]] == "story" and to:lower() == "title") then return end
+    end
     if by == "title" then
+        arcade = false
         local menu = vars.get("Minigame Launch Mode") == 1
         if menu then
             run = read_run(modloader.save_slot())
             if not run or vars.get("Tournament Mode Active") ~= 0 or (vars.get("Mad1_Mode") or 0) ~= 0 or not R.unit(to) then return end
+            if R.KIND[R.unit(to)] ~= "mini" then arcade = true; return end
         elseif new_game() and R.unit(to) == "IslandFever" then
             local slot = modloader.save_slot()
             run = read_run(slot) or cfg.on and begin() or nil      -- (it has a file already: begun, but left before the game saved for the first time)
@@ -121,7 +127,7 @@ end
 ---------------------------------------------------------------- a level begins, none of its scripts has run
 local function start(name)
     level = name
-    if not run then return end
+    if not run or arcade then return end
     local c, p = R.unit(level), pending; pending = nil
     if run.at and run.at ~= "Waterhole" and (c ~= run.at or p) then finished(run.at) end
     if run.at == "Waterhole" and (c ~= "Waterhole" or p) then      -- what the Watering Hole has come to
@@ -175,24 +181,24 @@ function mod.page_render(ui)
     if cfg.on then
         cfg.seed = ui.prop_int_row("Seed (0 = another one every time)", cfg.seed, 0, 999999, 1)
         cfg.levels = ui.checkbox_row("Levels", cfg.levels)
-        if cfg.levels then cfg.minigames = ui.checkbox_row("Mini-games in the story, story in the mini-game menu", cfg.minigames) end
+        if cfg.levels then cfg.minigames = ui.checkbox_row("Mini-games mixed with the story", cfg.minigames) end
         cfg.coins = ui.checkbox_row("Coins change places within their level", cfg.coins or cfg.monkeys)
         if cfg.coins then cfg.monkeys = ui.checkbox_row("Monkeys and coins trade places", cfg.monkeys) else cfg.monkeys = false end
-        cfg.enemies = ui.checkbox_row("Crocodiles and lions of the Watering Hole trade places", cfg.enemies)
+        cfg.enemies = ui.checkbox_row("Watering Hole: crocodiles and lions too", cfg.enemies)
     end
-    cfg.notice = ui.checkbox_row("Say at the start of a level whose place it has", cfg.notice)
+    cfg.notice = ui.checkbox_row("Tell me where I am at the start", cfg.notice)
     settings.keep(cfg)
     ui.section("This game")
     if not run then ui.hint("Not randomized."); return end
     local n, all = 0, 0; for _, u in ipairs(R.UNITS) do if u[3] == "story" then all = all + 1; if run.done[u[1]] then n = n + 1 end end end
     ui.label_wrap(string.format("Seed %d, %d of %d places of the story finished", run.seed, n, all), 24, 0xFFB0FFB0)
     ui.hint("Lost? The pause menu leads to the map, and the map to every level you have been to. From here you can also go to those that the map does not have.", 50)
-    spoiler = ui.checkbox_row("Show the whole route (spoiler)", spoiler)
+    spoiler = ui.checkbox_row("Show the whole route (spoilers)", spoiler)
     for _, u in ipairs(R.UNITS) do
         local c = run.map[u[1]]
         if spoiler or run.seen[c] then
             ui.row(26, 3); ui.label(u[2]); ui.label_colored(R.NAME[c], run.done[u[1]] and 0xFFB0FFB0 or 0xFFFFFFFF)
-            if run.seen[c] and u[3] == "story" then if ui.button("Go there") then pending = {}; mode(c); modloader.change_level(c) end else ui.label(run.seen[c] and "" or "not seen yet") end
+            if run.seen[c] and u[3] == "story" and level:lower() ~= "title" then if ui.button("Go there") then pending = {}; mode(c); modloader.change_level(c) end else ui.label(run.seen[c] and "" or "not seen yet") end
         end
     end
 end

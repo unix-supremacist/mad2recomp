@@ -23,6 +23,7 @@ The shipped mods replace the features that used to live inside the C overlay:
 | `mods/igt_timer.lua` | IGT timer mod port: IGT/RTA/Playtime HUD, persistence, F9 / START+BACK reset, settings page |
 | `mods/input_display.lua` + `mods/assets/input_display/*.bmp` | Input display mod port: Xbox icon HUD, d-pad dot, stick indicators, L3/R3 badges, settings page |
 | `mods/chaos.lua` + `mods/lib/world_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Chaos Mode: every few seconds something happens to the picture (38 filters), the controls, the world or, with the shuffle mods on, to textures, texts and sounds; names on the screen, how often for each, your own jumpscare pictures (config `mods/data/chaos.cfg`) |
+| `mods/randomizer.lua` + `mods/lib/route.lua` | Randomizer: the levels of a new game change places, and the coins and monkeys inside them (config `mods/data/randomizer.cfg`; see below) |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
 | `mods/texture_shuffle.lua` | Texture Shuffle: the pictures on scenery and models change places; menus, letters, button icons and effects keep theirs (config `mods/data/texture_shuffle.cfg`) |
 | `mods/text_sound_shuffle.lua` | Text and Sound Shuffle: the game's texts, voice lines, sound effects and music change places, each on its own switch, from all languages if wanted (config `mods/data/text_sound_shuffle.cfg`) |
@@ -131,6 +132,15 @@ run on the render thread during `on_frame`, before mod `on_frame` callbacks:
 |---|---|---|
 | `file_open` | normalized guest path string | `CreateFileA/W` hook (all asset/save opens) |
 | `file_delete` | normalized guest path string | `DeleteFileA` hook (save deletions) |
+| `save_new` | number of the slot (0 to 3) | the title writes the empty save of a new game |
+| `save_write` | number of the slot | the game has written a save |
+
+Two events come at once, in the middle of the game's step, and not with the next picture:
+
+| Event | Arguments | What for |
+|---|---|---|
+| `level_request` | `to, from, script, actor` | A script asks for another level. Return the name of a level and that one is loaded instead; return nothing and it stays as asked. `script` is empty when a mod asked |
+| `level_start` | `level` | The objects of a new level are there, but none is awake yet: the moment for `objects.shuffle` and `vars.set`. Also after a Restart |
 
 ```lua
 local tok = modloader.on("file_open", function(path)
@@ -171,6 +181,8 @@ in every mod (`mem` etc. are the same tables as `modloader.mem` etc.).
 | `modloader.pack_ids(pack)` | Table id → `true` of the sounds in a level's `.arc` (the ids are the hashes of their names) |
 | `modloader.time_ms()` | Monotonic milliseconds (integer) |
 | `modloader.save_dir()` | The game save directory (honours `MAD2_SAVE_DIR` / `MAD2_GAME_DIR`) |
+| `modloader.save_slot()` | The slot that is being played (0 to 3), or `nil` |
+| `modloader.change_level(name[, true])` | Loads a level. With `true`, `level_request` is sent first, as if a script had asked |
 | `modloader.crc32(string)` | Standard CRC-32/IEEE (final XOR included) |
 | `modloader.on(event, fn[, persistent])` | Subscribe to an engine or custom event; returns a handle (or `nil` if full) |
 | `modloader.in_play()` | True while a level is really played: no title, menu, pause or scene |
@@ -294,6 +306,21 @@ on first draw and recreated automatically after a device reset.
 `sound.load(path)` loads a .wav with 8 or 16 bits (relative paths as in `gfx.load`), returns a handle or `nil`; at most 32. `sound.play(handle[, volume])`
 plays it once over the game's own sound, as loud as the sound effects are set, up to 11 at once.
 
+### vars — variables of the game's scripts
+The whole numbers that the scripts share, by the names they have there (`"Waterhole_Complete"`, `"start_point"`).
+
+| Function | What it does |
+|---|---|
+| `vars.get(name)` | The value, or `nil` when there is none of that name now |
+| `vars.set(name, n)` | Sets it; `false` when there is none. Whatever is part of a save is saved with the next one |
+
+### objects — the things standing in a level
+
+| Function | What it does |
+|---|---|
+| `objects.shuffle(seed, groups)` | For `level_start`. Each group is a script name or a list of them, and its objects trade places: `{ { "Generic_Coin.ai", "MonkeyPickup.ai" }, "Crocodile.ai" }`. The same seed gives the same places in the same level. What a script has to wake, what hangs or dives, and what stands far from everything else stays where it is |
+| `objects.remove(name)` | Takes an object out of the level |
+
 ### achievements — achievements of a mod
 They stand in the list of the recomp menu beside the game's own, give the same notice, and are kept in the same file (`achievements.txt` beside the saves), also while the mod is off.
 
@@ -304,6 +331,7 @@ They stand in the list of the recomp menu beside the game's own, give the same n
 | `achievements.progress(id [, n])` | Sets how many there are now, unlocks at `want`; returns the number, also after a restart of the game |
 | `achievements.get(id)` | `id, name, text, points, have, want`, and `unlocked` (seconds since 1970) or nil. The game's own too |
 | `achievements.list()` | All ids |
+| `achievements.finished(id)` | Unlocks one of the game's own for a finished level. Only in a randomized save, where the game's flags do not tell what was played |
 
 ```lua
 achievements.define{ id = "my_mod.hopper", name = "Hopper", text = "Jump 100 times.", points = 5, want = 100 }
@@ -355,6 +383,8 @@ convenience in `ui`, but `hud` uses alpha as given).
 | `hud.image(tex, x, y, w, h, tint)` | Draw texture handle modulated by `tint` (`0xFFFFFFFF` = full, `0x64646464` = dim) |
 | `hud.text(x, y, text, color[, scale[, outline]])` | Draw ASCII text with the built-in 8×12 bitmap font; `scale` default 2 (=16×24 px glyphs), `outline` default true (black 4-way outline) |
 | `hud.text_width(text[, scale])` | Width in pixels |
+| `hud.write(x, y, text, color[, big])` | Text in the smooth letters of the recomp menu, which grow with the picture; `big` for a heading |
+| `hud.write_size(text[, big])` | Its width and height in pixels |
 
 ### ui — Nuklear page widgets (inside a page `render(ui)`)
 
@@ -439,6 +469,21 @@ Test aid: "One after the other instead of by chance" goes through all of them in
 Jumpscares show a picture of the player's own from `mods/data/jumpscares` (.bmp, 0.5 to 1.5 seconds) and play the .wav of the same name
 or, for one without, any .wav that has no picture; none come with the release.
 Controls reach the controller, the keyboard as controller, and the game's own keys and mouse when those are played with.
+
+## Randomizer (`mods/randomizer.lua`, 2026-12-28)
+
+It works on **new games**: switch it on in the recomp menu (`), page Randomizer, then start one. The drawing belongs to that save (`save_gameN.randomizer`
+beside it), so ordinary saves next to it stay ordinary, and a randomized one goes on as it was drawn, whatever the settings say later. With the mod
+off, such a save is an ordinary one that has got as far as its flags say.
+
+- **Levels.** The story has 17 places and the arcade 8, and any level can have any place. Finishing the level in a place leads to where the story would have gone from there.
+  A mini-game in the story counts as finished when you leave it ("Exit Minigame" or its own end); a story level in the arcade is played as in the story.
+- Two rules keep every round possible: enough monkeys for the door that asks for 60 can be reached, and Dam Busters' place does not hold Fix the Plane or the Watering Hole.
+- **The map** shows the levels you have been to. The page of the mod lists them with their places, and can show the whole route.
+- **Coins and monkeys** trade places inside their level, the same way each time it is loaded. Monkeys that dive or hang and those a script brings stay.
+- **Crocodiles and lions** of the Watering Hole trade places too, if switched on.
+- Achievements for finished levels count for the level that was really played.
+- `lua5.4 tools/test/route_test.lua` plays thousands of rounds without the game and fails if one cannot be finished.
 
 ## Texture Shuffle (`mods/texture_shuffle.lua`, 2026-12-26)
 Page "Texture Shuffle": scenery, models, and "mix" (one pot for both); "Shuffle again" deals anew, switching off puts everything back.

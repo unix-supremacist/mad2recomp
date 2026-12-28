@@ -1,5 +1,12 @@
 # Changes
 
+## 1.0 beta 2 rc10
+
+- **New mod Randomizer.** Any level can be anywhere, mini-games in the story and story levels in the arcade included. It is drawn when a new game begins and belongs to that save; every drawing can be finished. Coins and
+  monkeys trade places inside their level, and if you like the crocodiles and lions of the Watering Hole too. Recomp menu (`), page Randomizer: switch it on and start a new game. The map shows where you have been, and the page
+  can show the whole route. See docs/MODS.md
+- For mods: `vars` (the scripts' variables), `objects.shuffle` and `objects.remove`, the events `level_request`, `level_start`, `save_new` and `save_write`, `modloader.change_level`, `modloader.save_slot`, and smooth letters with `hud.write`
+
 ## 1.0 beta 2 rc9
 
 - **Achievements**, 82 of them: the 49 of the console game under their own names, and 33 more from the RetroAchievements set for the PS2 game (without the ones both have). A notice at the top of the picture, and a list with
