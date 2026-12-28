@@ -1,5 +1,13 @@
 # Changes
 
+## 1.0 beta 2 rc15
+
+- **Android: the launcher makes the app**, on Linux and on Windows, without any other program: page **Android phone**. It is made on your PC from your own game; the launcher then copies app and game to the phone over the cable (for that it needs
+  Google's adb, the page says where to get it). A phone with Android 10 or newer, 64-bit ARM and Vulkan 1.3
+- **Android: touch controls**, with only the buttons the game uses: a stick that appears under the left thumb, the camera under the right one, A B X Y, LB, D-pad and Start; SEL opens the achievements, MENU the recomp menu. They go away while a controller is used
+- **Android: a page Settings in the recomp menu** (MENU): size of the picture, upscaling, anti-aliasing, shaders, shadows, distances, pictures a second, and how large and how solid the touch controls are
+- The recomp menu and the achievements work with fingers: tap, drag, and the phone's Back closes them
+
 ## 1.0 beta 2 rc14
 
 - **TAA is much sharper while you move.** It only knew that the camera turned, not that it walked, so the ground and the grass smeared. Now it knows both

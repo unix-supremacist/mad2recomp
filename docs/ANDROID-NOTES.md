@@ -3,16 +3,24 @@
 State: the game runs in Google's Android emulator (Android 16 image), as x86-64 and as the ARM64 build phones use: title screen 60 fps, Waterhole.
 **Runs on a real phone since 2026-12-25**: Pixel 10 Pro XL (Android 17, PowerVR DXT-48-1536, Vulkan 1.4). 60 fps (the cap) in Island Fever and first-game golf at 720 lines;
 without the cap 70 at 1080 lines and 51 at the full 1344 (Island Fever), 120 (the screen's limit) in Waterhole's first scene at 720. Pictures right, Home and back in a level works, 1.05 GB of memory.
-Tried with a scripted pad only, not yet with a real controller, saves, or for longer than two minutes.
+That was with a scripted pad, not longer than two minutes.
 
 ## Making and installing it
-1. Android SDK with NDK, build-tools, a platform and platform-tools, and Java. `ANDROID_HOME` names the SDK's folder (`~/Android/Sdk` is found by itself).
-2. `launcher/mad2launcher --build --android` makes `bin/mad2.apk` from the player's own game, like the PC program (own objects in `build/obj-android-*`).
-   `--abi x86_64` makes one for the emulator (`bin/mad2-emulator.apk`; the emulator also runs the ARM one). The app contains translated code of the game: like the PC program it is made at home and not given away.
-3. Phone: Android 10 or newer, 64-bit ARM, Vulkan 1.3, USB debugging on. `launcher/mad2launcher --phone` installs the app and copies the installed game
-   (the Game folder must be an install made by the launcher), the launcher's game settings and the first game's minigames. Again = only what changed.
+1. In the launcher: install the game, then the page **Android phone**, **Make the app** (or `mad2launcher --build --android`). It makes `bin/mad2.apk` from the player's own game, like the PC program (own objects in
+   `build/obj-android-*`). Nothing else has to be installed: the packages' `toolchain/` holds the compiler and the parts of Android's system library it needs (`tools/ship/android_sysroot.sh`), and the launcher puts
+   the app together and signs it itself (`launcher/apk.go`). From the source tree without that folder the Android SDK with NDK is used (`ANDROID_HOME`, or `~/Android/Sdk`).
+   The app contains translated code of the game: it is made at home and not given away. `--abi x86_64` makes one for the emulator (needs the SDK; the emulator also runs the ARM one).
+2. The signing key is `android-key.pem` in the launcher's settings folder. Android only updates an app that has the same key: keep the file. With another key the app has to be uninstalled first, **and that deletes the saves**.
+3. Phone: Android 10 or newer, 64-bit ARM, Vulkan 1.3, USB debugging on. **Send app and game** (or `mad2launcher --phone`) installs the app and copies the installed game (the Game folder must be an install made by the
+   launcher), the launcher's game settings and the first game's minigames. Again = only what changed. It needs Google's `adb` (platform-tools), which is not ours to hand out; the page says where it is found and takes its folder.
    Saved games on the phone are never touched by that, but **uninstalling the app deletes the copied game and the saves** (Android removes the app's folder).
-4. A controller is needed: there are no touch controls.
+
+## Playing without a controller
+Touch controls (`source/runtime/native_touch.h`): the left part of the screen is a stick that appears where the thumb lands, the free right part turns the camera the same way; A B X Y, LB, D-pad, Start. LT, RT and RB are left out because
+the game has no use for them (only the cheat Free Camera and the debug camera, LT + RT + A, need a controller). **SEL** opens the achievements, **MENU** the recomp menu; tap and drag work in both, "Back to the game", "Close" or the phone's
+Back leave them. The controls hide while a controller is used and come back with a touch.
+**MENU, page Settings** (`native_settings.h`) has what the launcher offers on a PC. It writes `my-settings.txt` at once; what is about the picture counts from the next start, the touch controls change immediately.
+On a PC: `MAD2_TOUCH=1` shows the controls, `MAD2_TOUCH_SIZE` (percent), `MAD2_TOUCH_ALPHA` (percent), `MAD2_TOUCH_SCRIPT` plays fingers for tests, `MAD2_SETTINGS_FILE=file` shows the page.
 
 On the phone everything is in `Android/data/recomp.mad2/files`: `game/`, `override/`, `extra/`, `saves/`, `mods/`, `mad2.log`, `settings.txt` (written by the launcher,
 NAME=value, the runtime's usual names) and `my-settings.txt` (yours, wins). Useful there: `MAD2_ANDROID_LINES=1080` (height of the picture, 720 unless set; the width follows
@@ -47,7 +55,6 @@ What the first real phone needed (all in `dxvk-2.5.3-android.patch`, except the 
 - Its screen shows 120 pictures a second, the game's physics are made for 60: `MAD2_FPS_LIMIT=60` unless set (0 = no cap).
 Measuring: the manifest allows Android's profiler (`profileable`): `adb shell simpleperf record --app recomp.mad2 --trace-offcpu -e cpu-clock --call-graph fp --duration 5 -o /data/local/tmp/p.data`.
 
-## Missing
-Touch controls (so nothing after "Press Start" without a controller or keyboard), a settings screen on the phone. Movies: the PC's code is in the app, not tried on a phone yet.
-Tested in the emulator only: title, menus and saving by a scripted pad, New Game into Island Fever, Waterhole, going to the background and back (title screen).
-Not tested on Android at all: a real controller.
+## Tested and not tested
+In the emulator with real touches (rc15): the opening movies and skipping them, title, a new game with its save, pause page, achievements, Settings, first scene of Waterhole. Fingers for walking, camera and jumping: on the PC with `MAD2_TOUCH_SCRIPT`.
+Not yet: touch and the app made with the launcher's own compiler on a real phone, a real controller, long play.
