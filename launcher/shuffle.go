@@ -47,6 +47,20 @@ var shuffleBoards = []struct {
 	x, z         float64
 }{{"Pool", "", 51, -1592}, {"Tiki", "T", 60037, -1592}, {"Ice", "I", 120052, -1592}}
 
+// figureLine: actor a stays awake at a place of its own below everything, seen from everywhere, for the runtime to put anywhere: figure k. host = an actor that behaves like that.
+func figureLine(l *gLevel, d []byte, host, a, k int) string {
+	copy(d[a+0x114:a+0x120], d[host+0x114:host+0x120])
+	pu32(d, a+0x124, 0xff808080)
+	pu32(d, a+0x128, int(math.Float32bits(20000))) // seen up to this distance; 0 and 1.0, as these actors have it, = never
+	pu32(d, a+0x12c, 0)
+	copy(d[a+0x130:a+0x138], d[host+0x130:host+0x138])
+	from, to := l.ptr(host+0x148), l.ptr(a+0x148)
+	copy(d[to+8:to+l.osize(to)], d[from+8:from+l.osize(from)])
+	at := vec3{3*float64(k) + .0317, .0173 - 290, .0419}
+	pv3(d, a+0x50, at)
+	return fmt.Sprintf("K %d %.9g %.9g %.9g", k, at[0], at[1], at[2])
+}
+
 func (g *golfDonor) shuffleKit(raw []byte, tex map[string]*rgba, act map[string]int) (lines []string) {
 	l, d := g.l, g.d
 	host := act["Coin_Simple_S_0"] // its model shows the kit; Platform's is never drawn
@@ -163,16 +177,7 @@ func (g *golfDonor) shuffleKit(raw []byte, tex map[string]*rgba, act map[string]
 		} else {
 			k = 14 + i - len(shuffleActors)
 		}
-		copy(d[a+0x114:a+0x120], d[host+0x114:host+0x120])
-		pu32(d, a+0x124, 0xff808080)
-		pu32(d, a+0x128, int(math.Float32bits(20000))) // seen up to this distance; 0 and 1.0, as these actors have it, = never
-		pu32(d, a+0x12c, 0)
-		copy(d[a+0x130:a+0x138], d[host+0x130:host+0x138])
-		from, to := l.ptr(host+0x148), l.ptr(a+0x148)
-		copy(d[to+8:to+l.osize(to)], d[from+8:from+l.osize(from)])
-		at := vec3{3*float64(k) + .0317, .0173 - 290, .0419}
-		pv3(d, a+0x50, at)
-		lines = append(lines, fmt.Sprintf("K %d %.9g %.9g %.9g", k, at[0], at[1], at[2]))
+		lines = append(lines, figureLine(l, d, host, a, k))
 		k++
 	}
 	return

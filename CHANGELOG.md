@@ -1,5 +1,9 @@
 # Changes
 
+## 1.0 beta 2 rc11
+
+- The first game's story levels: Alex, Marty, Gloria and Melman are Madagascar 2's in the scenes as well, moving as the first game's do. The levels are converted once more on the first start
+
 ## 1.0 beta 2 rc10
 
 - **New mod Randomizer.** Any level can be anywhere, mini-games in the story and story levels in the arcade included. It is drawn when a new game begins and belongs to that save; every drawing can be finished. Coins and

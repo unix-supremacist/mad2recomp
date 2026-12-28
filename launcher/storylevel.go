@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	storyVersion = 12 // raise it when the result changes: it is made again
+	storyVersion = 13 // raise it when the result changes: it is made again
 	storyBase    = "Content/Streams/win/Waterhole.bld"
 	storyLeast   = 150 // triangles; smaller areas are leftovers of cutscenes
 )
@@ -1179,6 +1179,13 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 	for _, a := range l.find("TFBGrassStaticParamsAttr") { // grass that grows without a mesh
 		if v := l.ptr(a + 0x10); v != 0 && l.class(v) == "igShaderConstantVector" {
 			pv3(d, v+0x20, vec3{3000, -2000, 3000})
+		}
+	}
+	if host := act["Coin_Simple_S_0"]; lv.play() && host != 0 { // the friends in the scenes: doubles, figures 0 to 3 (mp_friends in native_mad1play.h)
+		for k, n := range shuffleRiders {
+			if a := act[n]; a != 0 {
+				lines = append(lines, figureLine(l, d, host, a, k))
+			}
 		}
 	}
 	storyStart(l, d, who, point)

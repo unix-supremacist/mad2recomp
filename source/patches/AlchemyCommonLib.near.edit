@@ -1,0 +1,9 @@
+# Figures nearer than 15 feet to the camera turn see-through, except under this engine's own cutscene cameras. The first game's scenes have cameras of their own: there nobody fades (mp_friends in source/runtime/native_mad1play.h).
+file page_3c00.c
+<<<<
+    /* 3c006264 test test dl, 0x40 */
+====
+    { extern int mad2_mp_opaque __attribute__((weak));
+    if (&mad2_mp_opaque && mad2_mp_opaque) goto L_3c006377; }
+    /* 3c006264 test test dl, 0x40 */
+>>>>
