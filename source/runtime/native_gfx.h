@@ -28,10 +28,10 @@ typedef struct { u32 tex, surf; int w, h; } GfxRT;
 static struct {
     int init, on, failed;
     int day_cur; double day_from, day_last;         /* see GFX_DAY */
-    int msaa, fxaa, taa, look, want_msaa; float scale, sharpen, la[7], want_scale;
+    int msaa, fxaa, taa, look, want_msaa; float scale, sharpen, la[7], want_scale; int up, up_drew;      /* up: Mad2Upscale.kind, see native_upscale.h; up_drew: its picture is the last one */
     u32 dev, bb, bbds; int w, h, rw, rh;             /* back buffer size, world size */
     u32 msrt, ds, dstex, fmt, block, made, vs, ps[GFX_NPS];      /* made: the device the programs belong to */
-    GfxRT color, tmp[2], hist[2], q[3], day[2], out;
+    GfxRT color, tmp[2], hist[2], q[3], day[2], out, full;
     /* what the game believes */
     u32 g_rt, g_ds; u32 vp[6]; s32 sc[4]; int have_sc;
     int world, redirected;                            /* world: this frame's sky/world part is not finished; redirected: our target is bound */
@@ -74,10 +74,12 @@ static void gfx_settings(void) {
         else if (!strcmp(e, "taa")) mad2_gfx.taa = 1;
         if (mad2_gfx.msaa < 2 || mad2_gfx.msaa > 16) mad2_gfx.msaa = 0;
     }
+    if ((e = getenv("MAD2_UPSCALER")) && *e) { mad2_gfx.up = !strcmp(e, "fsr") ? 1 : !strcmp(e, "xess") ? 2 : !strcmp(e, "copy") ? 9 : 0; if (mad2_gfx.up) mad2_gfx.taa = 1, mad2_gfx.msaa = mad2_gfx.fxaa = 0; }
     if ((e = getenv("MAD2_RENDER_SCALE")) && atof(e) >= 0.25 && atof(e) <= 3) mad2_gfx.scale = (float)atof(e);
     if (fabsf(mad2_gfx.scale - 1) < 0.01f) mad2_gfx.scale = 1;
+    if (mad2_gfx.scale > 1) mad2_gfx.up = 0;
     mad2_gfx.look = (e = getenv("MAD2_LOOK")) && *e == '1';
-    mad2_gfx.sharpen = (e = getenv("MAD2_SHARPEN")) ? (float)atof(e) : mad2_gfx.scale < 1 ? 0.8f : mad2_gfx.taa ? 0.35f : 0;
+    mad2_gfx.sharpen = (e = getenv("MAD2_SHARPEN")) ? (float)atof(e) : mad2_gfx.up ? 0.35f : mad2_gfx.scale < 1 ? 0.8f : mad2_gfx.taa ? 0.35f : 0;
     static const float def[7] = { 0.35f, 1.5f, 0.24f, 0.4f, 0.38f, 1.14f, 1.05f };
     memcpy(mad2_gfx.la, def, sizeof def);
     if ((e = getenv("MAD2_LOOK_ARGS"))) for (int i = 0; i < 7 && *e; i++) { char *q; float v = strtof(e, &q); if (q != e) mad2_gfx.la[i] = v; e = *q ? q + 1 : q; }
@@ -123,7 +125,7 @@ static void gfx_drop(void) {
     mo_drop();
     gfx_release(&gfx_st.rt); gfx_release(&gfx_st.mem); gfx_st.seen = gfx_st.bad = 0;
     gfx_release(&mad2_gfx.msrt); gfx_release(&mad2_gfx.ds); gfx_release(&mad2_gfx.dstex); gfx_release(&mad2_gfx.block);
-    gfx_free_rt(&mad2_gfx.color); gfx_free_rt(&mad2_gfx.out);
+    gfx_free_rt(&mad2_gfx.color); gfx_free_rt(&mad2_gfx.out); gfx_free_rt(&mad2_gfx.full); mad2_gfx.up_drew = 0;
     for (int i = 0; i < 2; i++) { gfx_free_rt(&mad2_gfx.tmp[i]); gfx_free_rt(&mad2_gfx.hist[i]); }
     for (int i = 0; i < 3; i++) gfx_free_rt(&mad2_gfx.q[i]);
     gfx_free_rt(&mad2_gfx.day[0]); gfx_free_rt(&mad2_gfx.day[1]); mad2_gfx.day_from = 0;
@@ -174,7 +176,8 @@ static int gfx_create(u32 dev) {
     if (!mad2_gfx.ds && gfx_call(dev, 29, 9, (u32)rw, (u32)rh, 75, 0, 0, 0, GP(&mad2_gfx.ds), 0)) return -1;
     if (mad2_gfx.look) for (int i = 0; i < 3; i++) if (gfx_make_rt(&mad2_gfx.q[i], (rw + 3) / 4, (rh + 3) / 4)) return -1;
     if (mad2_gfx.look && (gfx_make_rt_as(&mad2_gfx.day[0], 1, 1, 113 /* A16B16G16R16F */) || gfx_make_rt_as(&mad2_gfx.day[1], 1, 1, 113))) return -1;
-    if (mad2_gfx.scale != 1 && gfx_make_rt(&mad2_gfx.out, mad2_gfx.w, mad2_gfx.h)) return -1;
+    if ((mad2_gfx.scale != 1 || mad2_gfx.up) && gfx_make_rt(&mad2_gfx.out, mad2_gfx.w, mad2_gfx.h)) return -1;
+    if (mad2_gfx.up && gfx_make_rt(&mad2_gfx.full, mad2_gfx.w, mad2_gfx.h)) return -1;
     if (GFX3(dev, 59, 1 /* D3DSBT_ALL */, GP(&mad2_gfx.block))) return -1;
     fprintf(stderr, "mad2-gfx: world %dx%d -> %dx%d\n", rw, rh, mad2_gfx.w, mad2_gfx.h); { const char *e = getenv("MAD2_GFX_TESTDROP"); gfx_st.drop = e && *e == '1'; }
     return 0;
@@ -221,8 +224,10 @@ static float gfx_halton(unsigned i, unsigned b) { float f = 1, r = 0; for (; i; 
 static void gfx_next_jitter(void) {
     mad2_gfx.frame++;
     if (!mad2_gfx.taa) return;
-    unsigned i = mad2_gfx.frame % 8 + 1;
+    unsigned n = 8; if (mad2_gfx.up) { float s = (float)mad2_gfx.w / mad2_gfx.rw; n = (unsigned)(8 * s * s + .5f); }
+    unsigned i = mad2_gfx.frame % n + 1;
     mad2_gfx.jx = (gfx_halton(i, 2) - 0.5f) * 2 / mad2_gfx.rw; mad2_gfx.jy = (gfx_halton(i, 3) - 0.5f) * 2 / mad2_gfx.rh;
+    if (mad2_gfx.up == 9) mad2_gfx.jx = mad2_gfx.jy = 0;      /* the copy test: has to be the plain picture */
 }
 
 /* our target -> back buffer. effects = 0 only copies (the game reads the back buffer in the middle of the world). */
@@ -233,6 +238,7 @@ static int gfx_look(void) {
     if (!mad2_cv_loads || loads != (unsigned)mad2_cv_loads) { int n = (int)rd32(0x4a0a2768u); if (n != q) fprintf(stderr, "mad2-gfx: quality %d, Shaders %s\n", n, n == 2 ? "on" : "off"); q = n; loads = (unsigned)mad2_cv_loads; }
     return q == 2;
 }
+#include "native_upscale.h"
 static void gfx_resolve(int effects) {
     u32 d = mad2_gfx.dev; int rw = mad2_gfx.rw, rh = mad2_gfx.rh;
     if (mad2_gfx.msrt) gfx_call(d, 34, 6, mad2_gfx.msrt, 0, mad2_gfx.color.surf, 0, 1, 0, 0, 0);
@@ -252,7 +258,7 @@ static void gfx_resolve(int effects) {
     if (mad2_gfx.fxaa) NEXT(GFX_FXAA, rw, rh, 0);
     if (mad2_gfx.taa) {
         GfxRT *now = &mad2_gfx.hist[mad2_gfx.cur], *old = &mad2_gfx.hist[!mad2_gfx.cur];
-        double inv[16]; float m[16]; int ok = mad2_gfx.have_hist && mad2_gfx.have_prev && mad2_gfx.have_vp && mo.cam == mo.waswas /* else one is the sky's */ && gfx_invert(mad2_gfx.vpm, inv);
+        double inv[16]; float m[16]; int ok = (mad2_gfx.have_hist || mad2_gfx.up_drew) && mad2_gfx.have_prev && mad2_gfx.have_vp && mo.cam == mo.waswas /* else one is the sky's */ && gfx_invert(mad2_gfx.vpm, inv);
         memset(m, 0, sizeof m); m[0] = m[5] = m[10] = m[15] = 1;
         if (ok) for (int r = 0; r < 4; r++) for (int k = 0; k < 4; k++) {     /* HLSL mul(v, M), column-major registers */
             double s = 0; for (int j = 0; j < 4; j++) s += inv[r * 4 + j] * mad2_gfx.prev[j * 4 + k];
@@ -261,11 +267,13 @@ static void gfx_resolve(int effects) {
         int motion = ok && mo_draw(); if (motion) gfx_state();
         float k0[4] = { mad2_gfx.jx * 0.5f, -mad2_gfx.jy * 0.5f, ok ? 1.f : 0.f, motion ? 1.f : 0.f };
         gfx_ps_const(2, k0, 1); gfx_ps_const(4, m, 4);
-        GFX3(d, 65, 1, old->tex); GFX3(d, 65, 2, mad2_gfx.dstex); GFX3(d, 65, 3, motion ? mo.rt.tex : 0);
-        gfx_pass(GFX_TAA, cur, rw, rh, now->surf, rw, rh); cur = now->tex; left--;
+        int upped = mad2_gfx.up && up_draw(m, ok, motion ? mo.rt.tex : 0); if (upped) gfx_state();
+        if (upped) { cur = mad2_gfx.full.tex; rw = mad2_gfx.w; rh = mad2_gfx.h; left -= 1 + (up || down); up = down = 0; }
+        else { GFX3(d, 65, 1, old->tex); GFX3(d, 65, 2, mad2_gfx.dstex); GFX3(d, 65, 3, motion ? mo.rt.tex : 0);
+            gfx_pass(GFX_TAA, cur, rw, rh, now->surf, rw, rh); cur = now->tex; left--; }
         if (mo.view && (motion || mo.view == 2) && mo_programs(d) && mo.ps_view && mo.ps_err) { u32 keep = mad2_gfx.ps[GFX_COPY]; mad2_gfx.ps[GFX_COPY] = mo.view == 2 ? mo.ps_err : mo.ps_view; GFX3(d, 65, 1, old->tex); gfx_pass(GFX_COPY, mad2_gfx.color.tex, rw, rh, mad2_gfx.tmp[0].surf, rw, rh); mad2_gfx.ps[GFX_COPY] = keep; cur = mad2_gfx.tmp[0].tex; }
         GFX3(d, 65, 2, 0); GFX3(d, 65, 3, 0); mo_done();
-        mad2_gfx.cur ^= 1; mad2_gfx.have_hist = 1; memcpy(mad2_gfx.prev, mad2_gfx.vpm, sizeof mad2_gfx.prev); mad2_gfx.have_prev = mad2_gfx.have_vp;
+        mad2_gfx.cur ^= 1; mad2_gfx.have_hist = !upped; mad2_gfx.up_drew = upped; memcpy(mad2_gfx.prev, mad2_gfx.vpm, sizeof mad2_gfx.prev); mad2_gfx.have_prev = mad2_gfx.have_vp;
         if (left <= 0) { left = 1; NEXT(GFX_COPY, rw, rh, 0); }
     }
     if (look) {
@@ -284,7 +292,7 @@ static void gfx_resolve(int effects) {
             gfx_ps_const(2, a, 1); GFX3(d, 65, 1, old->tex); gfx_pass(GFX_DAY, q[0].tex, q[0].w, q[0].h, to->surf, 1, 1); GFX3(d, 65, 2, to->tex);
         }
         gfx_ps_const(2, mad2_gfx.la, 1); float k1[4] = { mad2_gfx.la[4], mad2_gfx.la[5], mad2_gfx.la[6], 0 }; gfx_ps_const(3, k1, 1);
-        GFX3(d, 65, 1, q[0].tex); NEXT(GFX_LOOK, rw, rh, 0); GFX3(d, 65, 1, 0); GFX3(d, 65, 2, 0);
+        GFX3(d, 65, 1, q[0].tex); NEXT(GFX_LOOK, rw, rh, rw != mad2_gfx.rw); GFX3(d, 65, 1, 0); GFX3(d, 65, 2, 0);
     }
     if (up) NEXT(mad2_gfx.ps[GFX_EASU] ? GFX_EASU : GFX_COPY, rw, rh, 1); else if (down) NEXT(GFX_COPY, rw, rh, 1);
     if (sharp) { float k[4] = { mad2_gfx.sharpen, 0, 0, 0 }; gfx_ps_const(2, k, 1); NEXT(GFX_RCAS, up || down ? mad2_gfx.w : rw, up || down ? mad2_gfx.h : rh, 0); }
