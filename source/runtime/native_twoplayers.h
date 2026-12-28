@@ -30,9 +30,18 @@ static void tp_beside(const float *m, float *o) {      /* 2 m to the side of the
 static void tp_put(u32 a, const float *p) { u32 f = rd32(rd32(a) + 0x74); if (!translation_of(f)) return; memcpy(xrc_mem + mad2_tp.var, p, 12); CH_CALL(f, a, mad2_tp.var, 0); }
 static void tp_origin(void) { if (mad2_tp.moved && ch_isactor(mad2_tp.t)) memcpy(xrc_mem + mad2_tp.t + CH_ORIGIN, mad2_tp.origin, 64); mad2_tp.moved = 0; }
 static void tp_forget(int wait) { mad2_tp.t = 0; mad2_tp.moved = 0; mad2_tp.good = mad2_tp.gone = mad2_tp.off1 = 0; mad2_tp.wait = wait; mad2_tp_who = 0; }
-static void tp_icon(u32 p1) {      /* the head beside the health stays the first player's: every character's script puts its own there when it starts */
-    static u32 icon, who; u32 v = dl_var("Character Icon"); if (!v) return; u32 now = rd32(v + 0x24);
-    if (!mad2_tp.t || who != p1) { icon = now; who = p1; return; } if (now != icon && icon && t60_ok(icon, 0x20)) ch_assign(v + 0x24, icon);
+static u32 tp_iconvar(void) {      /* the variable "Character Icon": it refers to a picture, so dl_var does not know it. Looked for once in a level */
+    static u32 o, str; static unsigned loads = ~0u; if (loads == (unsigned)mad2_cv_loads) return o && t60_ok(o, 0x28) && rd32(o + 8) == str ? o : 0; loads = (unsigned)mad2_cv_loads; o = 0;
+    static const char name[] = "Character Icon"; u32 top = g_heap_top; if (top <= 0x80001000u) return 0;
+    for (u32 a = 0x80000000u; a + sizeof name < top; a++) { u8 *p = memmem(xrc_mem + a, top - a, name, sizeof name), *r; if (!p) break; a = (u32)(p - xrc_mem);
+        for (u32 q = 0x80000008u; q + 0x24 < top && (r = memmem(xrc_mem + q, top - q, &a, 4)); q++) { q = (u32)(r - xrc_mem); if (!(q & 3) && !strncmp(ch_name(ch_rd(q - 8 + 0x24)), "UI_Head", 7)) { str = a; return o = q - 8; } } }
+    return 0;
+}
+static void tp_first(u32 p1) {      /* what every character's script notes down about itself when it starts stays the first player's: the head beside the health, and who the next level (and the saved game) begins with */
+    static u32 icon, index, who; u32 v = tp_iconvar(), x = dl_var("Stored Player Index");
+    if (!mad2_tp.t || who != p1) { icon = v ? rd32(v + 0x24) : 0; index = x ? rd32(x + 0x24) : 0; who = p1; return; }
+    if (v && rd32(v + 0x24) != icon && icon && t60_ok(icon, 0x20)) ch_assign(v + 0x24, icon);
+    if (x && rd32(x + 0x24) != index) { if (mad2_tp.lg) fprintf(stderr, "mad2-two: stored player %d stays %d\n", (int)rd32(x + 0x24), (int)index); wr32(x + 0x24, index); }
 }
 static void tp_begin(u32 p1) {
     const char *s1 = ch_name(rd32(p1 + CH_SCRIPT)); u32 t = 0;
@@ -66,7 +75,7 @@ static void mad2_tp_service(XCtx *c) {      /* before every handleEvents of the 
     u32 t = mad2_tp.t, p1 = ch_player(); if (t && !ch_isactor(t)) { tp_forget(60); t = 0; }
     static int beat; if (mad2_tp.lg && ++beat % 60 == 0) { float *a = p1 ? ob_at(p1) : 0, *b = t ? ob_at(t) : 0; fprintf(stderr, "mad2-two: one %s %.2f %.2f %.2f c%d | two %s state %d %.2f %.2f %.2f c%d\n", p1 ? ch_name(p1) : "-", a ? a[0] : 0, a ? a[1] : 0, a ? a[2] : 0, p1 ? rd32(p1 + CH_CTRL) == mad2_tp.c1 ? 1 : rd32(p1 + CH_CTRL) == mad2_tp.c2 ? 2 : 0 : -1,
         t ? ch_name(t) : "-", t ? ch_state(t) : -1, b ? b[0] : 0, b ? b[1] : 0, b ? b[2] : 0, t ? rd32(t + CH_CTRL) == mad2_tp.c1 ? 1 : rd32(t + CH_CTRL) == mad2_tp.c2 ? 2 : 0 : -1); }
-    if (p1) tp_icon(p1);
+    if (p1) tp_first(p1);
     if (!t) { if (mad2_tp.wait > 0) mad2_tp.wait--; else if (p1 && !ch_p.t && ch_state(p1) == 0 && rd32(p1 + CH_BODY) && mad2_in_play()) tp_begin(p1); return; }
     int st = ch_state(t);
     if (mad2_tp.again) { mad2_tp.again = 0; if (mad2_tp.want[0] && strcasecmp(mad2_tp.want, ch_name(t))) { tp_end(); return; } }      /* another one is wanted */
