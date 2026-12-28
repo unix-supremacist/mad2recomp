@@ -208,7 +208,8 @@ static int mv_resolve(uint32_t r, M1Slot *s)
     int i = (int)(r >> 14), m = r >> 8 & 63, sc = r >> 6 & 3, sub = r & 63, member = 0; M1Obj *o; memset(s, 0, sizeof *s); s->comp = -1;
     if (r == 0xffffffffu) return 0;
     switch (i) {
-        case 0x3fffa: o = g_mv.found; break; case 0x3fffb: o = mv_msgobj(); break; case 0x3fffc: o = g_mv.subset; break; case 0x3fffd: o = g_mv.each; break; case 0x3fffe: o = g_mv.ctl; break; case 0x3ffff: o = g_mv.self; break;
+        case 0x3fffa: o = g_mv.found; break; case 0x3fffb: if (m) { if (!g_mv.msg) return 0; o = g_mv.msg->who; } else o = mv_msgobj(); break;          /* with a property: that of the one who sent it ("message value.ID == a pepper") */
+        case 0x3fffc: o = g_mv.subset; break; case 0x3fffd: o = g_mv.each; break; case 0x3fffe: o = g_mv.ctl; break; case 0x3ffff: o = g_mv.self; break;
         default: if (i < g_mv.sc->next) o = g_mv.sc->bind[i]; else if (i >= 0x3fc0d && i - 0x3fc0d < g_mv.sc->nloc && g_mv.me && g_mv.me->loc) o = g_mv.me->loc[i - 0x3fc0d]; else return 0;
     }
     if (o && o->cur == 2) {          /* the figure's table: which animation is really played for one that is asked for; by itself = the one that runs */
@@ -217,7 +218,7 @@ static int mv_resolve(uint32_t r, M1Slot *s)
     if (o && o->cur > 2) { static M1Val no; M1Obj *me = mv_deref(g_mv.self); no = mv_int(0); s->o = o; s->v = me && me->kind == M1_ACTOR ? &me->gone[o->cur - 3] : &no; return 1; }
     if (o && o->cur) { M1Obj *me = g_mv.me; int k; o = 0; if (me && me->loc) for (k = 0; k < me->script->nloc && !o; k++) if (me->loc[k] && me->loc[k]->kind == M1_BEHAVIOR && me->loc[k]->beh == me->beh) o = me->loc[k]; }
     if (!o) return 0;
-    if (i == 0x3fffb && sub) { static M1Obj *w; if (!g_mv.msg) return 0; if (!w) { w = mv_new(M1_ACTOR, "message place"); w->place = w; } memcpy(w->pos, g_mv.msg->pos, 12); s->o = w; return mv_posprop(s, sub); }
+    if (i == 0x3fffb && sub && !m) { static M1Obj *w; if (!g_mv.msg) return 0; if (!w) { w = mv_new(M1_ACTOR, "message place"); w->place = w; } memcpy(w->pos, g_mv.msg->pos, 12); s->o = w; return mv_posprop(s, sub); }
     if (o->kind == M1_VAR && o->base == M1_VAR) {
         if (o->val.t == 0x40 && (sub || m)) { static M1Obj *w; if (!w) { w = mv_new(M1_ACTOR, "place"); w->place = w; } memcpy(w->pos, o->val.v, 12); s->o = w; return mv_posprop(s, sub ? sub : m); }
         s->o = o; s->v = o->arr ? &o->arr[o->val.i < 0 || o->val.i >= o->narr ? 0 : o->val.i] : &o->val; if (sub) s->comp = sub - 1; else if (m) s->comp = m - 1; if (s->comp >= 0 && s->v->t < 0x20) s->comp = -1; return 1;
