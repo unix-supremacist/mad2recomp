@@ -491,7 +491,7 @@ static int mad2_xi_remove_override(u32 handle) {
 }
 
 /* ERROR_DEVICE_NOT_CONNECTED=1167, ERROR_BAD_ARGUMENTS=160. */
-int mad2_tp_index, mad2_tp_pads, mad2_tp_keys;      /* two players (native_twoplayers.h): the number of the second one's controller, 0 = off; pads 0: by itself, 1: keyboard and controller, 2: two controllers */
+int mad2_tp_index, mad2_tp_pads, mad2_tp_keys;      /* two players (native_twoplayers.h): 1 = every player has a device of their own; pads 0: by itself, 1: keyboard and controllers, 2: controllers only */
 static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
     {
         static unsigned polls;
@@ -503,9 +503,9 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
     mad2_xi_start_worker();
     struct Mad2XiSnap sn; pthread_mutex_lock(&mad2_xi_snap_mu); sn = mad2_xi_snap; pthread_mutex_unlock(&mad2_xi_snap_mu);
     if (index && (sn.joined >> index & 1)) { sn.mask = sn.pl[index].mask; sn.lt = sn.pl[index].lt; sn.rt = sn.pl[index].rt; memcpy(sn.ax, sn.pl[index].ax, sizeof sn.ax); }
-    int two = mad2_tp_index && apply_overrides, second = two && index == (u32)mad2_tp_index;
-    if (two) { int kb = mad2_tp_pads == 1 || (!mad2_tp_pads && sn.nreal < 2); mad2_tp_keys = kb;      /* the keyboard is the first player's, a single controller the second one's */
-        const struct Mad2XiPad *q = second ? kb ? &sn.pl[0] : &sn.pl[1] : index == 0 && !kb ? &sn.pl[0] : 0; static const struct Mad2XiPad none; if (!q) q = &none; sn.mask = q->mask; sn.lt = q->lt; sn.rt = q->rt; memcpy(sn.ax, q->ax, sizeof sn.ax); }
+    int two = mad2_tp_index && apply_overrides, second = two ? (int)index : 0; extern int mad2_tp_count(void);
+    if (two) { int kb = mad2_tp_pads == 1 || (!mad2_tp_pads && sn.nreal < mad2_tp_count()); mad2_tp_keys = kb;      /* the keyboard is the first player's, the controllers are the others' */
+        const struct Mad2XiPad *q = index == 0 && kb ? 0 : &sn.pl[index - kb]; static const struct Mad2XiPad none; if (!q) q = &none; sn.mask = q->mask; sn.lt = q->lt; sn.rt = q->rt; memcpy(sn.ax, q->ax, sizeof sn.ax); }
     /* Before the placeholder pad is due (frame ~150) report "not connected" like before; after that the game always has a connected pad, even if the SDL
      * worker is stuck in a wedged USB device and never produced one (neutral state + keyboard mapping). */
     if (!sn.ready && !mad2_xi_want_vpad) return 1167u;
@@ -568,9 +568,9 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
     }
     /* Test driver: MAD2_PAD_SCRIPT="t_ms+dur_ms=0xMASK;..." presses pad buttons at wall-clock offsets (ms since process
      * start), e.g. "40000+150=0x0002;41000+150=0x1000" = Down then A. Lets the menus be driven without a human. */
-    const char *script = second ? getenv("MAD2_PAD_SCRIPT2") : two && index ? 0 : getenv("MAD2_PAD_SCRIPT");
+    static const char *const PS[4] = { "MAD2_PAD_SCRIPT", "MAD2_PAD_SCRIPT2", "MAD2_PAD_SCRIPT3", "MAD2_PAD_SCRIPT4" }; const char *script = getenv(PS[second]);
     if (script) {
-        static struct pev { unsigned long t, d; unsigned m; } evs[2][256]; static int nevs[2] = { -1, -1 }; struct pev *ev = evs[second]; int nev = nevs[second];
+        static struct pev { unsigned long t, d; unsigned m; } evs[4][256]; static int nevs[4] = { -1, -1, -1, -1 }; struct pev *ev = evs[second]; int nev = nevs[second];
         if (nev < 0) {
             nev = 0;
             for (const char *p = script; *p && nev < 256;) {

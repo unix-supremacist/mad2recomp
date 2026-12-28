@@ -908,17 +908,16 @@ static int lua_ch_options(lua_State *L) {      /* { all = , keep_place = , camer
     for (int i = 0; i < 3; i++) { if (lua_getfield(L, 1, N[i]) != LUA_TNIL) *v[i] = lua_toboolean(L, -1); lua_pop(L, 1); }
     if (lua_getfield(L, 1, "frames") == LUA_TNUMBER) { int f = (int)lua_tointeger(L, -1); mad2_ch.frames = f < 20 ? 20 : f > 1200 ? 1200 : f; } lua_pop(L, 1); return 0;
 }
-/* characters.second{ on =, who =, leash =, pads =, call = }: a second player (native_twoplayers.h); gives the last message and who it is */
-extern int mad2_tp_pads;
-static int lua_ch_second(lua_State *L) {
+/* characters.players{ on =, players =, leash =, pads =, call = }: more players (native_twoplayers.h); gives the last message and how many play */
+static int lua_ch_players(lua_State *L) {
     if (lua_istable(L, 1)) {
-        lua_getfield(L, 1, "who"); if (lua_type(L, -1) == LUA_TSTRING) { const char *w = lua_tostring(L, -1); if (strcasecmp(w, mad2_tp.want)) { snprintf(mad2_tp.want, sizeof mad2_tp.want, "%s", w); mad2_tp.again = 1; } } lua_pop(L, 1);
+        lua_getfield(L, 1, "players"); if (lua_isnumber(L, -1)) { int n = (int)lua_tointeger(L, -1); mad2_tp.players = n < 2 ? 2 : n > 4 ? 4 : n; } lua_pop(L, 1);
         lua_getfield(L, 1, "leash"); if (lua_isnumber(L, -1)) mad2_tp.leash = (float)lua_tonumber(L, -1); lua_pop(L, 1); lua_getfield(L, 1, "pads"); if (lua_isnumber(L, -1)) mad2_tp_pads = (int)lua_tointeger(L, -1); lua_pop(L, 1);
         lua_getfield(L, 1, "call"); if (lua_toboolean(L, -1)) mad2_tp.call = 1; lua_pop(L, 1); lua_getfield(L, 1, "on"); if (!lua_isnil(L, -1)) mad2_tp.on = lua_toboolean(L, -1); lua_pop(L, 1);
     }
-    lua_pushstring(L, mad2_tp.msg); if (mad2_tp.t && !mad2_tp.moved && t60_ok(mad2_tp.t, 0x170)) lua_pushstring(L, ch_name(mad2_tp.t)); else lua_pushnil(L); return 2;
+    int n = 1; for (int k = 0; k < TP_MAX; k++) n += mad2_tp.one[k].done; lua_pushstring(L, mad2_tp.msg); lua_pushinteger(L, n); return 2;
 }
-static const luaL_Reg mad2_lua_characters[] = { { "second", lua_ch_second }, { "list", lua_ch_list }, { "switch", lua_ch_switch }, { "next", lua_ch_next }, { "respawn", lua_ch_respawn }, { "remove", lua_ch_remove }, { "status", lua_ch_status }, { "options", lua_ch_options }, { NULL, NULL } };
+static const luaL_Reg mad2_lua_characters[] = { { "players", lua_ch_players }, { "list", lua_ch_list }, { "switch", lua_ch_switch }, { "next", lua_ch_next }, { "respawn", lua_ch_respawn }, { "remove", lua_ch_remove }, { "status", lua_ch_status }, { "options", lua_ch_options }, { NULL, NULL } };
 static int lua_ml_on(lua_State *L) {
     const char *event = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);

@@ -1,18 +1,17 @@
--- Two Players: a second player joins with another character, on the same screen. A local test, not part of a release.
--- The work is native (source/runtime/native_twoplayers.h, characters.second).
-local mod = { id = "two_players", name = "Two Players (test)", version = "0.1" }
+-- More Players: up to four on one screen, all as the first player's character. A local test, not part of a release.
+-- The work is native (source/runtime/native_twoplayers.h, characters.players).
+local mod = { id = "two_players", name = "More Players (test)", version = "0.2" }
 
 local FILE = modloader.data_path("two_players.cfg")
 local F8 = 0x77
-local WHO = { "Alex", "Marty", "Melman", "Gloria" }
-local PADS = { [0] = "by itself", "keyboard = player 1, controller = player 2", "two controllers" }
-local cfg = { who = 2, pads = 0, leash = 25 }
+local PADS = { [0] = "by itself", "keyboard = player 1, controllers = the others", "controllers only" }
+local cfg = { players = 2, pads = 0, leash = 25 }
 local held, last, shown_at = false, "", -1e9
 
 local function apply(more)
-    local t = { on = true, who = WHO[cfg.who], pads = cfg.pads, leash = cfg.leash }
+    local t = { on = true, players = cfg.players, pads = cfg.pads, leash = cfg.leash }
     for k, v in pairs(more or {}) do t[k] = v end
-    characters.second(t)
+    characters.players(t)
 end
 
 local function save()
@@ -28,18 +27,18 @@ function mod.init()
         for k, v in f:read("a"):gmatch("(%w+)=(%d+)") do if cfg[k] then cfg[k] = math.tointeger(tonumber(v)) end end
         f:close()
     end
-    if not WHO[cfg.who] then cfg.who = 2 end
+    if cfg.players < 2 or cfg.players > 4 then cfg.players = 2 end
     if not PADS[cfg.pads] then cfg.pads = 0 end
     apply()
 end
 
-function mod.on_unload() characters.second { on = false } end
+function mod.on_unload() characters.players { on = false } end
 
 function mod.on_frame()
     local now = input.key_down(F8)
     if now and not held then apply { call = true } end
     held = now
-    local msg = characters.second()
+    local msg = characters.players()
     if msg ~= last then last, shown_at = msg, modloader.time_ms() end
 end
 
@@ -50,25 +49,25 @@ function mod.on_hud(hud, w, h)
 end
 
 local function render(ui)
-    ui.section("Two Players")
-    local msg, who = characters.second()
-    ui.label_colored(who and who .. " is the second player" or msg ~= "" and msg or "waiting for a level", 0xFFB0FFB0)
-    ui.hint("Both play in one picture and the camera follows the first player. F8 or the button puts the second player next to the first.", 34)
+    ui.section("More Players")
+    local msg, n = characters.players()
+    ui.label_colored(n > 1 and n .. " players" or msg ~= "" and msg or "waiting for a level", 0xFFB0FFB0)
+    ui.hint("All play in one picture and the camera follows the first player. F8 or the button puts the others next to the first.", 34)
     ui.row(26, 1)
-    if ui.button("Second player to the first") then apply { call = true } end
-    ui.section("Second character")
-    ui.row(26, 4)
-    for i, n in ipairs(WHO) do if ui.button(cfg.who == i and "[" .. n .. "]" or n) then cfg.who = i; save(); apply() end end
+    if ui.button("The others to the first") then apply { call = true } end
+    ui.section("Players")
+    ui.row(26, 3)
+    for i = 2, 4 do if ui.button(cfg.players == i and "[" .. i .. "]" or tostring(i)) then cfg.players = i; save(); apply() end end
     ui.section("Controls")
     for i = 0, 2 do
         ui.row(24, 1)
         if ui.button((cfg.pads == i and "[x] " or "[ ] ") .. PADS[i]) then cfg.pads = i; save(); apply() end
     end
-    ui.hint("By itself: with one controller the first player has the keyboard, with two each has one.", 18)
+    ui.hint("By itself: with fewer controllers than players the first one has the keyboard.", 18)
     local old = cfg.leash
     cfg.leash = ui.prop_int_row("Bring along from (m, 0 = never)", cfg.leash, 0, 200, 5)
     if cfg.leash ~= old then save(); apply() end
 end
 
-mod.page = { title = "Two Players", render = render }
+mod.page = { title = "Players", render = render }
 return mod
