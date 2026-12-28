@@ -92,6 +92,8 @@ static int gfx_make_rt_as(GfxRT *r, int w, int h, u32 format) {
     return rv || GFX3(r->tex, 18, 0, GP(&r->surf)) ? -1 : 0;
 }
 
+static void gfx_free_rt(GfxRT *r);
+#include "native_motion.h"
 static int gfx_make_rt(GfxRT *r, int w, int h) { return gfx_make_rt_as(r, w, h, 21 /* A8R8G8B8 */); }
 
 /* Does the last pass arrive in the back buffer? On one Windows PC (2026-12-27) it did not, while plain copies did: the world stood still under the menus. So on a few pictures after the start the back buffer gets a colour
@@ -118,6 +120,7 @@ static void gfx_card(u32 dev) {
     GFX1(d3d, 2);
 }
 static void gfx_drop(void) {
+    mo_drop();
     gfx_release(&gfx_st.rt); gfx_release(&gfx_st.mem); gfx_st.seen = gfx_st.bad = 0;
     gfx_release(&mad2_gfx.msrt); gfx_release(&mad2_gfx.ds); gfx_release(&mad2_gfx.dstex); gfx_release(&mad2_gfx.block);
     gfx_free_rt(&mad2_gfx.color); gfx_free_rt(&mad2_gfx.out);
@@ -183,8 +186,8 @@ static void gfx_state(void) {
     u32 d = mad2_gfx.dev;
     static const u32 rs[][2] = { {7, 0}, {14, 0}, {15, 0}, {22, 1}, {27, 0}, {28, 0}, {52, 0}, {168, 15}, {174, 0}, {194, 0}, {161, 1}, {206, 0}, {8, 3 /* solid */}, {152, 0 /* clip planes */}, {162, 0xffffffffu /* samples */} };
     for (unsigned i = 0; i < sizeof rs / sizeof *rs; i++) GFX3(d, 57, rs[i][0], rs[i][1]);
-    for (u32 s = 0; s < 3; s++) {
-        u32 filter = s == 2 ? 1 : 2;
+    for (u32 s = 0; s < 4; s++) {
+        u32 filter = s >= 2 ? 1 : 2;
         GFX4(d, 69, s, 1, 3); GFX4(d, 69, s, 2, 3);
         GFX4(d, 69, s, 5, filter); GFX4(d, 69, s, 6, filter); GFX4(d, 69, s, 7, 0); GFX4(d, 69, s, 11, 0);
     }
@@ -255,11 +258,13 @@ static void gfx_resolve(int effects) {
             double s = 0; for (int j = 0; j < 4; j++) s += inv[r * 4 + j] * mad2_gfx.prev[j * 4 + k];
             m[k * 4 + r] = (float)s;
         }
-        float k0[4] = { mad2_gfx.jx * 0.5f, -mad2_gfx.jy * 0.5f, ok ? 1.f : 0.f, 0 };
+        int motion = ok && mo_draw(); if (mo.nm) gfx_state();
+        float k0[4] = { mad2_gfx.jx * 0.5f, -mad2_gfx.jy * 0.5f, ok ? 1.f : 0.f, motion ? 1.f : 0.f };
         gfx_ps_const(2, k0, 1); gfx_ps_const(4, m, 4);
-        GFX3(d, 65, 1, old->tex); GFX3(d, 65, 2, mad2_gfx.dstex);
+        GFX3(d, 65, 1, old->tex); GFX3(d, 65, 2, mad2_gfx.dstex); GFX3(d, 65, 3, motion ? mo.rt.tex : 0);
         gfx_pass(GFX_TAA, cur, rw, rh, now->surf, rw, rh); cur = now->tex; left--;
-        GFX3(d, 65, 2, 0);
+        if (motion && mo.view && mo.ps_view) { u32 keep = mad2_gfx.ps[GFX_COPY]; mad2_gfx.ps[GFX_COPY] = mo.ps_view; GFX3(d, 65, 3, mo.rt.tex); gfx_pass(GFX_COPY, mad2_gfx.color.tex, rw, rh, mad2_gfx.tmp[0].surf, rw, rh); mad2_gfx.ps[GFX_COPY] = keep; cur = mad2_gfx.tmp[0].tex; }
+        GFX3(d, 65, 2, 0); GFX3(d, 65, 3, 0); mo_done();
         mad2_gfx.cur ^= 1; mad2_gfx.have_hist = 1; memcpy(mad2_gfx.prev, mad2_gfx.vpm, sizeof mad2_gfx.prev); mad2_gfx.have_prev = mad2_gfx.have_vp;
         if (left <= 0) { left = 1; NEXT(GFX_COPY, rw, rh, 0); }
     }
@@ -453,12 +458,14 @@ static int mad2_gfx_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *args) 
         if (mad2_fxt.on < 0) mad2_fxt.on = getenv("MAD2_TRACE_FX") != NULL;
         if (mad2_fxt.on && on_bb) { if (!mad2_mirror_effective_persp()) { if (!mad2_fxt.before) mad2_fxt.first2d++; } else if (mad2_gfx.world) mad2_fxt.before++; else mad2_fxt.behind++; }
         if (!on_bb || !mad2_gfx.world) return 0;
-        if (mad2_mirror_effective_persp()) { gfx_run_held_clear(); mad2_gfx.persp++; mad2_gfx.persp_since_clear++; return 0; }
+        if (mad2_mirror_effective_persp()) { gfx_run_held_clear(); mad2_gfx.persp++; mad2_gfx.persp_since_clear++; if (mo_wanted()) mo_note(slot, args); return 0; }
         if (!mad2_gfx.persp) { gfx_finish(0); mad2_gfx.n_none++; }      /* a 2D-only frame (loading screen, movie) */
         else if (mad2_gfx.held_clear) gfx_finish(1);
         return 0;
     }
+    case 87: case 100: case 104: if (mo_wanted()) mo_set(slot, args); return 0;
     case 94:                                          /* SetVertexShaderConstantF: the camera, and the sub-pixel offset for TAA */
+        if (mo_wanted()) mo_set(slot, args);
         if (!mad2_gfx.taa || !on_bb || !mad2_gfx.world || args[2] <= 0x10000 || args[3] < 4 || args[1] >= 253) return 0;
         {
             static float t[256 * 4]; unsigned reg = args[1], n = args[3], hit = 0; if (reg + n > 256) return 0;
@@ -499,6 +506,7 @@ static void mad2_gfx_presented(void) {
     if (mad2_fxt.on > 0) gfx_fx_frame();
     if (!mad2_gfx.persp) mad2_gfx.have_hist = 0;      /* a 2D frame in between: the old picture is no use */
     mad2_gfx.world = 1; mad2_gfx.persp = mad2_gfx.persp_since_clear = mad2_gfx.held_clear = 0; mad2_gfx.have_vp = 0;
+    if (mo.init) mo_start();
     gfx_next_jitter();
     if (mad2_gfx.g_rt == mad2_gfx.bb) gfx_bind(1);
 }

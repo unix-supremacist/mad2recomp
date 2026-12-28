@@ -751,6 +751,7 @@ static void mad2_mirror_new_vs(u32 vs, u32 fn);
 static void mad2_cave_made(u32 rv);
 static int mad2_gfx_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *args);
 static void mad2_dq_watch(void);
+int mad2_mo_sees(void);      /* native_motion.h */
 #define MAD2_DQ_LIST(X) X(44,3) X(49,2) X(51,3) X(53,3) X(57,3) X(65,3) X(67,4) X(69,4) X(81,4) X(82,7) X(83,5) X(84,9) X(87,2) X(89,2) X(92,2) X(94,4) X(100,5) X(104,2) X(107,2) X(109,4)
 static struct { u32 self, vt; int lane, plain, quiet, cave; u32 t[128]; } mad2_dq = { .cave = 2 };      /* lane: the fast lane is on (no diagnostics); plain: nothing is traced */
 /* Does a hook want to see this call? quiet: nobody has to know what is being drawn (no Mirror Mode, no effects, no scene of the first game); cave: 2 = all
@@ -761,6 +762,7 @@ static inline __attribute__((always_inline)) int mad2_dq_seen(unsigned slot, con
     case 44: return !mad2_dq.quiet && g[1] == 3;                             /* the projection */
     case 57: return !mad2_dq.quiet && (g[1] == 22 || g[1] == 15);            /* the side that is left out, alpha test */
     case 81: case 82: case 83: case 84: case 92: case 94: return !mad2_dq.quiet;
+    case 87: case 100: case 104: return !mad2_dq.quiet && mad2_mo_sees();
     case 65: case 107: return mad2_dq.cave == 2;
     case 109: return mad2_dq.cave == 2 || (mad2_dq.cave && g[1] <= 103 && g[1] + g[3] > 103);
     default: return 0;

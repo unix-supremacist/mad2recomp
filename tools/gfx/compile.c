@@ -3,7 +3,7 @@
 #include "../../source/runtime/native_vkd3d_compiler.h"
 int main(int n, char **a) {
     static char src[1 << 20]; FILE *f = fopen(a[1], "rb"); size_t len = f ? fread(src, 1, sizeof src, f) : 0; int bad = 0;
-    static const char *const e[] = { "vs_main", "ps_copy", "ps_fxaa", "ps_taa", "ps_easu", "ps_rcas", "ps_bright", "ps_blur", "ps_look", "ps_day" };
+    static const char *const e[] = { "vs_main", "ps_copy", "ps_fxaa", "ps_taa", "ps_easu", "ps_rcas", "ps_bright", "ps_blur", "ps_look", "ps_day", "vs_motion", "vs_motionskin", "ps_motion", "ps_motionview" };
     if (n < 3 || !len) return 2;
     if (n > 3) {                                      /* fx.hlsl: also a table of the names */
         static char name[64][32]; int k = 0; char fn[40];

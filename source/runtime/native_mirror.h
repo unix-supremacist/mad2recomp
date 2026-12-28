@@ -54,6 +54,7 @@ static struct {
     unsigned char vs_sl[MAD2_MIR_VS];      /* learned */
     short vs_reg[MAD2_MIR_VS];             /* what the shader itself says (its constant table): register of the camera matrix; -1 = it has none, -2 = no table, use what was learned */
     short cur_reg;   /* 0 = c0..c3, 6 = c6..c9 */
+    unsigned char vs_bones[MAD2_MIR_VS]; short vs_world[MAD2_MIR_VS]; int cur_bones, cur_world;      /* it has the bones of a character (native_motion.h) */
     unsigned char cur_slot;
     float vsc[256][4];     /* shadow copy of the original vertex-shader constants */
     unsigned long n_mvp, n_ortho, n_sets;
@@ -114,9 +115,16 @@ static short mad2_mirror_ctab(u32 fn) {
     }
     return -2;
 }
+static int mad2_mirror_names(u32 fn, const char *a, const char *b) {      /* the register the constant table gives to one of two names, -1 = none */
+    for (u32 q = fn + 4; (rd32(q) & 0xffffu) == 0xfffeu; q += 4 + 4 * ((rd32(q) >> 16) & 0x7fffu)) {
+        if (rd32(q + 4) != 0x42415443u) continue; u32 t = q + 8, n = rd32(t + 12), o = rd32(t + 16);
+        for (u32 i = 0; i < n && i < 128; i++) { u32 e = t + o + 20 * i; const char *nm = (const char *)xrc_mem + t + rd32(e); if ((rd32(e + 4) & 0xffffu) == 2u && (!strcmp(nm, a) || !strcmp(nm, b))) return (int)(rd32(e + 4) >> 16); }
+        return -1; }
+    return -1;
+}
 static void mad2_mirror_new_vs(u32 vs, u32 fn) {
     static unsigned long n; if (!vs) return;
-    unsigned i = mad2_mirror_vs_find(vs); short r = mad2_mirror_ctab(fn); n++;
+    unsigned i = mad2_mirror_vs_find(vs); short r = mad2_mirror_ctab(fn); n++; mad2_mir.vs_bones[i] = mad2_mirror_names(fn, "bones", "bones") == 20; mad2_mir.vs_world[i] = (short)mad2_mirror_names(fn, "vsp_world", "t_matWorld");
     if (mad2_mir.verbose) fprintf(stderr, "mad2-mirror: shader %lu %08x: matrix at c%d%s\n", n, vs, r, mad2_mir.vs_sl[i] && r != mad2_mir.vs_sl[i] ? ", address of an old one with another layout" : "");
     mad2_mir.vs_reg[i] = r; if (!mad2_mirror_keep()) mad2_mir.vs_sl[i] = 0; else if (getenv("MAD2_MIRROR_KEEP")[0] == '2') mad2_mir.vs_sl[i] = 6;      /* 2: test, every address was a figure's before */
 }
@@ -220,7 +228,7 @@ static void mad2_mirror_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *ar
     }
     if (slot == 92) { /* SetVertexShader */
         mad2_mir.cur_vs = args[1];
-        mad2_mir.cur_slot = mad2_mirror_vs_slot(args[1]); mad2_mir.cur_reg = args[1] ? mad2_mir.vs_reg[mad2_mirror_vs_find(args[1])] : -2;
+        mad2_mir.cur_slot = mad2_mirror_vs_slot(args[1]); mad2_mir.cur_reg = args[1] ? mad2_mir.vs_reg[mad2_mirror_vs_find(args[1])] : -2; mad2_mir.cur_bones = args[1] ? mad2_mir.vs_bones[mad2_mirror_vs_find(args[1])] : 0; mad2_mir.cur_world = args[1] ? mad2_mir.vs_world[mad2_mirror_vs_find(args[1])] : -1;
         /* Do NOT clear vp_regs: some shaders rely on the VP matrix already in
          * c0..c3 from the previous shader and only upload extra constants. */
         return;

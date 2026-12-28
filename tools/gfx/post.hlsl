@@ -5,6 +5,7 @@
 sampler2D s0 : register(s0);    // the picture
 sampler2D s1 : register(s1);    // history / bloom
 sampler2D s2 : register(s2);    // depth
+sampler2D s3 : register(s3);    // motion (ps_motion below)
 float4 src : register(c0);      // 1/w, 1/h, w, h of s0
 float4 dst : register(c1);      // 1/w, 1/h, w, h of the target
 float4 k0 : register(c2);
@@ -65,7 +66,7 @@ float4 ps_fxaa(float2 uv : TEXCOORD0) : COLOR
 float3 ycc(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }
 float3 rgb(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
 
-float4 ps_taa(float2 uv : TEXCOORD0) : COLOR            // k0.xy: this frame's offset in uv, k0.z: 1 = the history can be used
+float4 ps_taa(float2 uv : TEXCOORD0) : COLOR            // k0.xy: this frame's offset in uv, k0.z: 1 = the history can be used, k0.w: 1 = s3 is there
 {
     float2 c0 = uv;
     float3 mid = P(0, 0).rgb, lo = 9, hi = -9, sum = 0, sq = 0, sharp = 0;
@@ -82,6 +83,7 @@ float4 ps_taa(float2 uv : TEXCOORD0) : COLOR            // k0.xy: this frame's o
     float2 p = uv + zp * src.xy;
     float4 h = mul(float4(p.x * 2 - 1, 1 - p.y * 2, z, 1), reproject);
     float2 was = float2(h.x / h.w * 0.5 + 0.5, 0.5 - h.y / h.w * 0.5) - zp * src.xy;
+    if (k0.w > 0) { float2 v = tex2Dlod(s3, float4(p, 0, 0)).rg; if (v.x < 0.95) was = uv + v; }      // moved by itself
     // history, bicubic (5 taps) so it does not blur a little more every frame
     float2 pos = was * src.zw, c = floor(pos - 0.5) + 0.5, f = pos - c, f2 = f * f, f3 = f2 * f;
     float2 w0 = f2 - 0.5 * (f3 + f), w1 = 1.5 * f3 - 2.5 * f2 + 1, w3 = 0.5 * (f3 - f2), w2 = 1 - w0 - w1 - w3, w12 = w1 + w2;
@@ -100,6 +102,42 @@ float4 ps_taa(float2 uv : TEXCOORD0) : COLOR            // k0.xy: this frame's o
     float wn = (1 - keep) / (1 + sharp.x), wo = keep / (1 + old.x);      // bright flickering pixels count less
     return float4(saturate(rgb((sharp * wn + old * wo) / (wn + wo))), 1);
 }
+
+// ---- motion vectors (native_motion.h): what moved is drawn once more, with this picture's and the last one's matrices and bones --------------
+float4 mo_now[4] : register(c0);
+float4 mo_was[4] : register(c4);
+float4 mo_a : register(c8);     // jitter, A, B of z/w = A + B/w
+float4 mo_b : register(c9);     // the rows of the bones now and then, 1/width
+sampler2D mo_bones : register(s0);
+float4 mo_place(float4 p, float4 m0, float4 m1, float4 m2, float4 m3) { return p.x * m0 + p.y * m1 + p.z * m2 + m3; }
+void mo_out(float4 now, float4 was, out float4 opos, out float4 a, out float4 b)
+{
+    a = now; b = was; opos = now; opos.xy += mo_a.xy * now.w;
+    float w = max(now.w - 0.03 - 0.004 * now.w, 0.01); opos.z = now.w * (mo_a.z + mo_a.w / w);
+}
+void vs_motion(float4 pos : POSITION, out float4 opos : POSITION, out float4 a : TEXCOORD0, out float4 b : TEXCOORD1)
+{
+    mo_out(mo_place(pos, mo_now[0], mo_now[1], mo_now[2], mo_now[3]), mo_place(pos, mo_was[0], mo_was[1], mo_was[2], mo_was[3]), opos, a, b);
+}
+float3 mo_bone(float4 p, float i, float row)
+{
+    float u = (floor(i * 255.002 + 0.5) * 3 + 0.5) * mo_b.z;
+    return float3(dot(tex2Dlod(mo_bones, float4(u, row, 0, 0)), p), dot(tex2Dlod(mo_bones, float4(u + mo_b.z, row, 0, 0)), p), dot(tex2Dlod(mo_bones, float4(u + 2 * mo_b.z, row, 0, 0)), p));
+}
+float4 mo_skin(float4 p, float4 w, float4 i, float row)
+{
+    p.w = 1; return float4(mo_bone(p, i.z, row) * w.x + mo_bone(p, i.y, row) * w.y + mo_bone(p, i.x, row) * w.z + mo_bone(p, i.w, row) * w.w, 1);
+}
+void vs_motionskin(float4 pos : POSITION, float4 w : BLENDWEIGHT, float4 i : BLENDINDICES, out float4 opos : POSITION, out float4 a : TEXCOORD0, out float4 b : TEXCOORD1)
+{
+    float4 p = mo_skin(pos, w, i, mo_b.x), q = mo_skin(pos, w, i, mo_b.y);
+    mo_out(mo_place(p, mo_now[0], mo_now[1], mo_now[2], mo_now[3]), mo_place(q, mo_was[0], mo_was[1], mo_was[2], mo_was[3]), opos, a, b);
+}
+float4 ps_motion(float4 a : TEXCOORD0, float4 b : TEXCOORD1) : COLOR
+{
+    return float4(clamp((b.xy / max(b.w, 0.01) - a.xy / max(a.w, 0.01)) * float2(0.5, -0.5), -0.9, 0.9), 0, 1);
+}
+float4 ps_motionview(float2 uv : TEXCOORD0) : COLOR { float2 v = tex2Dlod(s3, float4(uv, 0, 0)).rg; return v.x > 0.95 ? float4(P(0, 0).rgb * 0.4, 1) : float4(0.5 + v * 20, 0.5, 1); }
 
 // ---- FSR 1.0 ---------------------------------------------------------------------------------------------------------------------------
 void easu_set(inout float2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE)
