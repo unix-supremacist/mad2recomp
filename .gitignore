@@ -19,3 +19,5 @@ __pycache__/
 /override*/
 *.lang
 *.AppImage
+/*_d3d11.log
+/*_dxgi.log
