@@ -8,13 +8,14 @@
 #include <cstring>
 #include <cstdarg>
 #include <string>
-struct Sm3Key { uint32_t shadow = 0, fill = 0, alpha = 0 /* D3DCMP_*, 0 = off */, ints = 0 /* 2 bits for each input: 1 unsigned, 2 signed */; bool operator==(const Sm3Key &o) const { return !memcmp(this, &o, sizeof o); } };
+#include <vector>
+struct Sm3Key { uint32_t shadow = 0, fill = 0, alpha = 0 /* D3DCMP_*, 0 = off */, clip = 0 /* vertices: clip planes in use */, ints = 0 /* 2 bits for each input: 1 unsigned, 2 signed */; bool operator==(const Sm3Key &o) const { return !memcmp(this, &o, sizeof o); } };
 struct Sm3Input { uint8_t usage, index, reg; };
-struct Sm3Info { bool pixel = false; uint32_t samplers = 0; uint8_t dim[16] = {}; /* 2 = 2D, 3 = cube, 4 = volume */ int ninputs = 0; Sm3Input in[16]; std::string problem; };
+struct Sm3Info { bool pixel = false; uint32_t samplers = 0; uint8_t dim[16] = {}; /* 2 = 2D, 3 = cube, 4 = volume */ int ninputs = 0; Sm3Input in[16]; struct Def { int n; float v[4]; }; std::vector<Def> defs; /* constants the program defines and reads relatively: they lie over those of the device */ std::string problem; };
 
 #define SM3_LINK "struct Link { float4 pos : SV_Position; float4 c0 : COLOR0; float4 c1 : COLOR1; float4 t0 : TEXCOORD0; float4 t1 : TEXCOORD1; float4 t2 : TEXCOORD2; float4 t3 : TEXCOORD3; " \
     "float4 t4 : TEXCOORD4; float4 t5 : TEXCOORD5; float4 t6 : TEXCOORD6; float4 t7 : TEXCOORD7; float4 t8 : TEXCOORD8; float4 t9 : TEXCOORD9; float4 fog : FOG0; };\n"
-#define SM3_CB_VS "cbuffer B0 : register(b0) { float4 c[256]; };\ncbuffer B1 : register(b1) { float4 half_pixel; int4 ic[16]; int4 bc[4]; float4 view; };\n"
+#define SM3_CB_VS "cbuffer B0 : register(b0) { float4 c[256]; };\ncbuffer B1 : register(b1) { float4 half_pixel; int4 ic[16]; int4 bc[4]; float4 view; float4 plane[6]; };\n"
 #define SM3_CB_PS "cbuffer B0 : register(b0) { float4 c[224]; };\ncbuffer B1 : register(b1) { float4 alpha_ref; float4 tfactor; int4 ic[16]; int4 bc[4]; };\n"
 
 class Sm3Hlsl {
@@ -36,7 +37,7 @@ class Sm3Hlsl {
         switch (type(t)) {
         case 0: temps |= 1u << (n & 31); return fmt("r%d", n);
         case 1: if (ps && major < 3) { in_use(10, n, n); return fmt("i.c%d", n); } return fmt("v%d", n);
-        case 2: if (!at.empty()) return fmt("c[%s + %d]", at.c_str(), n); if (n < 256 && has_def[n]) return "float4(" + num(def[n][0]) + ", " + num(def[n][1]) + ", " + num(def[n][2]) + ", " + num(def[n][3]) + ")"; return fmt("c[%d]", n);
+        case 2: if (!at.empty()) { info.defs.clear(); for (int i = 0; i < 256; i++) if (has_def[i]) { Sm3Info::Def d; d.n = i; for (int k = 0; k < 4; k++) d.v[k] = def[i][k]; info.defs.push_back(d); } } if (!at.empty()) return fmt("c[%s + %d]", at.c_str(), n); if (n < 256 && has_def[n]) return "float4(" + num(def[n][0]) + ", " + num(def[n][1]) + ", " + num(def[n][2]) + ", " + num(def[n][3]) + ")"; return fmt("c[%d]", n);
         case 3: if (ps) return fmt("i.t%d", n); return "float4(a0)";
         case 4: { static const int U[3] = { 0, 11, 4 }; if (n > 2) { bad("output register"); n = 0; } return out(U[n], 0, 12 + n); }
         case 5: return out(10, n, 10 + n);
@@ -128,7 +129,7 @@ public:
     Sm3Hlsl(const uint32_t *words, const Sm3Key &k, Sm3Info &inf) : w(words), key(k), info(inf) { ps = w[0] >> 16 == 0xffff; info.pixel = ps; major = int(w[0] >> 8 & 255); }
     std::string text() {
         if (major < 2 || major > 3) { bad(fmt("shader model %d", major)); return ""; }
-        scan(); body(); std::string h = SM3_LINK; h += ps ? SM3_CB_PS : SM3_CB_VS;
+        scan(); body(); std::string h = SM3_LINK; if (key.clip) h.insert(h.rfind("};"), "float4 clip : SV_ClipDistance0; float2 clip2 : SV_ClipDistance1; "); h += ps ? SM3_CB_PS : SM3_CB_VS;
         h += "float4 rcp9(float x) { return (x == 0 ? 3.402823466e38 : 1.0 / x).xxxx; }\nfloat4 rsq9(float x) { x = abs(x); return (x == 0 ? 3.402823466e38 : rsqrt(x)).xxxx; }\nfloat4 log9(float x) { x = abs(x); return (x == 0 ? -3.402823466e38 : log2(x)).xxxx; }\n";
         for (int n = 0; n < 16; n++) if (info.samplers >> n & 1) { const char *T = info.dim[n] == 3 ? "TextureCube" : info.dim[n] == 4 ? "Texture3D" : "Texture2D"; h += fmt("%s tx%d : register(t%d);\n", T, n, n); h += key.shadow >> n & 1 ? fmt("SamplerComparisonState cs%d : register(s%d);\n", n, n) : fmt("SamplerState ss%d : register(s%d);\n", n, n); }
         std::string v; for (int n = 0; n < 32; n++) if (temps >> n & 1) v += fmt("  float4 r%d = float4(0, 0, 0, 0);\n", n); if (pred) v += "  bool4 p0 = bool4(false, false, false, false);\n"; if (!ps) v += "  int4 a0 = int4(0, 0, 0, 0);\n";
@@ -143,7 +144,7 @@ public:
             for (int n = 0; n < info.ninputs; n++) h += fmt("  float4 v%d = float4(u.v%d);\n", info.in[n].reg, info.in[n].reg);
             bool seen[16] = {}; for (int n = 0; n < nouts; n++) if (!seen[outs[n].reg]) { seen[outs[n].reg] = true; h += fmt("  float4 o%d = float4(0, 0, 0, 0);\n", outs[n].reg); } h += v; h += o;
             h += "  Link q = (Link)0;\n"; for (int n = 0; n < nouts; n++) { std::string f = field(outs[n].usage, outs[n].index); if (outs[n].usage == 4) continue; if (f.empty()) { bad(fmt("vertex output usage %d.%d", outs[n].usage, outs[n].index)); continue; } h += fmt("  q.%s = o%d;\n", f.c_str(), outs[n].reg); }
-            h += "  q.pos.xy += half_pixel.xy * q.pos.w;\n  return q;\n}\n";
+            if (key.clip) h += "  q.clip = float4(dot(q.pos, plane[0]), dot(q.pos, plane[1]), dot(q.pos, plane[2]), dot(q.pos, plane[3])); q.clip2 = float2(dot(q.pos, plane[4]), dot(q.pos, plane[5]));\n"; h += "  q.pos.xy += half_pixel.xy * q.pos.w;\n  return q;\n}\n";
         }
         return h;
     }
