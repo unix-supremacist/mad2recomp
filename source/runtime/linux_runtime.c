@@ -751,6 +751,7 @@ static int mad2_env_on(const char *name);
 #include "native_sceneblend.h"
 #include "native_charswitch.h"
 #include "native_objects.h"
+#include "native_close.h"
 #include "native_camdrop.h"
 static void mad2_mouse_apply_capture(void);
 #include "native_menu.h"
@@ -5553,7 +5554,7 @@ static void imported(XCtx *c, unsigned i) {
         if (h >= 0x70020000u && (h - 0x70020000u) / 4 < MAD2_MAX_FH && ((h - 0x70020000u) & 3u) == 0) {
             u32 idx = (h - 0x70020000u) / 4;
             if (g_fh[idx]) {
-                fclose(g_fh[idx]);
+                fclose(g_fh[idx]); if (mad2_save_open == (int)idx + 1) mad2_save_open = 0;
                 mad2_pk_close(g_pk[idx]); g_pk[idx] = NULL;
                 g_fh_name[idx][0] = 0;
                 fh_stream_flag[idx] = 0; fh_stream_done[idx] = 0; fh_stream_size[idx] = 0; fh_stream_pct[idx] = 0;
@@ -5683,6 +5684,7 @@ static void imported(XCtx *c, unsigned i) {
         /* (hFile, buf, n, &written, overlapped): a real file handle from CreateFileA: write to the host file. */
         FILE *wf = mad2_fh(stack_arg(c, 0)); u32 b = stack_arg(c, 1), n = stack_arg(c, 2), done = stack_arg(c, 3);
         size_t w = (b && n) ? fwrite(xrc_mem + b, 1, n, wf) : 0;
+        { u32 k = (stack_arg(c, 0) - 0x70020000u) / 4; if (k < MAD2_MAX_FH && strstr(g_fh_name[k], "save_game")) mad2_save_open = (int)k + 1; }      /* until it is closed: native_close.h */
         if (n && w == n) mad2_cv_note_write(xrc_mem + b, n);
         if (done) wr32(done, (u32)w);
         c->eax = (w == n) ? 1 : 0;
@@ -5939,7 +5941,7 @@ static void imported(XCtx *c, unsigned i) {
                 mad2_sdl_pump();
                 bool (*poll)(void *) = dlsym(mad2_native_sdl, "SDL_PollEvent");
                 unsigned char ev[128];
-                if (poll) while (poll(ev)) { }
+                if (poll) while (poll(ev)) mad2_close_event(ev);
                 wh_out(WH_EVENTS, wh);
             }
             pthread_mutex_unlock(&svc_mu);
@@ -9124,6 +9126,7 @@ static void call_game_main(Module *m) {
     sigaction(SIGBUS, &sa, NULL);
     sigaction(SIGILL, &sa, NULL);
     sigaction(SIGFPE, &sa, NULL);
+    mad2_close_init();
     const char *game_alarm = getenv("MAD2_HANG_ALARM");
     /* Opt-in only. A default here looks exactly like the game quitting by
      * itself on a slower machine, where bootstrap legitimately takes longer. */

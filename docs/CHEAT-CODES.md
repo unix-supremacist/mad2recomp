@@ -64,6 +64,7 @@ Variables live in `global.bld` and start **locked** (a profile keeps whatever it
 | Durian Repulser | Lion, Flower, Lion, Flower, Leaf, Hippo, Leaf, Hippo | `4 0 4 0 3 2 3 2` | Juicy Juicy (minigame and Wooing Gloria): durians roll away from Gloria, the other hippos still get them. The code of the magnet backwards; of a magnet and its repulser only the one switched on last works. Also in Duty Free and the pause page (`Cheat_DurianRepulser`, `source/runtime/native_objects.h`) |
 | Cub Repulser | Lion, Flower, Lion, Flower, Pawprint, Lion, Pawprint, Lion | `4 0 4 0 6 4 6 4` | Rites of Passage, "Grab the cubs": they get away faster. The code of the magnet backwards; of a magnet and its repulser only the one switched on last works. Also in Duty Free and the pause page (`Cheat_CubRepulser`, `source/runtime/native_objects.h`) |
 | Fruit Repulser | Lion, Flower, Lion, Flower, Zebra, Leaf, Zebra, Leaf | `4 0 4 0 8 3 8 3` | peppers and carrots (blue grass) keep away from everybody. The code of the magnet backwards; of a magnet and its repulser only the one switched on last works. Also in Duty Free and the pause page (`Cheat_FruitRepulser`, `source/runtime/native_objects.h`) |
+| Free Camera | Penguin, Giraffe, Penguin, Giraffe, Penguin, Giraffe, Penguin, Giraffe | `7 1 7 1 7 1 7 1` | the debug camera without the rest of Debug Mode: hold LT + RT and press A |
 | Skip Monkey Scenes | Monkey ×8 | `5 5 5 5 5 5 5 5` | collectible monkeys are taken in passing: no scene, no stop, the sound and the counter stay (build_magnet.py). Also in Duty Free and the pause page |
 | Mort Projectiles | Giraffe, Monkey ×4 | `1 5 1 5 1 5 1 5` | Alex throws Mort: the penguin of Penguin Projectile with another figure, in Waterhole, Brave New World and Rites of Passage (build_mort.py). With both on, Mort. Also in Duty Free and the pause page |
 | Give Coins | Lady, Pink ×4 | `10 9 10 9 10 9 10 9` | a joke: costs 100 coins in Duty Free or on the pause page and gives 1 back (so 99 are gone). Nothing else; the coins of the levels and the progress stay as they are |
@@ -89,7 +90,7 @@ Every cheat can also be bought and switched on or off while playing: pause -> Ex
 
 In Convoy Chase, Restart keeps what was being played (chase, monkey hunt or free roam). In the free roam Y (E on the keyboard) starts the monkey hunt, or the chase once every monkey is caught.
 
-The debug camera (Debug Mode on, hold LT + RT and press A) ends with B; A drops the player at the camera, Y goes back to where the player was. It flies equally fast at every frame rate. With the mod Character Switcher, F5 also brings the player back at the camera.
+The debug camera (Debug Mode or the cheat Free Camera on, hold LT + RT and press A) ends with B; A drops the player at the camera, Y goes back to where the player was. It flies equally fast at every frame rate. With the mod Character Switcher, F5 also brings the player back at the camera.
 
 Until 2026-12-23 there was one cheat for the moves of all four (`Cheat_Mad1Moves`, code 8 1 2 4 8 1 2 4) and one costume for the hats (`DF_Penguin_Gear`). `native_cheatvars.h` hands their state on to the
 new ones the first time a profile is used (block 3a and `mad2_cv_read_file`); the old code does nothing any more.

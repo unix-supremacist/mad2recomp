@@ -23,8 +23,9 @@
 
 static u32 g_heap_top;   /* tentative definition; the real one is further down linux_runtime.c */
 static void mad2_save_dir(char *out, size_t n);
+static volatile int mad2_save_open;      /* a save file is being written (its handle + 1) */
 
-enum { CV_FIXPLANE, CV_VOLCANO, CV_CHECKPOINT, CV_UPWARP, CV_MINIGAMEFIX, CV_GOLF10, CV_GOLF11, CV_GOLF12, CV_MIRROR, CV_SWITCHER, CV_COINMAGNET, CV_SONG4, CV_PIETRO, CV_PALMORT, CV_GOLF72, CV_GOLFNOW, CV_MAD1GOLF, CV_MONKEYMAGNET, CV_GIVECOINS, CV_DURIAN, CV_MARTYKICK, CV_SKIPMONKEYS, CV_MORTMANGOES, CV_CUBMAGNET, CV_FRUITMAGNET, CV_COINREPULSER, CV_MONKEYREPULSER, CV_DURIANREPULSER, CV_CUBREPULSER, CV_FRUITREPULSER,
+enum { CV_FIXPLANE, CV_VOLCANO, CV_CHECKPOINT, CV_UPWARP, CV_MINIGAMEFIX, CV_GOLF10, CV_GOLF11, CV_GOLF12, CV_MIRROR, CV_SWITCHER, CV_COINMAGNET, CV_SONG4, CV_PIETRO, CV_PALMORT, CV_GOLF72, CV_GOLFNOW, CV_MAD1GOLF, CV_MONKEYMAGNET, CV_GIVECOINS, CV_DURIAN, CV_MARTYKICK, CV_SKIPMONKEYS, CV_MORTMANGOES, CV_CUBMAGNET, CV_FRUITMAGNET, CV_COINREPULSER, CV_MONKEYREPULSER, CV_DURIANREPULSER, CV_CUBREPULSER, CV_FRUITREPULSER, CV_FREECAM,
        CV_MOVES, /* Alex, Marty, Gloria, Melman */ CV_HATS = CV_MOVES + 4, /* Skipper, Private, Kowalski, Rico */ CV_MAP = CV_HATS + 4, /* places of the map, no cheats (below) */ CV_N = CV_MAP + 14 };
 static struct Mad2CV {
     const char *name;
@@ -46,6 +47,7 @@ static struct Mad2CV {
     { "Cheat_SkipMonkeys" }, { "Cheat_MortMangoes" },      /* tools/content/build_magnet.py, build_mort.py */
     { "Cheat_CubMagnet" }, { "Cheat_FruitMagnet" },      /* tools/content/build_pull.py */
     { "Cheat_CoinRepulser" }, { "Cheat_MonkeyRepulser" }, { "Cheat_DurianRepulser" }, { "Cheat_CubRepulser" }, { "Cheat_FruitRepulser" },      /* native_objects.h */
+    { "Cheat_FreeCam" },                         /* the debug camera: tools/content/build_freecam.py */
     { "Cheat_Mad1Moves_Alex" }, { "Cheat_Mad1Moves_Marty" }, { "Cheat_Mad1Moves_Gloria" }, { "Cheat_Mad1Moves_Melman" },      /* native_mad1moves.h */
     { "Cheat_Hat_Skipper" }, { "Cheat_Hat_Private" }, { "Cheat_Hat_Kowalski" }, { "Cheat_Hat_Rico" },                      /* tools/content/build_hats.py */
     { "Map_Open_1" }, { "Map_Open_2" }, { "Map_Open_3" }, { "Map_Open_4" }, { "Map_Open_5" }, { "Map_Open_6" }, { "Map_Open_7" }, { "Map_Open_8" }, { "Map_Open_9" }, { "Map_Open_10" }, { "Map_Open_11" },
@@ -61,6 +63,7 @@ static struct Mad2Eff { const char *eff, *bought; int cheat; u32 on; volatile u3
     { "Golf_Eff_Hole12", "DF_Minigames_Minigolf_Hole_3", CV_GOLF12, 2 },   /* the golf code tests ==2 for this one */
 };
 static int mad2_cv_saved[CV_N];
+static volatile u8 mad2_cv_lent[CV_N];      /* native_cheatlend.h: this value is only borrowed, never to be saved */
 static int mad2_cv_dflt[CV_N];    /* the variable's built-in value when first found (what a profile without a saved line gets) */   /* values read from cheats.sav (0 = none) */
 static int mad2_cv_on_flag;       /* thread running */
 
@@ -324,7 +327,8 @@ static void *mad2_cv_thread(void *arg) {
             int dirty = 0;
             for (int i = 0; i < CV_N; i++) {
                 u32 o = mad2_cv[i].obj; if (!o || rd32(o + 8) != mad2_cv[i].strp || applied[i] != gen) continue;
-                int v = (int)rd32(o + 0x24);
+                if (mad2_cv_lent[i]) continue;
+                int v = (int)rd32(o + 0x24); __sync_synchronize(); if (mad2_cv_lent[i] || (int)rd32(o + 0x24) != v) continue;      /* lent or given back at this moment */
                 if (v != mad2_cv[i].last) {
                     mad2_cv[i].last = v;
                     if (v <= 2 && mad2_cv_saved[i] != v) { mad2_cv_saved[i] = v; dirty = 1;

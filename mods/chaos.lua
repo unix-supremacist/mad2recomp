@@ -141,6 +141,34 @@ local function shuffle(name, display, key, file)
         if d then e.with = d.mod; d.mod.for_a_while(true) end
     end, stop = function(e) if e.with then e.with.for_a_while(false); e.with = nil end end })
 end
+-- Cheats: some are switched on, some of the player's own off. Only lent (cheatvars.lend): nothing is unlocked or saved.
+local CHEATS = {          -- variable, name, whose (nil = everybody's), not together with
+    { "Cheat_CoinMagnet", "Coin Magnet", nil, "Cheat_CoinRepulser" }, { "Cheat_CoinRepulser", "Coin Repulser", nil, "Cheat_CoinMagnet" },
+    { "Cheat_MonkeyMagnet", "Monkey Magnet", nil, "Cheat_MonkeyRepulser" }, { "Cheat_MonkeyRepulser", "Monkey Repulser", nil, "Cheat_MonkeyMagnet" },
+    { "Cheat_FruitMagnet", "Fruit Magnet", nil, "Cheat_FruitRepulser" }, { "Cheat_FruitRepulser", "Fruit Repulser", nil, "Cheat_FruitMagnet" },
+    { "Cheat_MirrorMode", "Mirror Mode" }, { "Cheat_Debug_Upwarp", "Upwarp" }, { "DF_Giant_Frogs", "Giant Frogs" },
+    { "DF_Invincible_Alex", "Alex Invulnerable", "Alex" }, { "DF_Alex_Fast_Mango", "Fast Mangoes", "Alex" }, { "Cheat_GiantMangoes", "Super Mangoes", "Alex" },
+    { "Cheat_Penguin_Mangoes", "Penguin Projectiles", "Alex", "Cheat_MortMangoes" }, { "Cheat_MortMangoes", "Mort Projectiles", "Alex", "Cheat_Penguin_Mangoes" }, { "Cheat_Mad1Moves_Alex", "First Game Alex", "Alex" },
+    { "DF_Invincible_Marty", "Marty Invulnerable", "Marty" }, { "Cheat_Marty_SprintJuice", "Infinite Sprint", "Marty" }, { "Cheat_MartyKick", "Marty's Kick", "Marty" }, { "Cheat_Mad1Moves_Marty", "First Game Marty", "Marty" },
+    { "DF_Invincible_Gloria", "Gloria Invulnerable", "Gloria" }, { "DF_Gloria_Pepper_Charge", "Pepper at Will", "Gloria" }, { "DF_Gloria_swims_backwards", "Swim Backwards", "Gloria" },
+    { "DF_Gloria_Buttbounce", "Super Butt Bounce", "Gloria" }, { "Cheat_Mad1Moves_Gloria", "First Game Gloria", "Gloria" }, { "Cheat_Mad1Moves_Melman", "First Game Melman", "Melman" },
+}
+local function cheats_now()          -- those that can be told here, by chance in order: off ones, on ones
+    local who, off, on = cheatvars.who(), {}, {}
+    for _, c in ipairs(dealt(CHEATS)) do
+        local v = cheatvars.state(c[1])
+        if v and v <= 2 and (not c[3] or who:find(c[3], 1, true)) then local t = v == 2 and on or off; t[#t + 1] = c end
+    end
+    return off, on
+end
+add("shuffle", "Cheats", "Cheat Shuffle", { min_ms = 15000, max_ms = 30000, weight = 8, ready = function() return #cheats_now() >= 3 end, start = function(e, api)
+    local off, on = cheats_now(); local lend, text, n, most = {}, {}, 0, rnd(2, 3)
+    local kept = {}
+    for i, c in ipairs(on) do if i <= 2 and rnd(2) == 1 then lend[c[1]] = false; text[#text + 1] = "no " .. c[2] else kept[c[1]] = true end end
+    for _, c in ipairs(off) do
+        if n < most and not (c[4] and (lend[c[4]] or kept[c[4]])) then lend[c[1]] = true; n = n + 1; table.insert(text, n, c[2]) end
+    end
+    cheatvars.lend(lend); api.set_display(e.name, "Cheats: " .. table.concat(text, ", ")) end, stop = function() cheatvars.lend() end })
 shuffle("Textures", "New Textures", "textures", "texture_shuffle.lua")
 shuffle("Texts", "New Texts and Sounds", "texts", "text_sound_shuffle.lua")
 
@@ -184,6 +212,7 @@ function mod.init()
     cfg = settings.load("chaos.cfg", def)
     math.randomseed(os.time(), modloader.time_ms())
     world.init()
+    for _, c in ipairs(CHEATS) do cheatvars.state(c[1]) end          -- looked for from now on
     for _, f in ipairs(modloader.files("jumpscares")) do
         if f:lower():match("%.bmp$") and #S.pics < 12 then local h = gfx.load(modloader.data_path("jumpscares/" .. f)); if h then S.pics[#S.pics + 1] = h; S.names[f:lower():sub(1, -5)] = h end end
     end
@@ -270,7 +299,7 @@ function mod.page_render(ui)
         ui.space(4)
         ui.section(c.title)
         cfg["cat_" .. c.key] = ui.checkbox_row("On", cfg["cat_" .. c.key])
-        if c.key == "shuffle" then ui.hint("They need the mods Texture Shuffle and Text and Sound Shuffle, switched on and with something chosen there.") end
+        if c.key == "shuffle" then ui.hint("Cheat Shuffle only lends the cheats: nothing is unlocked or saved.") end
         if c.key == "scare" then ui.hint(string.format("%d pictures. Put your own as .bmp files into mods/data/jumpscares and start the game anew.", #S.pics)) end
         if cfg["cat_" .. c.key] then
             for _, e in ipairs(list) do

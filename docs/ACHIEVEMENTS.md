@@ -31,6 +31,8 @@ The rest is looked up while a level is played (`ach_t_*`):
 - variables of the saved game (monkeys, coins per level, best results, finished levels). These also find what an old saved game has reached
 - variables of a script in the level, found by the script's name: soccer, Juicy Juicy, the race, diving, golf, the clinic, Monkey Match, peppers, bananas
 
+Dambusters is the one level an old saved game does not remember having finished: play its end again. Cheats do not keep anything from being unlocked.
+
 The first game's levels run inside this game's and are left alone.
 
 ## Adding one

@@ -5,6 +5,10 @@
 - **Achievements**, 82 of them: the 49 of the console game under their own names, and 33 more from the RetroAchievements set for the PS2 game (without the ones both have). A notice at the top of the picture, and a list with
   your progress in the recomp menu (`), page Achievements, which also switches the notices off. What a saved game has already reached (monkeys, coins, finished levels, arcade games on hard …) counts as soon as it is
   loaded and played. The game's own scripts still award most of them; the ones they kept for the Xbox are opened. Mods can add their own (`achievements` in docs/MODS.md). See docs/ACHIEVEMENTS.md
+- **The menu and the notices have real lettering**, made for the size of the picture, and the menu grows with it (it stayed tiny and blurred on big screens). `MAD2_MENU_SCALE` sets another size
+- **New cheat Free Camera**: the debug camera without Debug Mode. Hold LT + RT and press A. Code: Penguin, Giraffe, four times; or in the shop
+- **Chaos Mode: Cheat Shuffle.** For a while some cheats are on and some of yours are off. They are only lent: nothing is unlocked or saved. For mods: `cheatvars.lend`
+- **The game closes when it is told to**: by the window's close button, the desktop, Ctrl+C or the launcher's Stop. It ignored them or was cut off. A save that is being written is finished first
 - **Debug camera: Drop Player and Reset were missing in every level except the first one after starting the game** (after Restart, from the title menu, from the map). The camera did not know that there was a player
 - **Cutscenes at the full frame rate.** Figures and camera of scenes moved 30 times a second, whatever the frame rate, and unevenly at that. Their stored poses are now blended, and they follow a clock that runs on evenly instead of
   jumping with each block of sound. `MAD2_SCENE_BLEND=0` and `MAD2_SOUND_CLOCK=0` give back the original's way

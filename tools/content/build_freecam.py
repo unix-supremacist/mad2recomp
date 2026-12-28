@@ -1,4 +1,4 @@
-"""build_freecam.py OUT_DIR: the debug camera (Debug Mode, both triggers held and A) flies and turns as fast at every frame rate.
+"""build_freecam.py OUT_DIR: the debug camera (Debug Mode or the cheat Free Camera, both triggers held and A) flies and turns as fast at every frame rate.
 The one that flies is FlyaroundCamController.ai in global; the CameraController.ai of the levels has the same code but never gets to it. It moved a fixed way per frame:
 45 feet a second at 60 fps, 182 at 240. Every amount goes through "math scratch" (up and down on the PlayStation: "math scratch 2"), so that is multiplied by the frame time
 as the last step before it is used (frametime.py; System.Frame Rate Scale is 1 at 60 fps).
@@ -30,4 +30,8 @@ for i, o in enumerate(late[:4]): o.br = ('rel', len(late) - i)
 assert name(27) == name(29) == 'OpSetReference' and name(28) == 'OpSetValue'
 view = [check(46, NOT, e.clone(u.ptr(ops[27] + 0x28))), e.op(ops[27]), e.op(ops[28]), e.op(ops[29])]; view[0].br = ('rel', len(view))
 e.insert(sc, 57, late + view)
+# line 8: only with Debug Mode. Or with the cheat Free Camera: IF Debug Mode == 0 { IF Cheat_FreeCam <= 1 { stop } }
+debug, cheat = e.one('ValueInfo', 'DEBUG_CHEATS_ENABLED'), e.one('ValueInfo', 'Cheat_FreeCam')
+assert name(8) == 'OpCheckValue' and name(9) == 'OpFlowBehavior' and debug in e.reach(u.ptr(ops[8] + 0x28))
+own = check(38, 0, e.clone(u.ptr(ops[8] + 0x28), {debug: cheat})); own.br = ('rel', 2); e.insert(sc, 9, [own])
 e.save(p); print('global: debug camera')

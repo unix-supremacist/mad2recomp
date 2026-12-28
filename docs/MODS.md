@@ -272,6 +272,9 @@ Backed by `native_cheatvars.h` (the `Cheat_*` ValueInfos in `global.bld`).
 | `cheatvars.get(name)` | Current value `0/1/2`, or `nil` if not found yet |
 | `cheatvars.found(name)` | Boolean (object located and value valid) |
 | `cheatvars.set(name, val)` | Writes `0..2` through `mad2_cv_write_all()`; returns objects written; the cheatvars thread persists it to `save_gameN.cheats` |
+| `cheatvars.lend{ Name = true, Other = false }` | Cheats for a while: on or off only while a level is really played. The player's own state is back in menus, pauses, scenes and before every save, and nothing lent is ever saved. Also takes the game's own (`DF_Giant_Frogs`, `Cheat_GiantMangoes` …). `cheatvars.lend()` gives all back |
+| `cheatvars.state(name)` | The player's own state (`0` locked, `1` off, `2` on), also while something else is lent; `nil` until it is found. Works for the game's own cheats too, which are searched for from the first call on |
+| `cheatvars.who()` | Name of the figure that is played, `"Alex"` … |
 | `cheatvars.count()` | Number of known cheat variables |
 
 ### gfx — textures

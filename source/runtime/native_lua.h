@@ -1305,7 +1305,9 @@ static int mad2_lua_ensure_font_tex(void) {
     return 1;
 }
 
+static void ach_f_free(void);      /* native_achievements.h */
 static void mad2_lua_release_textures(void) {
+    ach_f_free();
     for (int i = 0; i < g_lua.ntex; i++)
         if (g_lua.tex[i].used && g_lua.tex[i].tex) { mad2_menu_dx_release(g_lua.tex[i].tex); g_lua.tex[i].tex = 0; }
     if (g_lua.font_tex) { mad2_menu_dx_release(g_lua.font_tex); g_lua.font_tex = 0; }
@@ -2104,7 +2106,9 @@ static const luaL_Reg mad2_lua_input_funcs[] = {
     {"add_override", lua_input_add_override}, {"update_override", lua_input_update_override},
     {"remove_override", lua_input_remove_override}, {NULL, NULL}
 };
+#include "native_cheatlend.h"
 static const luaL_Reg mad2_lua_cv_funcs[] = {
+    {"lend", lua_cheatvars_lend}, {"state", lua_cheatvars_state}, {"who", lua_cheatvars_who},
     {"names", lua_cheatvars_names}, {"get", lua_cheatvars_get}, {"found", lua_cheatvars_found},
     {"set", lua_cheatvars_set}, {"count", lua_cheatvars_count}, {NULL, NULL}
 };

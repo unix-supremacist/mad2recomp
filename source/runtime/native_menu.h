@@ -34,6 +34,7 @@
  * getenv macro intact; only literal environment lookups are used here. */
 #define NK_IMPLEMENTATION
 #include "third_party/nuklear/nuklear.h"
+#include "native_uitext.h"
 
 /* ---- D3D9 fixed-function constants (values from the D3D9 SDK) ---------- */
 #define MAD2_D3DFVF_XYZ_DIFFUSE_TEX1 0x00000142u /* XYZ | DIFFUSE | TEX1 */
@@ -136,7 +137,9 @@ typedef struct {
     struct nk_context ctx;
     struct nk_buffer cmds;
     struct nk_font_atlas atlas;
-    struct nk_font *font;
+    struct nk_font *font, *bold;
+    float scale;          /* the menu is laid out for a picture of 720 lines and grows with it */
+    u32 cup_tex;
     struct nk_draw_null_texture tex_null;
     u32 texture;
 
@@ -301,10 +304,11 @@ static void mad2_menu_release_texture(void) {
         mad2_menu_dx_release(g_menu.texture);
         g_menu.texture = 0;
     }
+    if (g_menu.cup_tex) { mad2_menu_dx_release(g_menu.cup_tex); g_menu.cup_tex = 0; }
     if (g_menu.gfx_ready) {
         nk_font_atlas_clear(&g_menu.atlas);
         if (g_menu.ui_ready) g_menu.ctx.style.font = NULL;
-        g_menu.font = NULL;
+        g_menu.font = g_menu.bold = NULL;
     }
     g_menu.gfx_ready = 0;
 }
@@ -314,7 +318,9 @@ static int mad2_menu_create_font_texture(void) {
     int w = 0, h = 0;
     nk_font_atlas_init_default(&g_menu.atlas);
     nk_font_atlas_begin(&g_menu.atlas);
-    g_menu.font = nk_font_atlas_add_default(&g_menu.atlas, 15.0f, NULL);
+    { const char *e = getenv("MAD2_MENU_SCALE"); float s = e ? (float)atof(e) : 0; g_menu.scale = s >= .5f && s <= 6 ? s : g_menu.dev_h > 720 ? g_menu.dev_h / 720.0f : 1; }
+    const float px = floorf(15.0f * g_menu.scale + .5f);
+    g_menu.font = ui_font_add(&g_menu.atlas, 0, px); g_menu.bold = ui_font_add(&g_menu.atlas, 1, px);
     const void *image = nk_font_atlas_bake(&g_menu.atlas, &w, &h, NK_FONT_ATLAS_RGBA32);
     if (!image || w <= 0 || h <= 0) {
         mad2_menu_log("font atlas bake failed (%dx%d)\n", w, h);
@@ -347,6 +353,8 @@ static int mad2_menu_create_font_texture(void) {
     mad2_menu_dx_invoke(tex, g_dxslot.TexUnlockRect, ua, 2);
     g_menu.texture = tex;
     nk_font_atlas_end(&g_menu.atlas, nk_handle_ptr((void *)(uintptr_t)tex), &g_menu.tex_null);
+    if (g_menu.font) g_menu.font->handle.height = px / g_menu.scale;      /* laid out small, seen big */
+    if (g_menu.bold) g_menu.bold->handle.height = px / g_menu.scale;
     if (g_menu.font) g_menu.ctx.style.font = &g_menu.font->handle;
     else if (g_menu.atlas.default_font) g_menu.ctx.style.font = &g_menu.atlas.default_font->handle;
     g_menu.gfx_ready = 1;
@@ -378,6 +386,8 @@ static void mad2_menu_mouse(float *x, float *y) {
     mad2_native_window_size(&w, &h); *x *= (float)w / rw; *y *= (float)h / rh;
 }
 
+static void mad2_menu_mouse_ui(float *x, float *y) { mad2_menu_mouse(x, y); if (g_menu.scale > 0) { *x /= g_menu.scale; *y /= g_menu.scale; } }      /* -> place in the menu's layout */
+
 static bool SDLCALL mad2_menu_event_watch(void *userdata, SDL_Event *ev) {
     (void)userdata;
     if (!g_menu.enabled || !ev) return true;
@@ -408,7 +418,7 @@ static bool SDLCALL mad2_menu_event_watch(void *userdata, SDL_Event *ev) {
     }
     case SDL_EVENT_MOUSE_MOTION:
         me.type = MAD2_MEV_MOTION;
-        me.x = ev->motion.x; me.y = ev->motion.y; mad2_menu_mouse(&me.x, &me.y);
+        me.x = ev->motion.x; me.y = ev->motion.y; mad2_menu_mouse_ui(&me.x, &me.y);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -416,7 +426,7 @@ static bool SDLCALL mad2_menu_event_watch(void *userdata, SDL_Event *ev) {
         me.button = ev->button.button;
         me.down = ev->button.down ? 1u : 0u;
         me.clicks = ev->button.clicks;
-        me.x = ev->button.x; me.y = ev->button.y; mad2_menu_mouse(&me.x, &me.y);
+        me.x = ev->button.x; me.y = ev->button.y; mad2_menu_mouse_ui(&me.x, &me.y);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
         me.type = MAD2_MEV_WHEEL;
@@ -466,7 +476,7 @@ static void mad2_menu_set_open(int open) {
         /* Seed Nuklear's pointer with the current SDL mouse position. */
         if (g_menu.get_mouse_state && g_menu.ui_ready) {
             float fx = 0, fy = 0;
-            g_menu.get_mouse_state(&fx, &fy); mad2_menu_mouse(&fx, &fy);
+            g_menu.get_mouse_state(&fx, &fy); mad2_menu_mouse_ui(&fx, &fy);
             nk_input_motion(&g_menu.ctx, (int)fx, (int)fy);
         }
         mad2_menu_log("menu opened (%ux%u, toggle sc=%u)\n", g_menu.dev_w, g_menu.dev_h, g_menu.toggle_sc);
@@ -649,7 +659,7 @@ static void mad2_menu_render_graphics(struct nk_context *ctx) {
     nk_label_colored(ctx, "Game logic", NK_TEXT_LEFT, nk_rgb(255, 215, 90));
     {
         static int rate = 60; if (mad2_eng.on) rate = mad2_eng.on; int v = mad2_eng.on != 0, on = v, n = rate;
-        nk_layout_row_dynamic(ctx, 24, 2); nk_label(ctx, "Fixed rate, whatever the frame rate (to compare)", NK_TEXT_LEFT);
+        nk_layout_row_dynamic(ctx, 24, 2); nk_label(ctx, "Fixed rate (to compare)", NK_TEXT_LEFT);
         if (mad2_eng.tick) nk_checkbox_label(ctx, v ? "On" : "Off", &v); else nk_label_colored(ctx, "unavailable", NK_TEXT_LEFT, nk_rgb(180, 120, 120));
         nk_layout_row_dynamic(ctx, 24, 2); nk_label(ctx, "  steps a second", NK_TEXT_LEFT); nk_property_int(ctx, "#", 10, &n, 1000, 5, 1.0f);
         if (n != rate || v != on) { rate = n; mad2_eng.on = v ? rate : 0; if (v) mad2_menu_log("game logic: %d steps a second\n", rate); else mad2_menu_log("game logic: a step for every picture\n"); }
@@ -1182,6 +1192,13 @@ static void mad2_menu_draw(struct nk_context *ctx, u32 dev, u32 w, u32 h) {
     memcpy(vsrc, nk_buffer_memory_const(&vbuf), vbytes); memcpy(isrc, nk_buffer_memory_const(&ebuf), ebytes);
     /* Nuklear writes x and y only. z was whatever the memory held before, and a z that is not a number makes the card drop the triangle: letters and buttons with holes. */
     for (size_t q = 0; q < vbytes / sizeof(Mad2MenuVertex); q++) ((Mad2MenuVertex *)vsrc)[q].position[2] = 0;
+    /* To the size of the picture; letters and pictures (four corners in a row that have a place in a texture) on whole dots, everything else as it comes. */
+    { Mad2MenuVertex *v = (Mad2MenuVertex *)vsrc; size_t nv = vbytes / sizeof *v; const float s = g_menu.scale, nu = g_menu.tex_null.uv.x, nw = g_menu.tex_null.uv.y;
+      for (size_t q = 0; q < nv; q++) { v[q].position[0] *= s; v[q].position[1] *= s; }
+      for (size_t q = 0; q + 4 <= nv; ) {
+          int img = 1; for (int k = 0; k < 4 && img; k++) img = v[q + k].uv[0] != nu || v[q + k].uv[1] != nw; if (!img) { q++; continue; }
+          float dx = floorf(v[q].position[0] + .5f) - v[q].position[0], dy = floorf(v[q].position[1] + .5f) - v[q].position[1];
+          for (int k = 0; k < 4; k++) { v[q + k].position[0] = floorf(v[q + k].position[0] + dx + .5f); v[q + k].position[1] = floorf(v[q + k].position[1] + dy + .5f); } q += 4; } }
 
     /* Save state. */
     static const u32 rs_ids[] = {
@@ -1285,8 +1302,8 @@ static void mad2_menu_draw(struct nk_context *ctx, u32 dev, u32 w, u32 h) {
         if (!tex) tex = g_menu.texture;
         { u32 a[3] = { dev, 0u, tex }; mad2_menu_dx_invoke(dev, g_dxslot.SetTexture, a, 3); }
         Mad2D3DRect sc;
-        int x1 = (int)cmd->clip_rect.x, y1 = (int)cmd->clip_rect.y;
-        int x2 = (int)(cmd->clip_rect.x + cmd->clip_rect.w), y2 = (int)(cmd->clip_rect.y + cmd->clip_rect.h);
+        const float cs = g_menu.scale; int x1 = (int)(cmd->clip_rect.x * cs), y1 = (int)(cmd->clip_rect.y * cs);
+        int x2 = (int)ceilf((cmd->clip_rect.x + cmd->clip_rect.w) * cs), y2 = (int)ceilf((cmd->clip_rect.y + cmd->clip_rect.h) * cs);
         x1 = mad2_menu_clampi(x1, 0, (int)w); x2 = mad2_menu_clampi(x2, 0, (int)w);
         y1 = mad2_menu_clampi(y1, 0, (int)h); y2 = mad2_menu_clampi(y2, 0, (int)h);
         sc.left = x1; sc.top = y1; sc.right = x2; sc.bottom = y2;
@@ -1379,7 +1396,7 @@ static void mad2_menu_on_endscene(u32 dev) {
         for (unsigned i = 0; i < n; i++) mad2_menu_feed_event(&g_menu.ctx, &evs[i]);
 
     nk_input_end(&g_menu.ctx);
-    mad2_menu_build_ui(&g_menu.ctx, (int)w, (int)h);
+    mad2_menu_build_ui(&g_menu.ctx, (int)(w / g_menu.scale), (int)(h / g_menu.scale));
     mad2_menu_draw(&g_menu.ctx, dev, w, h);
     nk_input_begin(&g_menu.ctx);
 }

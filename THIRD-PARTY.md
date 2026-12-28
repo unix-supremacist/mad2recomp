@@ -19,6 +19,7 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | `android/lib/*/libSDL3.so`, `android/classes.dex` | SDL 3.4.22 for Android | zlib |
 | `android/lib/*/libvkd3d-shader.so` | vkd3d 1.18 (source: dl.winehq.org/vkd3d/source; built by `tools/android/build_libs.sh`) | LGPL 2.1 or later |
 | `tools/gfx/post.hlsl` (EASU, RCAS) | AMD FidelityFX Super Resolution 1 | MIT, `tools/gfx/LICENSE-FSR1.txt` |
+| `source/runtime/native_uifont.h` | DejaVu Sans, a part of its letters (`tools/content/make_ui_font.py`) | Bitstream Vera / DejaVu |
 | `source/runtime/native_lua_font.h` | DejaVu Sans Mono | Bitstream Vera / DejaVu |
 | in the launcher | Go 1.27 and its library | BSD, `licenses/Go.txt` |
 | in the launcher | purego 0.11.3 | Apache 2.0, `licenses/purego-Apache-2.0.txt` |

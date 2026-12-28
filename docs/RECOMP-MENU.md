@@ -47,6 +47,7 @@ Environment variables:
 |---|---|
 | `MAD2_MENU=0` | Disable the Nuklear menu overlay (Lua mods/HUDs still run) |
 | `MAD2_MENU_OPEN=1` | Start with the menu already open (useful for tests/dumps) |
+| `MAD2_MENU_SCALE=1.5` | Size of the menu; default: grows with the picture, 1 at 720 lines |
 | `MAD2_MENU_KEY=grave` | Toggle key: `grave`, `F1`..`F12`, `tab`, `space`, `home`, `insert`, `pause`, `delete`, an SDL scancode name, or `0xNN`; default grave/tilde |
 | `MAD2_MENU_PAGE=Live Cheats` | Start on a given page (core pages or any Lua mod page title) |
 | `MAD2_MODS_DIR=<dir>` | Override the Lua mods directory (default `./mods`) |

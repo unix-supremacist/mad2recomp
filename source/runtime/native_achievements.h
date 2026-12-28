@@ -61,7 +61,7 @@ static int ach_define(const char *id, const char *name, const char *text, int po
 static void ach_progress(int i, int have) { if (i < 0 || !ach_a[i].mod || ach_a[i].when || ach_a[i].have == have) return; ach_a[i].have = have; ach.dirty = 1; if (ach_a[i].want > 0 && have >= ach_a[i].want) ach_give(i, "progress"); }
 
 /* ---- the variables of the saved game: they are in global.bld, which stays loaded. All of them are looked up in one go, on a thread of its own */
-static const char *const ach_gn[] = { "Jeep_Complete", "Rites_Complete", "Morts_Complete", "Water_Caves_Complete", "WhooGloria_Complete", "Volcano_Complete", "Repair_Complete", "Fishing_Complete", "SlotMachineJackpot", "FixThePlane_State",
+static const char *const ach_gn[] = { "Progression_Stage", "Jeep_Complete", "Rites_Complete", "Morts_Complete", "Water_Caves_Complete", "WhooGloria_Complete", "Volcano_Complete", "Repair_Complete", "Fishing_Complete", "SlotMachineJackpot", "FixThePlane_State",
     "SavedStats_LongestFall", "SavedStats_CutscenesWatched", "SavedStats_CutscenesSkipped", "best_for_9", "MonkeyIDs", "Minigame Launch Mode", "Goal Failed", "Tournament Mode Active", "option_bonusHoles_disable", "DF_Minigames_Minigolf_Stop",
     "DF_Minigames_Minigolf_Hole_1", "DF_Minigames_Minigolf_Hole_2", "DF_Minigames_Minigolf_Hole_3",
     "VolcanoRave_BestDiff_Angel", "VolcanoRave_BestDiff_DanceLike", "VolcanoRave_BestDiff_Hulelam", "VolcanoRave_BestDiff_IkoIko", "VolcanoRave_BestDiff_Shango",
@@ -273,31 +273,63 @@ static int lua_ach_list(lua_State *L) { ach_init(); int n = ach_n; lua_newtable(
 static void mad2_lua_ach_open(lua_State *L) { static const luaL_Reg f[] = { {"define", lua_ach_define}, {"unlock", lua_ach_unlock}, {"progress", lua_ach_progress}, {"get", lua_ach_get}, {"list", lua_ach_list}, {NULL, NULL} }; luaL_newlib(L, f); }
 /* ---- on the screen: a notice, and the page in the menu */
 static u32 ach_cup(const struct ach *a) { return a->points >= 30 ? 0xffffd24au : a->points >= 10 ? 0xffd8dee8u : 0xffd99a62u; }      /* gold, silver, bronze by its points */
-static void ach_draw_cup(u32 dev, float x, float y, float k, u32 col) {
-    static const char *const p[14] = { ".##########.", "############", "#.########.#", "#.########.#", "#.########.#", ".#########..", "..########..", "...######...", "....####....", ".....##.....", ".....##.....", "....####....", "...######...", "..########.." };
-    u32 lit = (col & 0xff000000u) | ((col >> 1 & 0x7f7f7f) + 0x7f7f7f);
-    for (int r = 0; r < 14; r++) for (int c = 0; c < 12; ) { if (p[r][c] != '#') { c++; continue; } int e = c; while (e < 12 && p[r][e] == '#') e++; mad2_lua_draw_rect_raw(dev, x + c * k, y + r * k, (e - c) * k, k + .5f, col); c = e; }
-    mad2_lua_draw_rect_raw(dev, x + 3 * k, y + 1 * k, k, 5 * k, lit);
+/* The notice has its own letters, made for the height of the picture. */
+static struct { struct nk_font_atlas atlas; struct nk_font *name, *text; u32 tex, cup, dev, h; int cup_n; } ach_f;
+static void ach_f_free(void) { if (ach_f.tex) { mad2_menu_dx_release(ach_f.tex); nk_font_atlas_clear(&ach_f.atlas); } if (ach_f.cup) mad2_menu_dx_release(ach_f.cup); memset(&ach_f, 0, sizeof ach_f); }
+static int ach_f_make(u32 dev, u32 h) {
+    if (ach_f.tex && ach_f.dev == dev && ach_f.h == h) return 1; ach_f_free(); if (!g_lua.dev) g_lua.dev = dev;
+    float k = h / 480.f; int w = 0, hh = 0; nk_font_atlas_init_default(&ach_f.atlas); nk_font_atlas_begin(&ach_f.atlas); ach_f.name = ui_font_add(&ach_f.atlas, 1, floorf(16 * k + .5f)); ach_f.text = ui_font_add(&ach_f.atlas, 0, floorf(11.5f * k + .5f));
+    const void *im = nk_font_atlas_bake(&ach_f.atlas, &w, &hh, NK_FONT_ATLAS_RGBA32); u32 t = im ? mad2_lua_create_rgba_texture(w, hh, im) : 0; if (!t) { nk_font_atlas_clear(&ach_f.atlas); memset(&ach_f, 0, sizeof ach_f); return 0; }
+    struct nk_draw_null_texture none; nk_font_atlas_end(&ach_f.atlas, nk_handle_ptr((void *)(uintptr_t)t), &none); ach_f.tex = t; ach_f.dev = dev; ach_f.h = h;
+    int n = ach_f.cup_n = (int)floorf(40 * k + .5f); unsigned char *px = malloc((size_t)n * n * 4); if (px) { ui_cup(px, n); ach_f.cup = mad2_lua_create_rgba_texture(n, n, px); free(px); } return 1;
 }
-static void ach_plain(char *o, size_t n, const char *s) { size_t k = 0; for (; *s && k + 1 < n; s++) { unsigned char c = (unsigned char)*s; if (c == 0xc3 && s[1]) { unsigned char d = (unsigned char)*++s | 0x20; o[k++] = d >= 0xa8 && d <= 0xab ? 'e' : d >= 0xa0 && d <= 0xa5 ? 'a' : d == 0xa7 ? 'c' : d >= 0xac && d <= 0xaf ? 'i' : d >= 0xb2 && d <= 0xb6 ? 'o' : d >= 0xb9 && d <= 0xbc ? 'u' : d == 0xb1 ? 'n' : '?'; } else if (c < 128) o[k++] = (char)c; } o[k] = 0; }      /* the letters of the overlay are ASCII */
+static const char *ach_rune(const char *s, nk_rune *r) { int n = nk_utf_decode(s, r, (int)strlen(s)); return s + (n > 0 ? n : 1); }
+static float ach_width(const struct nk_font *f, const char *s) { float w = 0; for (nk_rune r; *s; ) { s = ach_rune(s, &r); w += nk_font_find_glyph(f, r)->xadvance; } return w; }
+static void ach_draw_text(u32 dev, const struct nk_font *f, float x, float y, const char *s, u32 col) {
+    Mad2LuaTexVertex v[6 * 200]; int n = 0; mad2_lua_hud_use_textured(dev, ach_f.tex);
+    for (nk_rune r; *s && n + 6 <= 6 * 200; ) { s = ach_rune(s, &r); const struct nk_font_glyph *g = nk_font_find_glyph(f, r); if (g->w > 0) mad2_lua_text_quad(v, &n, floorf(x + g->x0 + .5f) - .5f, floorf(y + g->y0 + .5f) - .5f, floorf(g->x1 - g->x0 + .5f), floorf(g->y1 - g->y0 + .5f), g->u0, g->v0, g->u1, g->v1, col); x += g->xadvance; }
+    if (n) mad2_lua_hud_draw_tex(dev, MAD2_D3DPT_TRIANGLELIST, v, (unsigned)n, (unsigned)(n / 3));
+}
+static void ach_fit(const struct nk_font *f, char *s, size_t size, float room) {      /* too long (a mod's): cut with ... */
+    if (ach_width(f, s) <= room) return; size_t n = strlen(s); while (n > 0) { do n--; while (n > 0 && (s[n] & 0xc0) == 0x80); if (n + 4 > size) continue; strcpy(s + n, "..."); if (ach_width(f, s) <= room) return; s[n] = 0; }
+}
 static void mad2_ach_hud(u32 dev, u32 w, u32 h, double dt) {
     ach_init(); if (ach_q.out == ach_q.in || w < 64 || h < 64) return; if (!ach.notices) { ach_q.out = ach_q.in; return; }
     int many = ach_q.in - ach_q.out, all = many > 3; static int sum; if (ach_q.t <= 0) { if (ach_q.t == 0) ach_q.t = -1.5; sum = all ? many : 0; } ach_q.t += dt > .1 ? .1 : dt; if (ach_q.t <= 0) { if (ach_q.t == 0) ach_q.t = .001; if (ach_q.t < 0) return; }      /* a moment later: a loaded game brings many at once */
     const struct ach *a = &ach_a[ach_q.q[ach_q.out % ACH_MAX]]; const double in = .35, stay = 5; double t = ach_q.t; if (t > in * 2 + stay) { ach_q.out += sum ? sum : 1; ach_q.t = 0; return; }
-    if (!g_lua.dev) g_lua.dev = dev; if (!mad2_lua_ensure_font_tex()) return;
-    float k = h / 480.f, f = (float)(t < in ? t / in : t > in + stay ? (in * 2 + stay - t) / in : 1); f = f * f * (3 - 2 * f); char n[200], d[300], top[64]; ach_plain(n, sizeof n, a->name); ach_plain(d, sizeof d, a->text); snprintf(top, sizeof top, "Achievement unlocked - %d", a->points);
+    if (!ach_f_make(dev, h)) return;
+    float k = h / 480.f, f = (float)(t < in ? t / in : t > in + stay ? (in * 2 + stay - t) / in : 1); f = f * f * (3 - 2 * f); char n[200], d[300], top[64]; snprintf(n, sizeof n, "%s", a->name); snprintf(d, sizeof d, "%s", a->text); snprintf(top, sizeof top, "Achievement unlocked  \302\267  %d", a->points);
     if (sum) { snprintf(top, sizeof top, "Achievements"); snprintf(n, sizeof n, "%d unlocked", sum); snprintf(d, sizeof d, "Your saved game has already reached them."); }
-    const float whole = floorf(1.5f * k + .5f) < 1 ? 1 : floorf(1.5f * k + .5f), small = floorf(.95f * k + .5f) < 1 ? 1 : floorf(.95f * k + .5f);      /* the letters are drawn pixel by pixel: whole sizes only, while they fit */
-    float sn = whole, sd = small, tw = strlen(n) * 8 * sn, dw = strlen(d) * 8 * sd, room = w - 90 * k; if (tw > room) sn *= room / tw, tw = room; if (dw > room) sd *= room / dw, dw = room;
-    float ww = tw > dw ? tw : dw, uw = strlen(top) * 8 * small; if (ww < uw) ww = uw; ww += 64 * k; float x = floorf((w - ww) / 2), y = floorf((-64 + 74 * f) * k), tx = floorf(x + 54 * k);
+    const float pad = floorf(10 * k), room = w - 100 * k, cup = (float)ach_f.cup_n, hs = ach_f.text->info.height, hn = ach_f.name->info.height; ach_fit(ach_f.name, n, sizeof n, room); ach_fit(ach_f.text, d, sizeof d, room);
+    float ww = ach_width(ach_f.name, n), x2 = ach_width(ach_f.text, d), x3 = ach_width(ach_f.text, top); if (ww < x2) ww = x2; if (ww < x3) ww = x3; if (ww < 150 * k) ww = 150 * k; ww = floorf(ww + pad * 3 + cup + pad / 2);
+    const float gap = floorf(2 * k), box = pad * 2 + hs * 2 + hn + gap * 2 - floorf(4 * k), bar = floorf(3 * k), x = floorf((w - ww) / 2), y = floorf(-box + (box + 10 * k) * f), tx = x + pad * 2 + cup; float ty = y + pad - floorf(2 * k); const u32 col = sum ? 0xffffd24au : ach_cup(a);
     Mad2LuaHudState st; mad2_lua_begin_hud(dev, (int)w, (int)h, &st);
-    mad2_lua_draw_rect_raw(dev, x, y, ww, 54 * k, 0xe0141c28u); mad2_lua_draw_rect_raw(dev, x, y, 3 * k, 54 * k, sum ? 0xffffd24au : ach_cup(a)); mad2_lua_draw_rect_raw(dev, x, y + 53 * k, ww, k, 0x60ffffffu);
-    ach_draw_cup(dev, x + 12 * k, y + 7 * k, 2.85f * k, sum ? 0xffffd24au : ach_cup(a));
-    mad2_lua_text_raw(dev, tx, floorf(y + 5 * k), top, 0xffffd860u, small, 0); mad2_lua_text_raw(dev, tx, floorf(y + 18 * k), n, 0xffffffffu, sn, 0); mad2_lua_text_raw(dev, tx, floorf(y + 38 * k), d, 0xffc8d0dcu, sd, 0);
+    mad2_lua_draw_rect_raw(dev, x - .5f, y - .5f, ww, box, 0xe8141c28u); mad2_lua_draw_rect_raw(dev, x - .5f, y - .5f, bar, box, col);
+    if (ach_f.cup) mad2_lua_draw_tex_quad_raw(dev, ach_f.cup, x + pad + floorf(bar / 2) - .5f, y + floorf((box - cup) / 2) - .5f, cup, cup, 0, 0, 1, 1, col);
+    ach_draw_text(dev, ach_f.text, tx, ty, top, 0xffffd860u); ty += hs + gap; ach_draw_text(dev, ach_f.name, tx, ty, n, 0xffffffffu); ty += hn + gap; ach_draw_text(dev, ach_f.text, tx, ty, d, 0xffc8d0dcu);
     mad2_lua_end_hud(dev, &st);
+}
+/* one line of a text that is not wider than w; gives back where the next one starts */
+static const char *ach_wrap(const struct nk_user_font *f, const char *s, float w, int *len) {
+    const char *end = s, *p = s; for (;;) { while (*p && *p != ' ') p++; if (end != s && f->width(f->userdata, f->height, s, (int)(p - s)) > w) break; end = p; if (!*p) break; p++; }
+    *len = (int)(end - s); while (*end == ' ') end++; return end;
+}
+static void ach_row(struct nk_context *ctx, const struct ach *a) {
+    const struct nk_user_font *f = ctx->style.font, *fb = g_menu.bold ? &g_menu.bold->handle : f; struct nk_command_buffer *cv = nk_window_get_canvas(ctx); const float left = 50, right = 130;
+    float wide = nk_window_get_content_region(ctx).w - 2 * ctx->style.window.group_padding.x, tw = wide - left - 12; int lines = 0, l; for (const char *s = a->text; *s && lines < 4; lines++) s = ach_wrap(f, s, tw, &l);
+    const int bar = !a->when && a->want > 1; const float lh = f->height + 2, h = 8 + lh + 2 + lines * lh + (bar ? 9 : 0) + 7; struct nk_rect r; nk_layout_row_dynamic(ctx, h < 48 ? 48 : h, 1); if (!nk_widget(&r, ctx)) return; wide = r.w;
+    u32 c = ach_cup(a); struct nk_color got = nk_rgb(c >> 16 & 255, c >> 8 & 255, c & 255), bg = a->when ? nk_rgb(54, 56, 62) : nk_rgb(42, 42, 42), none = nk_rgba(0, 0, 0, 0); char b[64] = "";
+    nk_fill_rect(cv, r, 3, bg); if (a->when) nk_fill_rect(cv, nk_rect(r.x, r.y, 3, r.h), 0, got);
+    if (g_menu.cup_tex) { struct nk_image im = nk_image_ptr((void *)(uintptr_t)g_menu.cup_tex); nk_draw_image(cv, nk_rect(r.x + 11, r.y + (r.h - 30) / 2, 30, 30), &im, a->when ? got : nk_rgb(84, 84, 84)); }
+    float y = r.y + 8; nk_draw_text(cv, nk_rect(r.x + left, y, wide - left - right - 8, f->height), a->name, (int)strlen(a->name), fb, none, a->when ? nk_rgb(255, 255, 255) : nk_rgb(176, 176, 176));
+    if (a->when) { time_t t = (time_t)a->when; struct tm *m = localtime(&t); if (m) strftime(b, sizeof b, "%Y-%m-%d", m); } else if (bar) snprintf(b, sizeof b, "%d / %d", a->have, a->want);
+    char p[96]; snprintf(p, sizeof p, "%s%s%d", b, *b ? "   " : "", a->points); float pw = f->width(f->userdata, f->height, p, (int)strlen(p)); nk_draw_text(cv, nk_rect(r.x + wide - 10 - pw, y, pw + 2, f->height), p, (int)strlen(p), f, none, a->when ? got : nk_rgb(150, 150, 150));
+    y += lh + 2; for (const char *s = a->text; *s && lines-- > 0; y += lh) { const char *e = ach_wrap(f, s, tw, &l); nk_draw_text(cv, nk_rect(r.x + left, y, tw + 4, f->height), s, l, f, none, a->when ? nk_rgb(205, 208, 214) : nk_rgb(140, 140, 140)); s = e; }
+    if (bar) { float full = wide - left - 12, part = full * (a->have > a->want ? a->want : a->have) / a->want; nk_fill_rect(cv, nk_rect(r.x + left, y + 3, full, 4), 2, nk_rgb(28, 28, 28)); if (part > 0) nk_fill_rect(cv, nk_rect(r.x + left, y + 3, part, 4), 2, nk_rgb(150, 130, 70)); }
 }
 static void mad2_ach_page(struct nk_context *ctx) {
     ach_init(); static int show; int have = 0, pts = 0, all = 0, mods = 0, n = ach_n; for (int i = 0; i < n; i++) { all += ach_a[i].points; if (ach_a[i].when) have++, pts += ach_a[i].points; }
+    if (!g_menu.cup_tex && g_menu.scale > 0) { int k = (int)floorf(30 * g_menu.scale + .5f); unsigned char *px = malloc((size_t)k * k * 4); if (px) { ui_cup(px, k); if (!g_lua.dev) g_lua.dev = g_menu.dev; g_menu.cup_tex = mad2_lua_create_rgba_texture(k, k, px); free(px); } }
     char b[400]; nk_layout_row_dynamic(ctx, 22, 1); snprintf(b, sizeof b, "%d of %d unlocked, %d of %d points", have, n, pts, all); nk_label_colored(ctx, b, NK_TEXT_LEFT, nk_rgb(255, 215, 90));
     { nk_size v = (nk_size)have; nk_layout_row_dynamic(ctx, 12, 1); nk_progress(ctx, &v, (nk_size)(n ? n : 1), NK_FIXED); }
     nk_layout_row_dynamic(ctx, 24, 4); static const char *const what[3] = { "All", "Unlocked", "Still to get" }; for (int i = 0; i < 3; i++) if (nk_option_label(ctx, what[i], show == i)) show = i;
@@ -305,11 +337,7 @@ static void mad2_ach_page(struct nk_context *ctx) {
     if (ach.off) { nk_layout_row_dynamic(ctx, 18, 1); nk_label(ctx, "Switched off (MAD2_ACH=0).", NK_TEXT_LEFT); }
     for (int i = 0; i < n; i++) {
         const struct ach *a = &ach_a[i]; if ((show == 1 && !a->when) || (show == 2 && a->when)) continue; if (i >= ach_mad2 && !mods++) { nk_layout_row_dynamic(ctx, 22, 1); nk_label_colored(ctx, "From mods", NK_TEXT_LEFT, nk_rgb(255, 215, 90)); }
-        u32 c = ach_cup(a); struct nk_color got = nk_rgb(c >> 16 & 255, c >> 8 & 255, c & 255), dim = nk_rgb(150, 150, 150); nk_layout_row_dynamic(ctx, 6, 1); nk_spacing(ctx, 1);
-        nk_layout_row_template_begin(ctx, 17); nk_layout_row_template_push_dynamic(ctx); nk_layout_row_template_push_static(ctx, 170); nk_layout_row_template_end(ctx);
-        snprintf(b, sizeof b, "%s %s (%d)", a->when ? "[x]" : "[ ]", a->name, a->points); nk_label_colored(ctx, b, NK_TEXT_LEFT, a->when ? got : dim); b[0] = 0;
-        if (a->when) { time_t t = (time_t)a->when; struct tm *m = localtime(&t); if (m) strftime(b, sizeof b, "%Y-%m-%d %H:%M", m); } else if (a->want > 1) snprintf(b, sizeof b, "%d / %d", a->have, a->want); nk_label_colored(ctx, b, NK_TEXT_RIGHT, a->when ? nk_rgb(200, 200, 200) : dim);
-        nk_layout_row_dynamic(ctx, strlen(a->text) > 74 ? 32 : 16, 1); nk_label_colored_wrap(ctx, a->text, a->when ? nk_rgb(215, 215, 215) : nk_rgb(135, 135, 135));
+        ach_row(ctx, a);
     }
 }
 #endif

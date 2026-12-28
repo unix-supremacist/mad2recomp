@@ -4,11 +4,11 @@
  *   test: ach_t_*, looked at while a level is played; it also finds out what a saved game has already reached and how far the player is. 0 = none.
  * First the list of the console game with its names, then what the players' set for the PS2 game has on top. */
 /* ---- the levels */
-A("new_york_or_bust", "New York or Bust", "Complete In Madagascar.", 25, 1, 0, 0)
-A("airborne", "Airborne", "Complete Prepare to Launch.", 25, 2, 0, 0)
-A("wild_in_africa", "Wild in Africa", "Complete Welcome to Africa.", 25, 3, 0, 0)
+A("new_york_or_bust", "New York or Bust", "Complete In Madagascar.", 25, 1, ach_t_least, "Progression_Stage=2")
+A("airborne", "Airborne", "Complete Prepare to Launch.", 25, 2, ach_t_least, "Progression_Stage=2")
+A("wild_in_africa", "Wild in Africa", "Complete Welcome to Africa.", 25, 3, ach_t_least, "Progression_Stage=2")
 A("what_a_hole", "What A Hole", "Complete The Watering Hole.", 50, 4, ach_t_hole, 0)
-A("hit_the_road", "Hit The Road", "Complete Penguin Caper.", 25, 5, 0, 0)
+A("hit_the_road", "Hit The Road", "Complete Penguin Caper.", 25, 5, ach_t_least, "Jeep_Complete=2")
 A("drivers_license", "Driver's License", "Complete Convoy Chase.", 25, 6, ach_t_least, "Jeep_Complete=2")
 A("part_of_the_pride", "Part of the Pride", "Complete Rites of Passage.", 25, 7, ach_t_least, "Rites_Complete=2")
 A("log_a_rhythm", "Log-A-Rhythm", "Complete Mort's Adventure.", 25, 8, ach_t_least, "Morts_Complete=2")
