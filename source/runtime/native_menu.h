@@ -382,7 +382,7 @@ static void mad2_menu_init_ui(void) {
 /* window position -> place in the picture (the fullscreen modes stretch the picture over the monitor) */
 static void mad2_menu_mouse(float *x, float *y) {
     int rw = 0, rh = 0, w = 0, h = 0;
-    if (!mad2_window_mode() || !g_menu.get_window_size || !g_menu.get_window_size((SDL_Window *)MAD2_SDLWIN, &rw, &rh) || rw <= 0 || rh <= 0) return;
+    if (!g_menu.get_window_size || !g_menu.get_window_size((SDL_Window *)MAD2_SDLWIN, &rw, &rh) || rw <= 0 || rh <= 0) return;
     mad2_native_window_size(&w, &h); *x *= (float)w / rw; *y *= (float)h / rh;
 }
 

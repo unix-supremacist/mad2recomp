@@ -24,11 +24,16 @@
 static struct {
     int init, on, hud_unstretched, verbose;
     float aspect_override, fov_scale;
+    u32 keep; float base, keep_h; unsigned keep_load; int stale;      /* this canvas stays this high while the level is loaded */
+    u32 manager;          /* where the engine keeps its ViewerCommonSceneInfoManager; +0x4c = the SpriteRenderer */
     u32 iface;            /* guest address of ViewportInfo::_interface (an igSmartPointer: one pointer) */
     float last_aspect;
     unsigned long n_fov, n_hud;
 } mad2_ws;
 
+static int t60_ok(u32 a, u32 n);                      /* native_tick60.h */
+static volatile unsigned mad2_cv_loads;               /* native_cheatvars.h */
+static u32 mad2_oob_export(const char *dll, const char *name);      /* native_oobwarp.h */
 static float mad2_ws_f(u32 a) { union { u32 u; float f; } v; v.u = rd32(a); return v.f; }
 static void mad2_ws_wf(u32 a, float f) { union { u32 u; float f; } v; v.f = f; wr32(a, v.u); }
 
@@ -79,6 +84,7 @@ static void mad2_ws_init(void) {
     Export *gtc = mad2_ws_export("ViewerCommonLib.dll", "?getTraversalContext@ViewerCommonSceneInfoManager@");
     Export *ifc = mad2_ws_export("ViewportInfoLib.dll", "?_interface@ViewportInfo@TFBViewportInfo@Gap@@0");
     Module *vc = module_by_name("ViewerCommonLib.dll");
+    if (gtc && xrc_mem[gtc->addr + 0x14] == 0xa1) mad2_ws.manager = rd32(gtc->addr + 0x15);      /* mov eax, [the manager]: how the function begins */
     if (!gtc || !vc) { fprintf(stderr, "mad2-widescreen: getTraversalContext export not found - widescreen off\n"); return; }
     for (u32 i = 0; i + 5 < vc->size && mad2_ws_nsites < 4; i++) {
         const u8 *q = xrc_mem + vc->base + i;
@@ -120,9 +126,7 @@ static void mad2_ws_init(void) {
 
 static float mad2_ws_target_aspect(void) {
     if (mad2_ws.aspect_override > 0.1f) return mad2_ws.aspect_override;
-    int w, h;
-    mad2_native_window_size(&w, &h);
-    return h > 0 ? (float)w / (float)h : 0.f;
+    return mad2_view_aspect();
 }
 
 /* The 2D canvas: 640x480 at 4:3, else 1280x720 (stretched) or 720*aspect x 720 (unstretched). */
@@ -134,11 +138,16 @@ static void mad2_ws_sprite_world(float t) {
     if (p < 0x10000u) return;
     u32 sw = rd32(p + 0x134);
     if (sw < 0x10000u) return;
-    float tw, th;
-    if (fabsf(t - 4.f / 3.f) < 0.01f) { tw = 640.f; th = 480.f; }
-    else if (!mad2_ws.on) { tw = 1280.f; th = 720.f; }   /* menu turned widescreen off: vanilla 16:9 canvas */
-    else if (mad2_ws.hud_unstretched) { th = 720.f; tw = 720.f * t; }
-    else { tw = 1280.f; th = 720.f; }
+    /* The engine makes 640x480 for a 4:3 window and 1280x720 for every other, and the scripts of a level place and scale their things for the one they found when it was loaded: the height stays, only
+     * the width follows the window. What was placed for 1280 needs 1150 of them (health and coffee can): in a narrower window the whole canvas gets bigger instead of losing its sides. */
+    static float made; float base = mad2_ws.base, tw, th = mad2_ws_f(sw + 0x11c); if (th > 5000) th /= 1e5f;
+    if (!(th > 100 && th < 2000)) return;                /* being made */
+    if (fabsf(th - 480) < .01f || fabsf(th - 720) < .01f) base = floorf(th + .5f); else if (fabsf(th - made) > .01f) base = th;
+    if (mad2_ws.keep == sw && mad2_ws.keep_load == mad2_cv_loads) { if (th != made) mad2_ws.stale = 1; base = mad2_ws.keep_h; }      /* mad2_view_service; the engine laid everything out for its own */
+    th = mad2_ws.base = base;
+    if (!mad2_ws.on || !mad2_ws.hud_unstretched) tw = th == 480.f ? 640.f : 1280.f;      /* menu turned widescreen off: as in the original */
+    else { tw = th * t; if (th == 720.f && tw < 1160.f) { tw = 1160.f; th = tw / t; } }
+    made = th;
     if (getenv("MAD2_WS_DUMP")) {
         static unsigned nd;
         if (nd++ < 3) {
@@ -240,6 +249,37 @@ static void mad2_ws_dispatch(XCtx *c) {
     }
     mad2_ws_sprite_world(t);
 }
+
+static u32 mad2_ws_canvas(void) { u32 p; return mad2_ws.iface && (p = rd32(mad2_ws.iface)) && t60_ok(p + 0x1c, 4) && (p = rd32(p + 0x1c)) && t60_ok(p + 0x134, 4) && (p = rd32(p + 0x134)) && t60_ok(p, 0x158) ? p : 0; }
+/* The displays were laid out for the canvas of their time. When it has another shape now, the engine's own function for a new window size makes the 2D projection again and marks every sprite, and
+ * a marked canvas has all that hangs on it placed anew. */
+static void mad2_ws_layout(u32 sp) {
+    extern int mad2_sb_own; static u32 fn, vt; u32 r = mad2_ws.manager ? rd32(mad2_ws.manager) : 0, p; r = r && t60_ok(r + 0x4c, 4) ? rd32(r + 0x4c) : 0;
+    if (!vt && !(vt = mad2_oob_export("ViewerCommonLib.dll", "??_7SpriteRenderer@ViewerCommon@Gap@@6B@"))) return;
+    if (!r || !t60_ok(r, 0xd8) || rd32(r) != vt || mad2_sb_own || !(p = mad2_ws_canvas())) return;
+    int w = (int)mad2_ws_f(p + 0x118), h = (int)mad2_ws_f(p + 0x11c); if (w < 16 || h < 16 || (!mad2_ws.stale && w == (int)rd32(r + 0xd0) && h == (int)rd32(r + 0xd4))) return;
+    if (!fn && !(fn = mad2_oob_export("ViewerCommonLib.dll", "?viewportResized@SpriteRenderer@ViewerCommon@Gap@@QAEXPAVigMessage@Insight@3@@Z"))) { mad2_ws.manager = 0; return; }
+    if (getenv("MAD2_WS_VERBOSE")) fprintf(stderr, "mad2-widescreen: displays laid out again, %dx%d -> %dx%d\n", (int)rd32(r + 0xd0), (int)rd32(r + 0xd4), w, h);
+    mad2_ws.stale = 0; xrc_mem[p + 0x154] = 1; call_guest_ecx(fn, r, 0, 0, 0, 0, sp);
+}
+/* Between two ticks (native_tick60.h), with the igInsightCore: the displays follow the window's shape at once, the picture its size when it has kept it for a moment (native_view.h). */
+static void mad2_view_service(XCtx *c) {
+    static u32 f_win, f_disp, f_size; const u32 core = c->ecx, sp = (c->esp - 0x800) & ~15u; float t = mad2_ws_target_aspect(); if (t > .5f) mad2_ws_sprite_world(t); mad2_ws_layout(sp);
+    if (mad2_window_mode() || !mad2_view.follow || !mad2_view.ww || (mad2_view.tw == mad2_view.w && mad2_view.th == mad2_view.h) || view_now() - mad2_view.since < .2) return;
+    if (!f_win) { f_win = mad2_oob_export("igInsight.dll", "?getWindow@igInsightCore@Insight@Gap@@QBEPAVigWindow@Display@3@XZ"); f_disp = mad2_oob_export("igInsight.dll", "?getDispatcher@igInsightCore@Insight@Gap@@QBEPAVigEventDispatcher@Gui@3@XZ");
+        f_size = mad2_oob_export("igDisplay.dll", "?setSize@igWin32Window@Display@Gap@@UAEXHH_N@Z"); if (!f_win || !f_disp || !f_size) { mad2_view.follow = 0; return; } }
+    u32 win = call_guest_ecx(f_win, core, 0, 0, 0, 0, sp), disp = call_guest_ecx(f_disp, core, 0, 0, 0, 0, sp); if (!win || !disp) return;
+    int w = mad2_view.tw, h = mad2_view.th, ow = mad2_view.w, oh = mad2_view.h; if (w < 320) w = 320; if (h < 240) h = 240; if (w > 7680) w = 7680; if (h > 4320) h = 4320; if (w == ow && h == oh) return;
+    /* The engine makes its canvas anew for the new shape (640x480 for 4:3, 1280x720 for the rest), but what stands on it was placed by the level's scripts for the old height: that one stays until the
+     * next level is loaded. */
+    u32 cv = mad2_ws_canvas(); if (cv && !(mad2_ws.keep == cv && mad2_ws.keep_load == mad2_cv_loads) && (mad2_ws.base == 480.f || mad2_ws.base == 720.f)) { mad2_ws.keep = cv; mad2_ws.keep_h = mad2_ws.base; mad2_ws.keep_load = mad2_cv_loads; }
+    double a = view_now(); mad2_view.w = w; mad2_view.h = h; mad2_view.made++;
+    call_guest_ecx(f_size, win, (u32)w, (u32)h, 0, 0, sp); double b = view_now(); call_guest_ecx(rd32(rd32(disp) + 0x5c), disp, win, (u32)w, (u32)h, 0, sp);
+    fprintf(stderr, "mad2-view: picture %dx%d -> %dx%d in %.0f + %.0f ms\n", ow, oh, w, h, (b - a) * 1e3, (view_now() - b) * 1e3);
+}
+
+/* After the tick: the engine carries out a change of the size in the tick after it. */
+static void mad2_view_after(XCtx *c) { if (!mad2_ws.keep || mad2_ws.keep_load != mad2_cv_loads) return; float t = mad2_ws_target_aspect(); if (t > .5f) mad2_ws_sprite_world(t); mad2_ws_layout((c->esp - 0x800) & ~15u); }
 
 /* Diagnostic: MAD2_WS_VPTRACE=1 logs, for two frames, every SetViewport / Clear / BeginScene / EndScene with the draw count between. */
 static void mad2_ws_vptrace(int kind, unsigned slot, const u32 *args) {

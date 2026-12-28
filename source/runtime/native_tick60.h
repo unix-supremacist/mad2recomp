@@ -165,7 +165,7 @@ static void mad2_door_place(XCtx *c, u32 mgr), mad2_door_service(XCtx *c);      
 static int mad2_eng_hook(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {      /* 1: the call is done */
     static __thread int in_tick, in_draw, in_place;
     if (target == mad2_eng.place) { if (in_place) return 0; mad2_place_mgr = c->ecx; mad2_door_place(c, c->ecx); in_place = 1; call(c, target); in_place = 0; return 1; }
-    if (target == mad2_eng.tick) { if (in_tick) return 0; mad2_ch_service(c); mad2_ob_service(c); mad2_drop_service(c); mad2_cl_service(); mad2_ach_service(c); mad2_door_service(c); in_tick = 1; if (!bn_tick(c, target, call)) t60_tick(c, target, call); in_tick = 0; return 1; }
+    if (target == mad2_eng.tick) { if (in_tick) return 0; mad2_ch_service(c); mad2_ob_service(c); mad2_drop_service(c); mad2_cl_service(); mad2_ach_service(c); mad2_door_service(c); mad2_view_service(c); in_tick = 1; if (!bn_tick(c, target, call)) t60_tick(c, target, call); mad2_view_after(c); in_tick = 0; return 1; }
     if (in_draw) return 0;
     if (bn_draw(c)) return 1;
     in_draw = 1; t60_draw(c, target, call); in_draw = 0; return 1;

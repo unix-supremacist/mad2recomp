@@ -49,18 +49,7 @@ static u32 mad2_native_hwnd;
 #else
 #define mad2_native_hwnd mad2_native_window
 #endif
-/* SANE_WINDOW: the guest will happily size its window to the whole X screen.
- * On a multi-monitor desktop that is the bounding box of every monitor, which
- * makes software Vulkan (lavapipe) render tens of megapixels per frame -> ~1
- * fps. The window is therefore fixed to MAD2_WINDOW_SIZE (default 1024x768). */
-static void mad2_native_window_size(int *w, int *h) {
-    *w = 1024; *h = 768;
-    const char *s = getenv("MAD2_WINDOW_SIZE");
-    int a = 0, b = 0;
-    if (s && sscanf(s, "%dx%d", &a, &b) == 2 && a >= 320 && b >= 240 && a <= 7680 && b <= 4320) {
-        *w = a; *h = b;
-    }
-}
+#include "native_view.h"
 /* D3DPRESENT_PARAMETERS.PresentationInterval (offset 52; offset 48 is the refresh rate). The game asks for
  * D3DPRESENT_INTERVAL_IMMEDIATE from its config, which DXVK honours, so vsync never engaged. Force the default interval
  * (= one vblank) unless MAD2_NOVSYNC=1. */
@@ -225,8 +214,28 @@ static void mad2_native_enter_fullscreen(void *win, int w, int h) {
 }
 /* The window the game knows always has the size of the picture; in the fullscreen modes the real one can be bigger. */
 static void mad2_native_game_window_size(int *w, int *h) {
-    bool (*getsize)(void *, int *, int *) = (bool (*)(void *, int *, int *))dlsym(mad2_native_sdl, "SDL_GetWindowSize");
-    if (mad2_window_mode()) mad2_native_window_size(w, h); else if (getsize) getsize(MAD2_SDLWIN, w, h);
+    mad2_native_window_size(w, h);
+}
+/* Once a picture: how big is the window now? */
+static void mad2_view_poll(void) {
+    static bool (*getsize)(void *, int *, int *), (*setsize)(void *, int, int); static struct { unsigned at; int w, h; } ev[64]; static int n = -1;
+    if (n < 0) {
+        getsize = (bool (*)(void *, int *, int *))dlsym(mad2_native_sdl, "SDL_GetWindowSize"); setsize = (bool (*)(void *, int, int))dlsym(mad2_native_sdl, "SDL_SetWindowSize"); n = 0;
+        for (const char *p = getenv("MAD2_TEST_RESIZE"); p && *p && n < 64 && sscanf(p, "%u:%dx%d", &ev[n].at, &ev[n].w, &ev[n].h) == 3; p = strchr(p, ';') ? strchr(p, ';') + 1 : "") n++;
+    }
+    if (setsize) for (int i = 0; i < n; i++) if (ev[i].at == mad2_native_presents) { fprintf(stderr, "mad2-view: test, window %dx%d\n", ev[i].w, ev[i].h); setsize(MAD2_SDLWIN, ev[i].w, ev[i].h); }
+    int w = 0, h = 0; if (!getsize || !getsize(MAD2_SDLWIN, &w, &h) || w < 64 || h < 64) return;      /* minimised */
+    mad2_view.ww = w; mad2_view.wh = h;
+    if (w != mad2_view.tw || h != mad2_view.th) { mad2_view.tw = w; mad2_view.th = h; mad2_view.since = view_now(); }
+}
+/* The game changes the size itself (its video options): the window goes along. */
+static void mad2_view_reset(int w, int h) {
+    if (w < 320 || h < 240 || w > 7680 || h > 4320 || (w == mad2_view.w && h == mad2_view.h)) return;
+    fprintf(stderr, "mad2-view: the game asks for %dx%d\n", w, h); mad2_view.w = w; mad2_view.h = h;
+    if (mad2_window_mode() == 1) return;
+    bool (*setsize)(void *, int, int) = (bool (*)(void *, int, int))dlsym(mad2_native_sdl, "SDL_SetWindowSize");
+    if (mad2_window_mode() == 2) { mad2_native_enter_fullscreen(MAD2_SDLWIN, w, h); return; }
+    if (setsize) setsize(MAD2_SDLWIN, w, h); mad2_native_place_on_monitor(MAD2_SDLWIN); mad2_view.since = view_now();
 }
 
 static u32 mad2_native_ensure_window(void) {
@@ -250,7 +259,7 @@ static u32 mad2_native_ensure_window(void) {
     const char *wt = (g_wnd_title && *g_wnd_title) ? g_wnd_title : "MAD2 native recomp";
 #ifdef _WIN32
     /* No SDL_WINDOW_VULKAN: the real d3d9.dll renders into the plain Win32 window. */
-    mad2_native_window = (u32)(uintptr_t)create(wt, win_w, win_h, 0ull);
+    mad2_native_window = (u32)(uintptr_t)create(wt, win_w, win_h, mad2_window_mode() ? 0ull : 0x20ull /* resizable */);
     if (!mad2_native_window) { fprintf(stderr, "SDL3: %s\n", mad2_sdl_error()); die("SDL3 window"); }
     {
         unsigned (*getprops)(void *) = (unsigned (*)(void *))dlsym(mad2_native_sdl, "SDL_GetWindowProperties");
@@ -262,10 +271,10 @@ static u32 mad2_native_ensure_window(void) {
     }
 #else
 #ifdef MAD2_HOST64
-    mad2_native_sdlwin = create(wt, win_w, win_h, 0x10000000ull);
+    mad2_native_sdlwin = create(wt, win_w, win_h, 0x10000000ull | (mad2_window_mode() ? 0ull : 0x20ull /* resizable */));
     mad2_native_window = mad2_native_sdlwin ? 0x00c0de00u : 0;
 #else
-    mad2_native_window = (u32)(uintptr_t)create(wt, win_w, win_h, 0x10000000ull);
+    mad2_native_window = (u32)(uintptr_t)create(wt, win_w, win_h, 0x10000000ull | (mad2_window_mode() ? 0ull : 0x20ull /* resizable */));
 #endif
     if (!mad2_native_window) { fprintf(stderr, "SDL3: %s\n", mad2_sdl_error()); die("SDL3 Vulkan window"); }
 #endif
@@ -899,10 +908,12 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
     if (kind == 1 && slot == 77) { static u32 was; static int n; if (args[1] != was && n++ < 6) fprintf(stderr, "mad2-native-d3d: vertex work by the %s\n", args[1] ? "PROCESSOR (slow)" : "graphics card"); was = args[1]; }       /* SetSoftwareVertexProcessing */
     if (kind == 1 && slot == 17) { if (mad2_native_presents == 1500) mad2_check_bind(); mad2_framelog(0); mad2_postrace(); mad2_cm_frame(); mad2_mad1_moves(); mad2_mad1_golf(); mad2_mad1_level(); mad2_cost_step(0, self); mad2_fps_limit(); mad2_cost_step(1, self); }      /* the wait counts as "present" in the log */
     if (kind == 1 && slot == 17) {
+        mad2_view_poll();
         if (args[3]) args[3] = mad2_native_hwnd;
         if (mad2_sdl_pump) { double wh = wh_in(); mad2_sdl_pump(); wh_out(WH_EVENTS, wh); }   /* once per Present: always pump */
     }
     if (kind == 1 && slot == 16 && args[1]) { /* Reset */
+        if (rd32(args[1]) && rd32(args[1] + 4)) mad2_view_reset((int)rd32(args[1]), (int)rd32(args[1] + 4));
         wr32(args[1] + 28, mad2_native_hwnd);
         wr32(args[1] + 32, 1);
         wr32(args[1] + 48, 0);
@@ -1173,6 +1184,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
                         bb++;
                     }
                 }
+                mad2_native_method32(c, srf, 2, NULL, 0);      /* a reference that is kept makes every later Reset fail */
             }
         }
     }
