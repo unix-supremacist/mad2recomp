@@ -1,12 +1,9 @@
 package main
 
 import (
-	"archive/zip"
-	"compress/flate"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,7 +16,9 @@ import (
 // It is made here, from the player's own copy, like the PC program; android/ has the finished parts (SDL, DXVK, vkd3d-shader, the manifest).
 
 const phoneFiles = "/sdcard/Android/data/recomp.mad2/files"
-const androidHelp = "The Android app needs the Android SDK with an NDK, build-tools and a platform, and Java (sdkmanager \"ndk;27.2.12479018\" \"build-tools;36.1.0\" \"platforms;android-36\" \"platform-tools\"); ANDROID_HOME names its folder."
+const androidHelp = "Making the Android app needs the compiler folder of the release (toolchain/android), or an Android NDK (sdkmanager \"ndk;27.2.12479018\"; ANDROID_HOME or ANDROID_NDK_HOME names its folder)."
+
+var androidLibs = []string{"libSDL3.so", "libdxvk_d3d9.so", "libvkd3d-shader.so"}
 
 var androidTargets = map[string]string{"arm64-v8a": "aarch64-linux-android29", "x86_64": "x86_64-linux-android29"} // (x86_64: the emulator)
 
@@ -70,17 +69,26 @@ func findAndroidTools(root, abi string) (buildTarget, error) {
 	if target == "" {
 		return t, errors.New("--abi is arm64-v8a (phones and tablets) or x86_64 (the emulator)")
 	}
-	for _, l := range []string{"libSDL3.so", "libdxvk_d3d9.so", "libvkd3d-shader.so"} {
+	for _, l := range androidLibs {
 		if !exists(filepath.Join(root, "android", "lib", abi, l)) {
 			return t, fmt.Errorf("android/lib/%s/%s is missing (tools/android/build_libs.sh makes it)", abi, l)
 		}
+	}
+	own := os.Getenv("MAD2_TOOLCHAIN") // developers: another one than the package's
+	if own == "" {
+		own = filepath.Join(root, "toolchain")
+	}
+	if sys := filepath.Join(own, "android"); abi == "arm64-v8a" && exists(sys) {
+		t.cc = filepath.Join(own, "bin", "clang"+exeSuffix())
+		t.link = []string{t.cc, "--target=" + target, "--sysroot=" + sys, "-rtlib=compiler-rt", "-unwindlib=libunwind", "-fuse-ld=" + filepath.Join(own, "bin", "ld.lld"+exeSuffix())}
+		return t, nil
 	}
 	ndk := os.Getenv("ANDROID_NDK_HOME")
 	if ndk == "" {
 		ndk = newest(filepath.Join(androidSDK(), "ndk", "*"))
 	}
 	t.cc = newest(filepath.Join(ndk, "toolchains", "llvm", "prebuilt", "*", "bin", "clang"+exeSuffix()))
-	if androidSDK() == "" || ndk == "" || t.cc == "" {
+	if ndk == "" || t.cc == "" {
 		return t, errNoTools{androidHelp}
 	}
 	t.link = []string{t.cc, "--target=" + target}
@@ -94,93 +102,25 @@ func exeSuffix() string {
 	return ""
 }
 
-// makeAPK packs and signs the app. The key is made on this computer once (build/android.keystore): an update installs over the app only with the same key.
-func makeAPK(ctx context.Context, root, abi, lib string) error {
-	sdk := androidSDK()
-	bt, jar := newest(filepath.Join(sdk, "build-tools", "*")), newest(filepath.Join(sdk, "platforms", "android-*", "android.jar"))
-	keytool := firstTool(filepath.Join(os.Getenv("JAVA_HOME"), "bin", "keytool"+exeSuffix()), "keytool")
-	if bt == "" || jar == "" || keytool == "" {
-		return errNoTools{androidHelp}
-	}
-	run := func(name string, args ...string) error {
-		if msg, err := toolCommand(ctx, name, args...).CombinedOutput(); err != nil {
-			return fmt.Errorf("%s: %v\n%s", filepath.Base(name), err, tail(msg, 1500))
-		}
-		return nil
-	}
-	dir := filepath.Join(root, "build", "apk-"+abi)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	base, loose, aligned, done := filepath.Join(dir, "base.apk"), filepath.Join(dir, "loose.apk"), filepath.Join(dir, "aligned.apk"), filepath.Join(dir, "signed.apk")
-	if err := run(filepath.Join(bt, "aapt2"+exeSuffix()), "link", "-o", base, "-I", jar, "--manifest", filepath.Join(root, "android", "AndroidManifest.xml")); err != nil {
-		return err
-	}
-	files := [][2]string{{"classes.dex", filepath.Join(root, "android", "classes.dex")}, {"lib/" + abi + "/libmain.so", lib}}
-	for _, l := range []string{"libSDL3.so", "libdxvk_d3d9.so", "libvkd3d-shader.so"} {
-		files = append(files, [2]string{"lib/" + abi + "/" + l, filepath.Join(root, "android", "lib", abi, l)})
-	}
-	if err := addToZip(base, loose, files); err != nil {
-		return err
-	}
-	if err := run(filepath.Join(bt, "zipalign"+exeSuffix()), "-f", "-P", "16", "4", loose, aligned); err != nil {
-		return err
-	}
-	key := filepath.Join(root, "build", "android.keystore")
-	if !exists(key) {
-		if err := run(keytool, "-genkeypair", "-keystore", key, "-storepass", "android", "-alias", "k", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-dname", "CN=recomp"); err != nil {
-			return err
-		}
-	}
-	signer := filepath.Join(bt, "apksigner")
-	if runtime.GOOS == "windows" {
-		signer += ".bat"
-	}
-	if err := run(signer, "sign", "--ks", key, "--ks-pass", "pass:android", "--out", done, aligned); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(apkPath(root, abi)), 0o755); err != nil {
-		return err
-	}
-	return os.Rename(done, apkPath(root, abi))
-}
-
-func addToZip(from, to string, files [][2]string) error {
-	r, err := zip.OpenReader(from)
+// makeAPK packs and signs the app.
+func makeAPK(root, abi, lib string) error {
+	k, err := loadApkKey(root)
 	if err != nil {
 		return err
 	}
-	defer r.Close()
-	f, err := os.Create(to)
-	if err != nil {
+	dir := filepath.Join(root, "android")
+	files := [][2]string{{"resources.arsc", filepath.Join(dir, "resources.arsc")}, {"AndroidManifest.xml", filepath.Join(dir, "AndroidManifest.bin")}, {"classes.dex", filepath.Join(dir, "classes.dex")}, {"lib/" + abi + "/libmain.so", lib}}
+	for _, l := range androidLibs {
+		files = append(files, [2]string{"lib/" + abi + "/" + l, filepath.Join(dir, "lib", abi, l)})
+	}
+	to := apkPath(root, abi)
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
-	defer f.Close()
-	w := zip.NewWriter(f)
-	w.RegisterCompressor(zip.Deflate, func(o io.Writer) (io.WriteCloser, error) { return flate.NewWriter(o, flate.BestSpeed) })
-	for _, e := range r.File {
-		if err := w.Copy(e); err != nil {
-			return err
-		}
-	}
-	for _, e := range files {
-		in, err := os.Open(e[1])
-		if err != nil {
-			return err
-		}
-		o, err := w.Create(e[0])
-		if err == nil {
-			_, err = io.Copy(o, in)
-		}
-		in.Close()
-		if err != nil {
-			return err
-		}
-	}
-	if err := w.Close(); err != nil {
+	if err := writeAPK(to+".new", files, k); err != nil {
 		return err
 	}
-	return f.Close()
+	return os.Rename(to+".new", to)
 }
 
 // Settings of the PC's screen, input and graphics card: a phone has its own.

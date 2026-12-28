@@ -786,7 +786,7 @@ func buildRecomp(root, game, pc, android string, jobs int, progress func(percent
 	}
 	if android != "" {
 		progress(99, "packing the app")
-		if err := makeAPK(ctx, root, android, t.out); err != nil {
+		if err := makeAPK(root, android, t.out); err != nil {
 			return err
 		}
 	}
