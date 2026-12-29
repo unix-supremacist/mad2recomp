@@ -502,8 +502,15 @@ held 8.52 M cycles / 382 fps against 7.96 M / 398 for DXVK 3.1.1 (+7.1 %), run
 +8.8 %; Watercaves held -0.2 %, run +0.3 % (Sarek's older frontend has slightly
 fewer instructions and is close to or ahead on the cheapest scene). The Android
 libraries build for arm64-v8a and x86_64, and the Android app builds with the
-new runtime selection; the emulator and the Redmi Note 8 still need checking — the manifest keeps asking for Vulkan 1.3 until
-Sarek has been seen on a real Vulkan 1.1 phone, and copying the game to the
-Redmi Note 8 waits for the user's permission. The main open risk there is
-memory: decoding BC textures to RGBA8 grows texture memory 4-8x with only about
-1 GB free on that phone, so ETC2 conversion on the PC is the better final answer.
+new runtime selection. Deployed on the Redmi Note 8 on 2026-12-29 (Android 10,
+Vulkan 1.1.87, Adreno 610; app installed, game copied): the log says
+`mad2-android: Vulkan 1.1 -> DXVK-Sarek` and `D3D9: BC textures are not
+supported, decoding them when they are uploaded`; the title and Waterhole
+pictures render correctly, 12-13 fps at 1560x720 and 21-22 fps at 1040x480,
+with Present taking 28-58 ms (resolution/GPU bound). The only degraded warnings
+are custom border colours and vertex attribute divisors; no crashes. After
+that test the manifest was lowered to Vulkan 1.1 (`0x401000`) and the rebuilt
+app installed again. Touch controls were not script-verified (adb refuses input
+injection) and the emulator was not tried for Sarek. The main open risk is
+memory: decoding BC textures to RGBA8 grows texture memory 4-8x, so ETC2
+conversion on the PC is the better final answer.

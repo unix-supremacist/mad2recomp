@@ -4,6 +4,7 @@ State: the game runs in Google's Android emulator (Android 16 image), as x86-64 
 **Runs on a real phone since 2026-12-25**: Pixel 10 Pro XL (Android 17, PowerVR DXT-48-1536, Vulkan 1.4). 60 fps (the cap) in Island Fever and first-game golf at 720 lines;
 without the cap 70 at 1080 lines and 51 at the full 1344 (Island Fever), 120 (the screen's limit) in Waterhole's first scene at 720. Pictures right, Home and back in a level works, 1.05 GB of memory.
 That was with a scripted pad, not longer than two minutes.
+**Runs on the Redmi Note 8 since 2026-12-29** (Android 10, Adreno 610, Vulkan 1.1.87): DXVK-Sarek v1.15.0 with BC1-BC3 decoded in RGBA8; title and Waterhole render correctly, 12-13 fps at 1560x720 and 21-22 fps at 1040x480 (Present-bound); touch controls not script-verified.
 
 ## Making and installing it
 1. In the launcher: install the game, then the page **Android phone**, **Make the app** (or `mad2launcher --build --android`). It makes `bin/mad2.apk` from the player's own game, like the PC program (own objects in
@@ -47,7 +48,10 @@ the screen's shape), `MAD2_RENDER_SCALE`, `MAD2_AA`, `MAD2_ONE_CORE=1` (test, se
   D3D9 lock layout and decodes the blocks on upload into RGBA8 images with its own compute shaders (`d3d9_convert_bc1/2/3.comp`); the picture is right, but those
   textures take 4-8 times more GPU memory than the compressed ones (the phone has only ~1 GB free). The better long-term way is converting the game's BC textures
   to ETC2 once on the PC (same block size); not done yet. `bctest` (notes/test-tools) checks the decode against hardware BC on the PC (DXT1/DXT3/DXT5, 0 bad).
-  Not yet tried on the Redmi Note 8: the manifest still asks for Vulkan 1.3 until Sarek has been seen on a real 1.1 phone.
+  Tried on the Redmi Note 8 on 2026-12-29: `mad2-android: Vulkan 1.1 -> DXVK-Sarek`, BC decode active, title and Waterhole pictures are right;
+  12-13 fps at 1560x720 and 21-22 fps at 1040x480, Present taking 28-58 ms (resolution/GPU bound); only the custom border colour and vertex
+  attribute divisor degrade warnings; no crashes. After that the Android manifest was lowered from Vulkan 1.3 to 1.1 (`0x401000`) and the
+  rebuilt app installed again. Touch controls were not script-verified (adb refuses to inject input); the emulator was not tried for Sarek.
 - `android/lib`, `android/classes.dex`: finished SDL 3.4.22, DXVK 2.5.3, DXVK-Sarek 1.15.0 and vkd3d-shader 1.18; `tools/android/build_libs.sh` makes them from their sources.
 - `tools/android/run_app.sh SECS [SETTING=value ...]` starts the app through adb, takes a picture and shows crashes and frame rate.
 - The 64-bit runtime can be built for the PC too (`tools/android/build_pc64.sh`): the quick way to find 64-bit mistakes.

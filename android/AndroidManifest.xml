@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="recomp.mad2" android:versionCode="1" android:versionName="1.0">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
-  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x403000" android:required="true"/>
+  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
   <application android:label="Mad2 Recomp" android:hasCode="true" android:extractNativeLibs="true" android:allowBackup="false" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <profileable android:shell="true" />
