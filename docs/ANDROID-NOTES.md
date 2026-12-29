@@ -4,7 +4,7 @@ State: the game runs in Google's Android emulator (Android 16 image), as x86-64 
 **Runs on a real phone since 2026-12-25**: Pixel 10 Pro XL (Android 17, PowerVR DXT-48-1536, Vulkan 1.4). 60 fps (the cap) in Island Fever and first-game golf at 720 lines;
 without the cap 70 at 1080 lines and 51 at the full 1344 (Island Fever), 120 (the screen's limit) in Waterhole's first scene at 720. Pictures right, Home and back in a level works, 1.05 GB of memory.
 That was with a scripted pad, not longer than two minutes.
-**Runs on the Redmi Note 8 since 2026-12-29** (Android 10, Adreno 610, Vulkan 1.1.87): DXVK-Sarek v1.15.0 with BC1-BC3 decoded in RGBA8; title and Waterhole render correctly, 12-13 fps at 1560x720 and 21-22 fps at 1040x480 (Present-bound); touch controls not script-verified.
+**Runs on the Redmi Note 8 since 2026-12-29** (Android 10, Adreno 610, Vulkan 1.1.87): DXVK-Sarek v1.15.0 with BC1-BC3 decoded in RGBA8; title and Waterhole render correctly, 12-13 fps at 1560x720 and 21-22 fps at 1040x480 (Present-bound); audio/visual touch controls later checked (see Tested and not tested).
 
 ## Making and installing it
 1. In the launcher: install the game, then the page **Android phone**, **Make the app** (or `mad2launcher --build --android`). It makes `bin/mad2.apk` from the player's own game, like the PC program (own objects in
@@ -78,4 +78,5 @@ Measuring: the manifest allows Android's profiler (`profileable`): `adb shell si
 In the emulator with real touches (rc15): the opening movies and skipping them, title, a new game with its save, pause page, achievements, Settings, first scene of Waterhole. Fingers for walking, camera and jumping: on the PC with `MAD2_TOUCH_SCRIPT`.
 2026-12-29, emulator x86_64 and PC: Launcher **Send** deploys the Lua mods (16 listed on the phone; an existing `mods/data/enabled_mods.txt` is left unchanged); **Game quality** and live **Lines of the picture**
 (rendered backbuffer 1600x720 -> 2000x900); real adb swipe on the right side generated mouse deltas (the old right stick did not); Sarek forced with BC decode on the title and menu.
-Not yet with this build: the Redmi Note 8 (not connected when it was built), a real controller, long play.
+2026-12-29, Redmi Note 8 with the final build: launcher **Send** installed the app and deployed the mods without changing the user's `settings.txt`, `my-settings.txt` or saves; Sarek + BC decode; Settings **Lines of the picture** 1040x480 -> 1300x600 live
+(device reset, backbuffer 1300x600) and **Game quality** saved; a scripted right-side swipe produced mouse deltas. Still not tried on a real phone: camera turning while walking (done on PC with `MAD2_TOUCH_SCRIPT`, and swipes on the emulator), a real controller, long play.
