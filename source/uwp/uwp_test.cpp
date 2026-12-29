@@ -164,6 +164,8 @@ static const Range kLowRanges[] = {
     {0x63c00000u, 0x10000u}, {0x64000000u, 0x10000u},
 };
 
+static int g_memoryOk;      // the one that decides: 4 GB + 64 KB reserved and 1 GB of it usable (x64 runtime)
+
 static void probeMemory() {
     logStr("probe memory: start");
     // x64 runtime: one 4 GB + 64 KB reservation, then a 1 GB commit at +2 GB.
@@ -185,6 +187,7 @@ static void probeMemory() {
         if (got) {
             volatile unsigned char *p = (volatile unsigned char *)block + 0x80000000u;
             p[0] = 0x5a; unsigned char a = p[0]; p[((size_t)got << 20) - 1] = 0xa5; unsigned char b = p[((size_t)got << 20) - 1];
+            g_memoryOk = got == 1024;
             l.s("OK"); l.kv(" mb", got); l.kv(" first", a); l.kv(" last", b);
         } else { l.s("FAIL error="); l.u(GetLastError()); }
         logLine(l);
@@ -420,7 +423,7 @@ static void playTone() {
     if (SUCCEEDED(hs) && src) {
         static short samples[14400]; // 0.3 s at 48 kHz
         for (int i = 0; i < 14400; i++) {
-            int ph = (i * 440 * 65536) / 48000;
+            int ph = (int)((long long)i * 440 * 65536 / 48000);
             int tri = (ph & 0xffff) < 0x8000 ? ((ph & 0xffff) << 1) : (0x1ffff - ((ph & 0xffff) << 1));
             samples[i] = (short)((tri - 65535) / 4);
         }
@@ -578,6 +581,8 @@ static void setupD3d() {
     logLine(x);
 }
 
+static int g_probed;
+
 static void renderFrame() {
     if (!g_app.haveD3d) return;
     DWORD t = GetTickCount() - g_startTick;
@@ -591,6 +596,10 @@ static void renderFrame() {
     c[1] = phase == 1 ? 0.9f : phase == 2 ? 0.9f : phase == 4 ? 0.1f : phase == 0 ? 0.1f : 0.2f;
     c[2] = phase == 3 ? 0.9f : phase == 4 ? 0.9f : phase == 5 ? 0.9f : 0.1f;
     c[3] = 1.0f;
+    // what hazel can say without the log: grey = tests running, white/black = no log, red/dark red = the memory test failed, else six colours
+    if (!g_probed) c[0] = c[1] = c[2] = 0.3f;
+    else if (g_log == INVALID_HANDLE_VALUE) c[0] = c[1] = c[2] = (sec & 1) ? 1.0f : 0.0f;
+    else if (!g_memoryOk) { c[0] = (sec & 1) ? 0.9f : 0.4f; c[1] = c[2] = 0; }
     if (b) { float t2 = c[0]; c[0] = c[2]; c[2] = t2; }
     g_app.ctx->ClearRenderTargetView(g_app.rtv, c);
     HRESULT hr = g_app.swap->Present(1, 0);
@@ -601,11 +610,13 @@ static void renderFrame() {
 static void appRun() {
     g_startTick = GetTickCount();
     logStr("run: start");
+    setupD3d();      // first: a window that stays away too long gets the app closed
+    renderFrame();
     logSystemInfo();
     probeMemory();
     probeException();
     probeFile(g_localFolder[0] ? g_localFolder : L".");
-    setupD3d();
+    g_probed = 1;
     playTone();
     logStr("run: entering loop (60 s, Back button ends early)");
     DWORD lastLog = 0;
@@ -760,21 +771,21 @@ int main(int argc, char **argv) {
 #else
 // UWP executable entry.  The CRT starts main(); CoreApplication runs our view.
 int main() {
-    logStr("start");
+    HRESULT ri = RoInitialize(RO_INIT_MULTITHREADED);      // before the first WinRT call: without it no folder, and so no log
     if (!getLocalFolder(g_localFolder, MAX_PATH * 4)) {
         logStr("warn: ApplicationData.LocalFolder path not found; logs use working dir");
         copyW(g_localFolder, L".", MAX_PATH * 4);
     }
-    char folder8[MAX_PATH * 4]; wideToUtf8(g_localFolder, folder8, sizeof folder8);
-    { Line l; l.s("log: local_folder="); l.s(folder8); logLine(l); }
     copyW(g_logPathW, g_localFolder, MAX_PATH * 4);
     appendW(g_logPathW, L"\\mad2-uwp-log.txt", MAX_PATH * 4);
     g_log = CreateFileFromAppW(g_logPathW, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (g_log == INVALID_HANDLE_VALUE) {
         g_log = CreateFileW(L"mad2-uwp-log.txt", GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     }
-    if (g_log == INVALID_HANDLE_VALUE) return 2;
-    HRESULT ri = RoInitialize(RO_INIT_MULTITHREADED);
+    // without a log the app goes on: the screen says so (white and black)
+    logStr("start");
+    char folder8[MAX_PATH * 4]; wideToUtf8(g_localFolder, folder8, sizeof folder8);
+    { Line l; l.s("log: local_folder="); l.s(folder8); logLine(l); }
     { Line l; l.s("log: RoInitialize hr=0x"); l.u((unsigned)ri, 16); logLine(l); }
     void *ca = activate(L"Windows.ApplicationModel.Core.CoreApplication", IID_ICoreApplication);
     if (!ca) { logStr("FATAL: CoreApplication activation failed"); CloseHandle(g_log); return 3; }

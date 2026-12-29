@@ -11,7 +11,7 @@ def main(p):
     if struct.unpack_from('<H', b, opt)[0] != 0x20b: raise SystemExit('not PE32+')
     struct.pack_into('<HH', b, opt + 48, 6, 2)
     dll = struct.unpack_from('<H', b, opt + 70)[0]
-    struct.pack_into('<H', b, opt + 70, dll | 0x1000)
+    struct.pack_into('<H', b, opt + 70, dll | 0x1000 | 0x100)      # AppContainer, NX
     open(p, 'wb').write(b)
 
 if __name__ == '__main__':

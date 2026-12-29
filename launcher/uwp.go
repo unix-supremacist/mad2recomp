@@ -176,7 +176,9 @@ func xmlEscape(s string) string {
 	return r.Replace(s)
 }
 
-func uwpZipName(pkg string) string { return strings.ReplaceAll(strings.ReplaceAll(pkg, "\\", "/"), "/", "/") }
+func uwpZipName(pkg string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(pkg, "\\", "/"), "/", "/")
+}
 func uwpBlockName(pkg string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(pkg, "/", "\\"), "\\", "\\")
 }
@@ -509,7 +511,7 @@ func derImplicitSet(n int, parts ...[]byte) []byte {
 	return derTLV(0xa0|byte(n), cp...)
 }
 func derExplicit(n int, parts ...[]byte) []byte { return derTLV(0xa0|byte(n), parts...) }
-func derNull() []byte                            { return []byte{0x05, 0x00} }
+func derNull() []byte                           { return []byte{0x05, 0x00} }
 func derInt(v int64) []byte {
 	if v == 0 {
 		return derTLV(0x02, []byte{0})
@@ -604,13 +606,13 @@ func sha256Sum(b []byte) []byte {
 // ---- reading and checking a package ------------------------------------------
 
 type uwpChecked struct {
-	Files            map[string][]byte
-	Manifest         *appxManifest
-	Digests          map[string][]byte
-	SignatureDER     []byte // after PKCX
-	Zip64End         bool
-	AppContainerBit  bool
-	SignatureIsLast  bool
+	Files           map[string][]byte
+	Manifest        *appxManifest
+	Digests         map[string][]byte
+	SignatureDER    []byte // after PKCX
+	Zip64End        bool
+	AppContainerBit bool
+	SignatureIsLast bool
 }
 
 func derReadAt(b []byte, off int) (tag byte, val []byte, next int, err error) {
@@ -1046,6 +1048,6 @@ func patchUwpPE(b []byte) error {
 	le.PutUint16(b[opt+48:], 6)
 	le.PutUint16(b[opt+50:], 2)
 	ch := le.Uint16(b[opt+70:])
-	le.PutUint16(b[opt+70:], ch|0x1000)
+	le.PutUint16(b[opt+70:], ch|0x1000|0x100) // AppContainer, NX (store apps need both)
 	return nil
 }

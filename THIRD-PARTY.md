@@ -42,3 +42,5 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 - function lists and declarations in `source/maps` and `source/overrides` describe the game's DLLs; they contain no code of it
 
 Not included: AMD's FSR, Intel's XeSS and NVIDIA's DLSS libraries. The launcher downloads them from their makers when the player asks for it; they keep their makers' licences, which are saved beside them in `upscalers/`. NVIDIA's DLSS also needs the NGX core of the NVIDIA driver (`nvngx.dll`); NVIDIA's NGX headers and static library are not in this tree, `source/d3d9on11/dlss_ngx.h` only declares the few calls used.
+
+`tools/uwp/uwp-win32-apis.txt`: the names of the Windows functions allowed in UWP apps, from Microsoft's page "Win32 and COM APIs for UWP apps" (https://learn.microsoft.com/en-us/uwp/win32-and-com/win32-apis, documentation under CC BY 4.0; only the list of names was taken).

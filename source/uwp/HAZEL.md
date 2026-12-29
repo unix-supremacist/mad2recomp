@@ -30,8 +30,10 @@ The private key is not in any of these files or in git.
 5. Still in the Device Portal **Home** page, under **My games & apps**, choose the add/install app
    control, select `Mad2UwpTest.appx` as the app (and `mad2recomp-uwp.cer` if it asks for a
    certificate), and start the install. Wait for it to finish.
-6. Start **Mad2 UWP test** from Dev Home (Games & apps). The screen should fill with a colour that
-   changes every second (or changes when you press a pad button). It plays a short tone once.
+6. Start **Mad2 UWP test** from Dev Home (Games & apps). The screen is grey for a moment and then changes
+   its colour every second (also when you press a pad button). **Please note which colours**: many
+   different ones = good; only bright and dark red = the memory test failed; only white and black = no
+   log could be written. It plays a short tone once.
    You can press buttons on a pad; after 60 seconds it stops by itself, or press the pad's **Back**
    (View) button to stop it sooner. On screen, the colours are enough; the text is in the log.
 
