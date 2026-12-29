@@ -83,6 +83,7 @@ Variables live in `global.bld` and start **locked** (a profile keeps whatever it
 | Ball Stop | Penguin, Hippo, Hippo, Penguin, Penguin, Hippo, Hippo, Penguin | `7 2 2 7 7 2 2 7` | the golf ball stops at once (button Y). The three ball cheats have a button each and work alone or together: Ball Slow B, Ball Speed X, Ball Stop Y |
 | First Game Mini-Golf | Flower, Pink ×4 | `0 9 0 9 0 9 0 9` | the first game's nine holes appear in Minigames: "Mini-Golf (2005)" alone, "Mini-Golf (2+1)" after Mad2's own course. Needs First minigames in the launcher. Also in Duty Free, 25 coins |
 | Monkey Match bonus card | Monkey, Monkey, Leaf, Leaf, Monkey, Monkey, Leaf, Leaf | `5 5 3 3 5 5 3 3` | also in Duty Free and the pause page (25 coins); not in Toggle Cheats, it is simply owned |
+| Unlimited Mangoes | Lion, Lion, Zebra, Zebra, Monkey, Monkey, Lady, Lady | `4 4 8 8 5 5 10 10` | Alex's mango throws cost none and work at 0 mangoes; pickups still add, dodgeball still takes all and gives back the same, and the count saved is what was collected. Also in Duty Free and the pause page (`Cheat_UnlimitedMangoes`, `tools/content/build_unlimited.py`) |
 
 Until 2026-12-22 the codes of the five new cheats and golf holes 10/11 switched on the wrong variable (one place off, see NEW-CHEATS.md): Upwarp and Forced
 Story Mode did nothing useful. Fixed; verified in game: Song Skip -> VolcanoRave, Upwarp -> Upwarp.

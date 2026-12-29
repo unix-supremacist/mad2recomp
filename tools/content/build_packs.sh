@@ -37,6 +37,7 @@ python3 "$HERE/build_magnet.py" "$W/base" "$W/out" $MONKEYS VolcanoRave      # b
 python3 "$HERE/build_durian.py" "$W/base" "$W/out"
 python3 "$HERE/build_pull.py" "$W/base" "$W/out" "$W/retail"      # cubs, peppers, carrots; behind everything that changes these levels, in front of build_launch.py
 for l in Waterhole BraveNewWild RitesOfPassage; do echo $l; done | xargs -P 3 -I{} python3 "$HERE/build_mort.py" "$W/base" "$W/out" {}      # behind build_voices.py beams and build_magnet.py (the same levels)
+for l in Waterhole BraveNewWild RitesOfPassage; do echo $l; done | xargs -P 3 -I{} python3 "$HERE/build_unlimited.py" "$W/base" "$W/out" {}      # behind build_mort.py (the same levels)
 for l in Waterhole BraveNewWild RitesOfPassage IslandFever FixThePlane Prepare2Launch Prepare2Launch_Plane Dam_Busters; do echo $l; done | xargs -P 4 -I{} python3 "$HERE/build_kick.py" "$W/base" "$W/out" {}      # behind build_sprint.py (it exchanges Marty's script in some)
 python3 "$HERE/build_launch.py" "$W/base" "$W/retail" "$W/out"      # behind everything: joins the finished launch levels (the plane goes into Prepare2Launch)
 python3 "$HERE/build_progress.py" "$W/out" IslandFever Prepare2Launch Prepare2Launch_Plane      # behind everything: free roam leaves the saved story alone

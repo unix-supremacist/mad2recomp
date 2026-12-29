@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- New cheat **Unlimited Mangoes**: while it is on, Alex's mangoes are not used up when he throws one, and he can still throw with 0. Works with Fast Mangoes, Super Mangoes, Penguin Projectiles and Mort Projectiles. Collecting mangoes and the Dodgeball game are unchanged. Code: Lion, Lion, Zebra, Zebra, Monkey, Monkey, Lady, Lady; also in Duty Free and the pause menu
+
 ## 1.0 beta 2 rc18
 
 - **DLSS** for the 64-bit Windows program with the renderer Direct3D 11: in the launcher's row **Anti-aliasing**, with **Render scale** for the quality. NVIDIA's file is not in the package; the launcher shows whose it is, its size and its licence, and downloads it from NVIDIA's own repository when you press Enter. Without it, without an NVIDIA RTX card or driver, or if it does not start, the game uses TAA and the log says why.

@@ -48,13 +48,16 @@ REPULSERS = ['Coin', 'Monkey', 'Durian', 'Cub', 'Fruit']
 for k in REPULSERS: more(k + '_Repulser', f'Cheat_{k}Repulser')      # (native_objects.h)
 more('Free_Cam', 'Cheat_FreeCam')      # the debug camera without the rest of Debug Mode (build_freecam.py)
 more('Alex_Claws', 'Cheat_AlexClaws')      # (native_claws.h)
+LEVEL_TEXTS = ['Pause_Level_Free', 'Pause_Level_Hunt', 'Pause_Level_Chase']      # texts for levels (in global, so every language has them), behind all older new variables
+for n in LEVEL_TEXTS: e.clone(e.one('StringInfo', 'Menu_On'), name=n, top=True); e.strings.append(n)
+more('Unlimited_Mangoes', 'Cheat_UnlimitedMangoes')      # last: after the level texts, so every older place stays
 album = e.one('ValueInfo', 'DF_Photo_Album')
 for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
 for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
     try: sc = e.script(u.name(si))
     except (Exception, SystemExit): continue
     pc = e.pcs(sc, 'OpChangeMembership', mirror)
-    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes', 'Cub_Magnet', 'Fruit_Magnet'] + [n + '_Repulser' for n in REPULSERS] + ['Free_Cam', 'Alex_Claws'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS]] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes', 'Cub_Magnet', 'Fruit_Magnet'] + [n + '_Repulser' for n in REPULSERS] + ['Free_Cam', 'Alex_Claws'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS] + ['Unlimited_Mangoes']] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
 # pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
 item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
 one = None; done = 0
@@ -194,11 +197,10 @@ for at, there in ((words - 1, words), (to_title + 1, to_title + 6)):
 pc = e.script(next(u.name(a) for a in u.find('ScriptInfo') if (u.name(a) or '').endswith('/PauseController.ai'))); at = e.pcs(pc, 'OpChangeMembership', e.one('StringInfo', 'Options_Opt_Video'))
 at = [x for x in at if u.obj_class(pc.ops[x - 2]) == 'OpCheckValue' and u.obj_class(pc.ops[x - 1]) == 'OpFlow']; at = at[-1]      # the last one: "Options" chosen on the pause page
 Lines(e, pc).insert(at - 2, f'GOTO @{at}')
-LEVEL_TEXTS = ['Pause_Level_Free', 'Pause_Level_Hunt', 'Pause_Level_Chase']      # texts for levels (in global, so every language has them), behind all new variables
-for n in LEVEL_TEXTS: e.clone(e.one('StringInfo', 'Menu_On'), name=n, top=True); e.strings.append(n)
 ix = e.save(f'{O}/global.level.bld')
 T = [u.name(a) if a in u.objects else '' for a in top_list(u)]
-idx = {**{n: len(top_list(u)) + len(e.values) + i for i, n in enumerate(LEVEL_TEXTS)}, 'Mirror_Mode': 1559, 'Photo_Album': T.index('DF_Photo_Album'), **{k: ix[n] for k, n in new.items()}}
+NL = len(e.values) - 1      # (the values before the level texts; the last one, Unlimited_Mangoes, was added behind them)
+idx = {**{n: len(top_list(u)) + NL + i for i, n in enumerate(LEVEL_TEXTS)}, 'Mirror_Mode': 1559, 'Photo_Album': T.index('DF_Photo_Album'), **{k: ix[n] for k, n in new.items()}, 'Unlimited_Mangoes': len(top_list(u)) + NL + len(LEVEL_TEXTS)}
 idx['places'] = {n: T.index(n) for n in ('Coins Spent', 'MonkeyIDs', 'Minigame_Levels', 'levelName_Credits', 'levelName_animal_chess_minigame', 'Monkey_CubeConfigs', 'Monkey_ClothingConfigs', 'MonkeyGallery_Initialized', 'Reward Sequence State', 'Minigame Launch Mode', 'Tournament Mode Active',
                                        'DF_Minigames_Minigolf_Stop', 'option_bonusHoles_disable', 'Player_1_Golfer_ID', 'filename_golf_minigame', 'filename_golf_lovelylumps')}
 json.dump(idx, open(f'{O}/global_index.json', 'w')); print(idx)

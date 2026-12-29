@@ -27,6 +27,7 @@ NEW = {      # new shop items
     'Stop_Now': {'ENGLISH': 'Ball Stop', 'FRENCH': 'Arrêt de balle', 'GERMAN': 'Ball stoppen', 'ITALIAN': 'Ferma palla', 'SPANISH': 'Parar bola', 'DUTCH': 'Bal stoppen', 'SWEDISH': 'Stoppa bollen', 'CZECH': 'Zastavit míček', 'POLISH': 'Stop piłki', 'RUSSIAN': 'Стоп мяч'},
     'First_Golf': {'ENGLISH': 'First Game Mini-Golf', 'FRENCH': 'Mini-golf du premier jeu', 'GERMAN': 'Minigolf des ersten Spiels', 'ITALIAN': 'Minigolf del primo gioco', 'SPANISH': 'Minigolf del primer juego', 'DUTCH': 'Minigolf van het eerste spel', 'SWEDISH': 'Minigolf från första spelet', 'CZECH': 'Minigolf z první hry', 'POLISH': 'Minigolf z pierwszej gry', 'RUSSIAN': 'Мини-гольф первой игры'},
     'PAL_Mort': {'ENGLISH': 'Fast Mort', 'FRENCH': 'Mort rapide', 'GERMAN': 'Schneller Mort', 'ITALIAN': 'Mort veloce', 'SPANISH': 'Mort rápido', 'DUTCH': 'Snelle Mort', 'SWEDISH': 'Snabb Mort', 'CZECH': 'Rychlý Mort', 'POLISH': 'Szybki Mort', 'RUSSIAN': 'Быстрый Морт'},
+    'Unlimited_Mangoes': {'ENGLISH': 'Unlimited Mangoes', 'FRENCH': 'Mangues illimitées', 'GERMAN': 'Unbegrenzte Mangos', 'ITALIAN': 'Mango illimitati', 'SPANISH': 'Mangos ilimitados', 'DUTCH': "Onbeperkte mango's", 'SWEDISH': 'Obegränsade mangos', 'CZECH': 'Neomezená manga', 'POLISH': 'Nielimitowane mango', 'RUSSIAN': 'Бесконечные манго'},
 }
 NEW_COSTUMES = {}
 # One cheat per character / per penguin: (word per language, name per language). The penguins are called what the game's own texts call them there.

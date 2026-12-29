@@ -156,6 +156,7 @@ local CHEATS = {          -- variable, name, whose (nil = everybody's), not toge
     { "DF_Invincible_Marty", "Marty Invulnerable", "Marty" }, { "Cheat_Marty_SprintJuice", "Infinite Sprint", "Marty" }, { "Cheat_MartyKick", "Marty's Kick", "Marty" }, { "Cheat_Mad1Moves_Marty", "First Game Marty", "Marty" },
     { "DF_Invincible_Gloria", "Gloria Invulnerable", "Gloria" }, { "DF_Gloria_Pepper_Charge", "Pepper at Will", "Gloria" }, { "DF_Gloria_swims_backwards", "Swim Backwards", "Gloria" },
     { "DF_Gloria_Buttbounce", "Super Butt Bounce", "Gloria" }, { "Cheat_Mad1Moves_Gloria", "First Game Gloria", "Gloria" }, { "Cheat_Mad1Moves_Melman", "First Game Melman", "Melman" },
+    { "Cheat_UnlimitedMangoes", "Unlimited Mangoes", "Alex" },
 }
 local function cheats_now()          -- those that can be told here, by chance in order: off ones, on ones
     local who, off, on = cheatvars.who(), {}, {}
