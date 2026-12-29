@@ -562,7 +562,12 @@ Checked on the x86-64 emulator with SwiftShader (which exposes ETC2) and the
 rebuilt emulator APK: the log shows `mad2-android: Vulkan 1.3 -> DXVK-Sarek (ETC2 textures)` and `D3D9: DXT1/DXT5 textures are ETC2 (converted game data)`,
 `mad2-icons: 57 pictures in 9 styles, using 3 (modern)`; the title screen and
 Waterhole level render with the converted textures (the touch controls' modern
-buttons also use the ETC2 icon decoder). The converted arm64 build was copied
-to the Redmi Note 8, but its screen was asleep/locked, so the phone-side ETC2
-render was not re-checked there; the BC fallback tests still pass (`bctest`,
-0 bad) and the phone can be rechecked after unlocking it.
+buttons also use the ETC2 icon decoder). On the Redmi Note 8 (Adreno 610,
+Vulkan 1.1.87) the log shows `mad2-android: Vulkan 1.1 -> DXVK-Sarek (ETC2
+textures)`, `D3D9: DXT1/DXT5 textures are ETC2 (converted game data)` and
+`mad2-icons: picture 0 (1024x2048) in style 3` (the game's atlas matched and
+was replaced by the ETC2 modern icons); the title screen renders correctly at
+1040x480 with the converted loading pictures, crisp text and modern touch
+icons. The title/startup log ranged from about 12 to 28 fps (the final title
+capture ran at 12-13 fps with Present 60-65 ms). The BC fallback tests still
+pass (`bctest`, 0 bad).
