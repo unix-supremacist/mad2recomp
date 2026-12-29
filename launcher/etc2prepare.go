@@ -2,7 +2,8 @@ package main
 
 // Converted game data for the Android phone: the installed compact game uses
 // .bld.pieces / .arc.pieces lists and level/stream pools. Every level's IGZ
-// level.bld and every .texs entry in the streamed .arc archives is converted
+// level.bld, every localized .pak that embeds pictures (the title and demo
+// logos), and every .texs entry in the streamed .arc archives is converted
 // from BC1/BC3 to ETC2 on the PC, and the resulting pieces and pools are cached
 // in the launcher's state folder. A new stream pool (streams-2.pool) holds the
 // converted pieces of the streamed archives; their .arc.data files stay as
@@ -25,7 +26,15 @@ import (
 	"mad2launcher/iga"
 )
 
-const etc2CacheVersion = "etc2-phone-1"
+const etc2CacheVersion = "etc2-phone-2"
+
+// etc2IsPictureEntry reports whether an archive entry is an IGZ container that
+// can hold igImage2 pictures: level.bld, a .texs file, or a localized .pak
+// (title logo, demo logo). Other entries are copied untouched.
+func etc2IsPictureEntry(name string) bool {
+	base := path.Base(strings.ToLower(strings.ReplaceAll(name, "\\", "/")))
+	return base == "level.bld" || strings.HasSuffix(base, ".texs") || strings.HasSuffix(base, ".pak")
+}
 
 type etc2Cache struct {
 	dir     string
@@ -179,8 +188,7 @@ func prepareETC2Phone(gd string, progress func(string), cancel func() bool) (*et
 							}
 							buf = b
 						}
-						base := strings.ToLower(path.Base(strings.ReplaceAll(ent.Name, "\\", "/")))
-						if base == "level.bld" && len(buf) > 0 {
+						if len(buf) > 0 && etc2IsPictureEntry(ent.Name) {
 							cs, err := convertIGZETC2(buf, workers, cancel)
 							if err != nil {
 								return fmt.Errorf("%s: %s: %w", name, ent.Name, err)
@@ -229,7 +237,8 @@ func prepareETC2Phone(gd string, progress func(string), cancel func() bool) (*et
 
 		// 2. Streamed archives whose .texs entries hold textures (loadscreens,
 		// legal screens, demo endscreens, victory screens). Their pieces go to
-		// a second pool; .arc.data stays untouched.
+		// a second pool; .arc.data stays untouched. Localized .pak pictures
+		// inside streamed archives would be converted here too.
 		say("converting streamed textures")
 		spool, err := iga.NewPool(winOut, "streams-2.pool")
 		if err != nil {
@@ -255,7 +264,7 @@ func prepareETC2Phone(gd string, progress func(string), cancel func() bool) (*et
 			}
 			hasTexs := false
 			for i := range a.Entries {
-				if strings.HasSuffix(strings.ToLower(a.Entries[i].Name), ".texs") {
+				if etc2IsPictureEntry(a.Entries[i].Name) {
 					hasTexs = true
 					break
 				}
@@ -266,7 +275,7 @@ func prepareETC2Phone(gd string, progress func(string), cancel func() bool) (*et
 			}
 			var mu sync.Mutex
 			err = iga.RewriteArcPieces(srcArc, filepath.Join(winOut, listName), spool,
-				func(name string) bool { return strings.HasSuffix(strings.ToLower(name), ".texs") },
+				etc2IsPictureEntry,
 				func(name string, data []byte) ([]byte, error) {
 					st, err := convertIGZETC2(data, workers, cancel)
 					if err != nil {

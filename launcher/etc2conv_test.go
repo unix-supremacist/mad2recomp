@@ -153,3 +153,20 @@ func abs(v int) int {
 	}
 	return v
 }
+
+func TestETC2PictureEntries(t *testing.T) {
+	for _, name := range []string{
+		"c:/x/level.bld", "c:/x/ENGLISH.pak", "C:\\x\\loadscreen.texs",
+	} {
+		if !etc2IsPictureEntry(name) {
+			t.Errorf("%q should be converted", name)
+		}
+	}
+	for _, name := range []string{
+		"c:/x/movie.bik", "c:/x/voice.snds", "c:/x/level.bld.pak.bak",
+	} {
+		if etc2IsPictureEntry(name) {
+			t.Errorf("%q should stay untouched", name)
+		}
+	}
+}

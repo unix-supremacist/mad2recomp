@@ -544,9 +544,13 @@ builds a cached copy of the installed compact game for the phone (state folder
 version): all 46 `.bld.pieces` lists and a fresh `levels-1.pool`, plus a fresh
 `streams-2.pool` and converted `.arc.pieces` for the 7 streamed archives that
 contain `.texs` (loadscreens, legal/victory/demo screens); `.arc.data` is not
-rewritten. The new pieces list keeps data rows pointing into the existing
-`.arc.data`. A full build on this PC took 3m26s for 55 converted files (1.24 GB);
-the cache is reused by later `--phone` runs. Conversion uses all cores; the
+rewritten. Inside the `.bld` archives the localized `.pak` entries that embed
+pictures are converted too: `MAD2_LOGO_US.png` (the title scene's logo, 1024x512
+DXT5 in every `<LANGUAGE>.pak` of `title.bld`) and `demo_logo.png` (in the two
+demo levels' `<LANGUAGE>.pak` files). The new pieces list keeps data rows
+pointing into the existing `.arc.data`. A full build on this PC takes about
+3.5 min for 55 converted files (12,681 textures, 1.75 GB of texture bytes,
+about 1.2 GB on disk); the cache is reused by later `--phone` runs. Conversion uses all cores; the
 default Go deflate was chosen over the launcher's optimal packer because it is
 about 9x faster with only ~1% larger output.
 
@@ -566,8 +570,11 @@ buttons also use the ETC2 icon decoder). On the Redmi Note 8 (Adreno 610,
 Vulkan 1.1.87) the log shows `mad2-android: Vulkan 1.1 -> DXVK-Sarek (ETC2
 textures)`, `D3D9: DXT1/DXT5 textures are ETC2 (converted game data)` and
 `mad2-icons: picture 0 (1024x2048) in style 3` (the game's atlas matched and
-was replaced by the ETC2 modern icons); the title screen renders correctly at
-1040x480 with the converted loading pictures, crisp text and modern touch
-icons. The title/startup log ranged from about 12 to 28 fps (the final title
-capture ran at 12-13 fps with Present 60-65 ms). The BC fallback tests still
-pass (`bctest`, 0 bad).
+was replaced by the ETC2 modern icons); the converted loading/legal pictures,
+title scene logo, crisp text and modern touch icons render correctly at
+1040x480. The title scene logo was garbled on the first Redmi run because the
+`.pak` entries were not converted yet (Sarek read their BC3 bytes as ETC2, so
+the title logo broke into colored speckles); converting `.pak` pictures fixed
+it and the logo now renders solid on the Redmi. The title/startup log ranged
+from about 12 to 28 fps (with Present sometimes 60-65 ms). The BC fallback
+tests still pass (`bctest`, 0 bad).
