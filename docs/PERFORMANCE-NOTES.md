@@ -98,6 +98,57 @@ After that no function takes more than 1.5 %; DXVK is a fifth of a picture. The 
 Checked old against new: pictures of 16 levels, 9 with the launcher's default settings, first-game story, Mirror Mode, Wii caves; movement in three levels (no further apart than two runs of the same
 program); 28 299 direct calls, none past a hook; the Windows build in Wine; the 64-bit build.
 
+## Fourth round (2026-12-28): the Direct3D 11 backend
+`tools/perf/bench.py`, 1920x1080, High, no AA/LOOK options, Linux DXVK 3.1.1 on a Radeon RX 6600; held = the same picture drawn again, run = one 1/60 s step per picture;
+median of 2 rounds each in turns. Cycles and instructions are the game thread's per picture. Full notes: [RENDERER-NOTES.md](RENDERER-NOTES.md).
+
+| level, part | | cycles | instructions | fps |
+|---|---|---:|---:|---:|
+| Waterhole, held | Direct3D 9 | 7.9-8.1 M | 10.60 M | 391-408 |
+| | Direct3D 11, before | 10.3-12.0 M | 11.97 M | 307-325 |
+| | Direct3D 11, after | 9.28-9.40 M | 10.96 M | 335-354 |
+| Waterhole, run | Direct3D 9 | 14.47-14.79 M | 14.10 M | 219-223 |
+| | Direct3D 11, before | 15.49-17.67 M | 15.45-15.51 M | 182-207 |
+| | Direct3D 11, after | 14.71-14.78 M | 14.47 M | 220-222 |
+| Morts_Adventure, held | Direct3D 9 | 6.7-7.6 M | 10.41 M | 393-493 |
+| | Direct3D 11, after | 9.06-9.25 M | 10.85 M | 339-362 |
+
+The extra time was mostly in `source/d3d9on11/` (10.2 % of the held picture's cycles; DXVK's D3D11 frontend was slightly smaller than its D3D9 one). Changes:
+
+1. **Lock**: a lockless fast path (`RecursiveLock`, an atomic owner + depth) and `SetTexture`/`SetStreamSource`/`SetIndices` no longer take it; the glibc mutexes were 2.3 % of cycles.
+2. **Shader variants**: `programs()` scanned all 20 texture slots on every key change (5 180 slot checks a picture); the shadow/fill key bits and `AnyTexture*` are cached per slot, and `D_KEY` is only set when they change.
+3. **Samplers**: separate SRV/sampler dirty masks and a per-slot cache of the sampler inputs; sampler states built/bound went from 1 198 to ~42 a picture (the game calls `SetSamplerState` 146 times).
+4. **SRVs and streams**: `set_targets` clears only bound contiguous SRV runs, SRV binds are batched by contiguous changed slots, `IASetPrimitiveTopology` is cached, and `IASetVertexBuffers` binds only up to the highest used stream (the game uses two of 15).
+5. Remaining costs (documented in RENDERER-NOTES.md): the extra Present blit, 566 `Map(WRITE_DISCARD)` constant-buffer updates a picture (~510 KB), and per-call wrapper/refcount cache misses on ~3 100 resource binds a picture.
+
+Morts_Adventure's playing test was still 20-45 % above Direct3D 9 in cycles in the same runs (its Direct3D 9 baseline is cheaper, the backend's fixed per-call overhead is the same). Checked: `reset11.cpp` with 12 Resets/sizes/MSAA (0 bad, 0 references), Waterhole and WaterCaves with MSAA 4x and TAA+look, no crash and no `not done` lines; all four builds compile. Not re-tested: real Windows, upscalers.
+
+## Fifth round (2026-12-29): Direct3D 11 round 2, and DXVK-Sarek
+Same `bench.py` setup (1920x1080, High, no AA/LOOK, Linux DXVK 3.1.1, Radeon RX 6600; best of 2 rounds in turns; `-b 2700:4:3`; three candidates: D3D9 on DXVK 3.1.1, our D3D11 backend, and DXVK-Sarek v1.15.0). Full notes: [RENDERER-NOTES.md](RENDERER-NOTES.md).
+
+| level, part | | cycles | instructions | icache / dcache misses | fps |
+|---|---|---:|---:|---:|---:|
+| Waterhole, held | Direct3D 9 | 7.96 M | 10.60 M | 46.8 / 153.9 k | 398 |
+| | Direct3D 11 | 8.89 M (+11.6 %) | 10.88 M (+2.6 %) | 60.5 / 175.8 k | 368 |
+| | DXVK-Sarek | 8.52 M (+7.1 %) | 10.35 M (-2.4 %) | 47.1 / 161.1 k | 382 |
+| Waterhole, run | Direct3D 9 | 12.39 M | 14.17 M | 74.5 / 207.5 k | 261 |
+| | Direct3D 11 | 13.60 M (+9.7 %) | 14.47 M (+2.1 %) | 89.5 / 233.3 k | 240 |
+| | DXVK-Sarek | 12.63 M (+1.9 %) | 13.91 M (-1.8 %) | 73.0 / 210.8 k | 257 |
+| Morts_Adventure, held | Direct3D 9 | 6.92 M | 10.53 M | 40.8 / 135.0 k | 478 |
+| | Direct3D 11 | 8.37 M (+20.9 %) | 10.79 M (+2.5 %) | 55.1 / 161.8 k | 393 |
+| | DXVK-Sarek | 7.37 M (+6.6 %) | 10.13 M (-3.8 %) | 45.0 / 141.7 k | 444 |
+| Morts_Adventure, run | Direct3D 9 | 10.61 M | 13.66 M | 67.8 / 179.8 k | 308 |
+| | Direct3D 11 | 12.95 M (+22.0 %) | 14.04 M (+2.8 %) | 82.8 / 208.0 k | 252 |
+| | DXVK-Sarek | 11.55 M (+8.8 %) | 13.35 M (-2.2 %) | 71.8 / 183.3 k | 277 |
+| Watercaves, held | Direct3D 9 | 3.18 M | 4.01 M | 23.9 / 44.8 k | 1028 |
+| | Direct3D 11 | 4.45 M (+39.8 %) | 4.15 M (+3.5 %) | 31.4 / 62.4 k | 738 |
+| | DXVK-Sarek | 3.18 M (-0.2 %) | 4.08 M (+1.6 %) | 28.9 / 48.1 k | 1018 |
+| Watercaves, run | Direct3D 9 | 6.67 M | 7.84 M | 47.2 / 94.9 k | 486 |
+| | Direct3D 11 | 8.32 M (+24.7 %) | 7.98 M (+1.8 %) | 56.2 / 112.3 k | 389 |
+| | DXVK-Sarek | 6.69 M (+0.3 %) | 7.91 M (+0.9 %) | 53.7 / 98.8 k | 483 |
+
+Direct3D 11's instruction count is within 2-4 % of Direct3D 9, but its extra cache misses (from our backend's code/objects plus DXVK's Direct3D 11 frontend and wrapper touches) are 10-40 % more, which is most of the cycle gap; the gap is largest on the cheapest picture (Watercaves). Fixed in round 2: the state-block vertex-stream regression (streams are bound again after `Apply`/`forget`, `DrawPrimitiveUP` keeps D3D9's clearing), cached texture format/SRV/lod and stream buffer fields, packed texture and sampler slot caches, no virtual `GetType()` for textures (a static layout assertion covers all three texture classes), selective sampler rebuilds on texture changes, and a sampler-bias refresh when render targets/depth change while an upscaler is active. Tried and rejected: a 256-byte aligned constant-buffer ring with `Map(WRITE_NO_OVERWRITE)` (no gain; DXVK's Map overhead remains), `UpdateSubresource` (slower, +13-16 %), and a `used_srv` shader-slot mask (mixed/no repeatable gain; not worth the risk). D3D11 upscaler checks with the final Windows DLL in Proton: copy check 700 pictures 0 wrong pixels; FSR 3.1.5 and XeSS 2.0.2 started at 640x360 -> 1280x720; DLSS without NGX fell back to TAA with its log line; with OptiScaler in the package's `bin64` our calls were accepted (`upscaler: DLSS, 640x360 -> 1280x720`), which only shows the calls were accepted, not that DLSS works (no NVIDIA card here). Sarek is explained in RENDERER-NOTES.md and docs/ANDROID-NOTES.md: its Linux speed is within 0.3-8.8 % of DXVK 3.1.1 (slightly slower hold, close run), and Android arm64/x86_64 libraries plus a patched APK build. On the Redmi Note 8 (Adreno 610, Vulkan 1.1.87) the app runs with DXVK-Sarek and BC decoding: title and Waterhole render at 12-13 fps at 1560x720 and 21-22 fps at 1040x480, Present taking 28-58 ms per picture (GPU/resolution bound).
+
 ## Tried and left out
 - `-march=native`: within 2 %.
 - `-O2` for all of the translated code: nothing on top of the hot file. `-Os`: nothing.

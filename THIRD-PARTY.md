@@ -16,6 +16,7 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | `source/third_party/wine/msvcr80.dll` | C runtime of Wine 11.23 (`dlls/msvcr80`, `dlls/msvcrt`), as built by Kron4ek/Wine-Builds, moved to address 0x60000000 with `source/scripts/rebase_pe.py` | LGPL 2.1 or later |
 | `lib/libdxvk_{d3d9,d3d11,dxgi}.so.0` (3.1.1, unchanged); Windows: `dxvk/*/{d3d9,d3d11,dxgi}.dll` (3.2.1, unchanged) | DXVK | zlib, `licenses/DXVK.txt` |
 | `android/lib/*/libdxvk_d3d9.so` | DXVK 2.5.3, changed (`tools/android/dxvk-2.5.3-android.patch`) | zlib |
+| `lib/libdxvk_d3d9_sarek.so`, `android/lib/*/libdxvk_d3d9_sarek.so` | DXVK-Sarek v1.15.0, Direct3D 9 only, changed for native Linux/Android (`tools/android/dxvk-sarek-1.15.0-native.patch`); native headers and compatibility fixes partly from DXVK 2.x and hyperwin-dxvk; DirectX headers from MinGW-w64 | zlib, `licenses/DXVK-Sarek.txt`, `licenses/hyperwin-dxvk.txt`; headers LGPL 2.1 or later (notice in `licenses/MinGW-w64-headers.txt`) |
 | `android/lib/*/libSDL3.so`, `android/classes.dex` | SDL 3.4.22 for Android | zlib |
 | `android/lib/*/libvkd3d-shader.so` | vkd3d 1.18 (source: dl.winehq.org/vkd3d/source; built by `tools/android/build_libs.sh`) | LGPL 2.1 or later |
 | `source/third_party/include/ffx` | headers of AMD's FidelityFX SDK 2.3.0 | MIT, in each file |

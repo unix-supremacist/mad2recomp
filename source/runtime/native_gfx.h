@@ -232,11 +232,13 @@ static void gfx_next_jitter(void) {
 
 /* our target -> back buffer. effects = 0 only copies (the game reads the back buffer in the middle of the world). */
 static void gfx_leaf_edges(int on);
-/* The look belongs to quality High, as in the launcher: who takes a lower one in the game's video options wants a faster game. The level was loaded with this quality (0..2, System::_videoQuality). */
+/* The look belongs to quality High, as in the launcher: who takes a lower one in the game's video options or in the recomp menu's
+ * Settings wants a faster game. Read every picture, so a change in the menu counts at once (System::_videoQuality). */
 static int gfx_look(void) {
-    static unsigned loads; static int q = 2; if (!mad2_gfx.look) return 0;
-    if (!mad2_cv_loads || loads != (unsigned)mad2_cv_loads) { int n = (int)rd32(0x4a0a2768u); if (n != q) fprintf(stderr, "mad2-gfx: quality %d, Shaders %s\n", n, n == 2 ? "on" : "off"); q = n; loads = (unsigned)mad2_cv_loads; }
-    return q == 2;
+    static int q = 2; if (!mad2_gfx.look) return 0;
+    int n = (int)rd32(0x4a0a2768u);
+    if (n != q) { fprintf(stderr, "mad2-gfx: quality %d, Shaders %s\n", n, n == 2 ? "on" : "off"); q = n; }
+    return n == 2;
 }
 #include "native_upscale.h"
 static void gfx_resolve(int effects) {

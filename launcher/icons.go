@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"mad2launcher/etc2"
 	"mad2launcher/iga"
 )
 
@@ -85,6 +86,43 @@ func prepareIcons(root string, c Config, say func(string)) error {
 		return nil
 	}
 	return writeIcons(root, c, iconsPath(), nil, say)
+}
+
+// The phone's game data has its textures converted to ETC2, so the button
+// pictures pushed there are ETC2 blocks too (same block layout as DXT5, magic
+// M2E2). The PC keeps the DXT5 file above.
+func iconsETC2Path() string { return filepath.Join(stateDir(), "button-icons-1-etc2.bin") }
+
+func iconsFirstETC2Path(root string) string {
+	n := "button-icons-1-first-1-etc2"
+	if exists(firstNintendo(root)) {
+		n += "-n"
+	}
+	return filepath.Join(stateDir(), n+".bin")
+}
+
+func (c Config) iconsETC2File(root string) string {
+	if c.FirstGame != "" && exists(iconsFirstETC2Path(root)) {
+		return iconsFirstETC2Path(root)
+	}
+	return iconsETC2Path()
+}
+
+func prepareIconsETC2(root string, c Config, say func(string)) error {
+	if c.FirstGame != "" && !exists(iconsFirstETC2Path(root)) {
+		first, err := firstFaces(c.FirstGame, firstNintendo(root))
+		if err == nil {
+			err = writeIconsETC2(root, c, iconsFirstETC2Path(root), first, say)
+		}
+		if err == nil {
+			return nil
+		}
+		say("Buttons of the first game not used: " + err.Error())
+	}
+	if exists(c.iconsETC2File(root)) {
+		return nil
+	}
+	return writeIconsETC2(root, c, iconsETC2Path(), nil, say)
 }
 
 // firstFaces reads the round buttons of the first game: the Xbox ones from its Lemur Rave (large ones are nowhere else) and the signs its PC version
@@ -188,6 +226,14 @@ func (m *rgba) solid(alpha uint8) *rgba {
 }
 
 func writeIcons(root string, c Config, to string, first *[4]map[byte]*rgba, say func(string)) error {
+	return writeIconsFormat(root, c, to, first, false, say)
+}
+
+func writeIconsETC2(root string, c Config, to string, first *[4]map[byte]*rgba, say func(string)) error {
+	return writeIconsFormat(root, c, to, first, true, say)
+}
+
+func writeIconsFormat(root string, c Config, to string, first *[4]map[byte]*rgba, etc2Icons bool, say func(string)) error {
 	why := errors.New("no global.bld and RitesOfPassage.bld in the game folder")
 	for _, d := range append([]string{findGameDir(root, c)}, scriptGameDirs(root, 1)...) {
 		g, r := filepath.Join(d, filepath.FromSlash(streamDir+"global.bld")), filepath.Join(d, filepath.FromSlash(streamDir+"RitesOfPassage.bld"))
@@ -196,7 +242,7 @@ func writeIcons(root string, c Config, to string, first *[4]map[byte]*rgba, say 
 		}
 		say("Making the button pictures")
 		var b []byte
-		if b, why = makeIcons(filepath.Join(root, "icons", "kenney"), first, g, r); why != nil {
+		if b, why = makeIconsFormat(filepath.Join(root, "icons", "kenney"), first, etc2Icons, g, r); why != nil {
 			continue
 		}
 		if err := os.MkdirAll(stateDir(), 0o755); err != nil {
@@ -212,6 +258,10 @@ func writeIcons(root string, c Config, to string, first *[4]map[byte]*rgba, say 
 }
 
 func makeIcons(kenney string, first *[4]map[byte]*rgba, levels ...string) (out []byte, err error) {
+	return makeIconsFormat(kenney, first, false, levels...)
+}
+
+func makeIconsFormat(kenney string, first *[4]map[byte]*rgba, etc2Icons bool, levels ...string) (out []byte, err error) {
 	defer golfCatch(&err)
 	tex := map[string][]byte{}
 	for _, f := range levels {
@@ -272,7 +322,11 @@ func makeIcons(kenney string, first *[4]map[byte]*rgba, levels ...string) (out [
 			}
 		}
 	}
-	out = binary.LittleEndian.AppendUint32([]byte("M2IC"), uint32(sets))
+	magic := "M2IC"
+	if etc2Icons {
+		magic = "M2E2"
+	}
+	out = binary.LittleEndian.AppendUint32([]byte(magic), uint32(sets))
 	out = binary.LittleEndian.AppendUint32(out, 1+8*7)
 	rec := func(v ...int) {
 		for _, x := range v {
@@ -286,10 +340,14 @@ func makeIcons(kenney string, first *[4]map[byte]*rgba, levels ...string) (out [
 		orig = append(orig, tex["contemp.png"][y*iconFontW*4:][:iconRowW*4]...)
 	}
 	row := undxt(orig, iconRowW, iconRowH)
+	origOut := orig
+	if etc2Icons {
+		origOut = dxt5BlocksToETC2(orig)
+	}
 	for s := range sets {
 		s = like(s)
 		if s == 0 || s >= 6 && s < iconFirst { // the texts show the keys by themselves
-			out = append(out, orig...)
+			out = append(out, origOut...)
 			continue
 		}
 		im := &rgba{row.w, row.h, slices.Clone(row.p)}
@@ -308,7 +366,11 @@ func makeIcons(kenney string, first *[4]map[byte]*rgba, levels ...string) (out [
 				}
 			}
 		}
-		out = append(out, im.dxt5()...)
+		if etc2Icons {
+			out = append(out, im.etc2RGBA8()...)
+		} else {
+			out = append(out, im.dxt5()...)
+		}
 	}
 	// the light bulbs over things in the world (drawn 2:3 wide, so the button on them is an ellipse) and the signs of Rites of Passage; stored upside down
 	for _, kind := range []string{"bulb_xbox_", "xbox_"} {
@@ -336,10 +398,18 @@ func makeIcons(kenney string, first *[4]map[byte]*rgba, levels ...string) (out [
 			}
 			for w, o := 256, 0; w >= 4; w /= 2 {
 				rec(w, w, 0, 0, w, w)
-				out = append(out, t[o:][:w*w]...)
+				if etc2Icons {
+					out = append(out, dxt5BlocksToETC2(t[o:o+w*w])...)
+				} else {
+					out = append(out, t[o:][:w*w]...)
+				}
 				o += w * w
 				for s := 1; s < sets; s++ {
-					out = append(out, im[s].resize(w, w).dxt5()...)
+					if etc2Icons {
+						out = append(out, im[s].resize(w, w).etc2RGBA8()...)
+					} else {
+						out = append(out, im[s].resize(w, w).dxt5()...)
+					}
 				}
 			}
 		}
@@ -406,7 +476,7 @@ func undxt(b []byte, w, h int) *rgba {
 
 // dxt5 packs one step. Pixels that cannot be seen first get the color of the visible ones around them: the game blends between pixels, and black
 // ones would show as a dark rim.
-func (m *rgba) dxt5() (out []byte) {
+func (m *rgba) bled() []uint8 {
 	w, h, q := m.w, m.h, max(1, min(m.w, m.h)/16)
 	p, seen := slices.Clone(m.p), make([]bool, m.w*m.h)
 	for i := range seen {
@@ -436,6 +506,12 @@ func (m *rgba) dxt5() (out []byte) {
 		}
 		seen = next
 	}
+	return p
+}
+
+func (m *rgba) dxt5() (out []byte) {
+	w, h := m.w, m.h
+	p := m.bled()
 	for by := 0; by < h; by += 4 {
 		for bx := 0; bx < w; bx += 4 {
 			var b [16][4]float64
@@ -448,6 +524,39 @@ func (m *rgba) dxt5() (out []byte) {
 		}
 	}
 	return
+}
+
+// etc2RGBA8 packs this picture as ETC2 RGBA8 blocks (for the phone's converted
+// textures), with the same unseen-pixel colour bleed as dxt5.
+func (m *rgba) etc2RGBA8() (out []byte) {
+	w, h := m.w, m.h
+	p := m.bled()
+	for by := 0; by < h; by += 4 {
+		for bx := 0; bx < w; bx += 4 {
+			var bp etc2.BlockPixels
+			for y := 0; y < 4; y++ {
+				for x := 0; x < 4; x++ {
+					o := 4 * ((by+y)*w + bx + x)
+					bp[x*4+y] = etc2.RGBA{p[o], p[o+1], p[o+2], p[o+3]}
+				}
+			}
+			b := etc2.EncodeRGBA8(&bp)
+			out = append(out, b[:]...)
+		}
+	}
+	return
+}
+
+// dxt5BlocksToETC2 converts DXT5 blocks exactly as the game-data converter
+// does, so set 0 of an ETC2 icon file matches the converted game atlas.
+func dxt5BlocksToETC2(d []byte) []byte {
+	out := make([]byte, len(d))
+	for off := 0; off+16 <= len(d); off += 16 {
+		bp := etc2.DecodeBC3(d[off : off+16])
+		b := etc2.EncodeRGBA8(&bp)
+		copy(out[off:off+16], b[:])
+	}
+	return out
 }
 
 func (m *rgba) flip() *rgba {

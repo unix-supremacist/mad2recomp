@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -21,5 +22,27 @@ func TestWindowsRenderer(t *testing.T) {
 	}
 	if a, b := recompPath("r", pcWin32), recompPath("r", pcWin64); filepath.Dir(a) == filepath.Dir(b) {
 		t.Errorf("%s and %s would share their DLLs", a, b)
+	}
+}
+
+func TestLinuxRendererNames(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux renderer row")
+	}
+	u := &ui{cfg: plainConfig()}
+	for _, w := range []struct {
+		name              string
+		gpu, d3d11, sarek bool
+		want              string
+	}{
+		{"default", true, false, false, "DX9 + DXVK"},
+		{"d3d11", true, true, false, "DX11 + DXVK"},
+		{"sarek", true, false, true, "DX9 + DXVK-Sarek"},
+		{"software", false, false, false, "Software (slow)"},
+	} {
+		u.cfg.GPU, u.cfg.D3D11, u.cfg.Sarek = w.gpu, w.d3d11, w.sarek
+		if got := u.value(rGPU); got != w.want {
+			t.Errorf("%s: Renderer = %q, want %q", w.name, got, w.want)
+		}
 	}
 }

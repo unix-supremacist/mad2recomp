@@ -702,6 +702,9 @@ func (p *Pool) WritePieces(file string, entries []RepackEntry, opts RepackOption
 	if err := c.l.write(file); err != nil {
 		return err
 	}
+	if opts.NoVerify {
+		return nil
+	}
 	r, err := openPieces(file)
 	if err != nil {
 		return err

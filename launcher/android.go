@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"mad2launcher/iga"
 )
 
 // The Android app: the same translated code, compiled for the phone's 64-bit ARM processor into libmain.so, in an APK with SDL's activity.
@@ -19,7 +22,7 @@ import (
 const phoneFiles = "/sdcard/Android/data/recomp.mad2/files"
 const androidHelp = "Making the Android app needs the compiler folder of the release (toolchain/android), or an Android NDK (sdkmanager \"ndk;27.2.12479018\"; ANDROID_HOME or ANDROID_NDK_HOME names its folder)."
 
-var androidLibs = []string{"libSDL3.so", "libdxvk_d3d9.so", "libvkd3d-shader.so"}
+var androidLibs = []string{"libSDL3.so", "libdxvk_d3d9.so", "libdxvk_d3d9_sarek.so", "libvkd3d-shader.so"}
 
 var androidTargets = map[string]string{"arm64-v8a": "aarch64-linux-android29", "x86_64": "x86_64-linux-android29"} // (x86_64: the emulator)
 
@@ -148,6 +151,62 @@ func phoneSettings(env []string) (text string, push [][2]string) {
 	return "# written by the launcher (--phone); your own lines go into my-settings.txt next to this file, which wins\n" + strings.Join(out, "\n") + "\n", push
 }
 
+// phoneReadsBC tells from Android's own report ("cmd gpu vkjson") whether the phone can run DXVK (Vulkan 1.3) with the game's own textures.
+// The formats count, not the feature textureCompressionBC: PowerVR has the one without the other. Anything unclear is a no.
+func phoneReadsBC(js []byte) bool {
+	var r struct {
+		Devices []struct {
+			Properties struct {
+				APIVersion uint32 `json:"apiVersion"`
+			} `json:"properties"`
+			Formats [][2]json.RawMessage `json:"formats"`
+		} `json:"devices"`
+	}
+	if json.Unmarshal(js, &r) != nil {
+		return false
+	}
+	for _, d := range r.Devices {
+		if d.Properties.APIVersion < 1<<22|3<<12 {
+			continue
+		}
+		found := 0
+		for _, f := range d.Formats {
+			var id int
+			var p struct {
+				Optimal uint32 `json:"optimalTilingFeatures"`
+			}
+			if json.Unmarshal(f[0], &id) == nil && json.Unmarshal(f[1], &p) == nil && (id == 133 || id == 135 || id == 137) && p.Optimal&1 != 0 { // VK_FORMAT_BC1_RGBA, BC2, BC3 UNORM; can be sampled
+				found++
+			}
+		}
+		if found == 3 {
+			return true
+		}
+	}
+	return false
+}
+
+// modFiles lists the recomp's Lua mods for the phone, without mods/data: that holds each device's own enabled list and mod settings.
+func modFiles(root string) ([][2]string, error) {
+	dir := modsDir(root)
+	l, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out [][2]string
+	for _, e := range l {
+		n := e.Name()
+		if n == "data" || strings.HasPrefix(n, ".") {
+			continue
+		}
+		out = append(out, [2]string{filepath.Join(dir, n), "mods/" + n})
+	}
+	return out, nil
+}
+
 // listFiles adds src (a file or a folder, links followed) to the files for each folder of the phone; a file keeps its name.
 func listFiles(src, dst string, batch map[string][]string) error {
 	st, err := os.Stat(src)
@@ -209,7 +268,31 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 	if err != nil {
 		return err
 	}
+	// A phone that cannot read the PC's textures, or has no Vulkan 1.3 for DXVK, gets ETC2 ones and DXVK-Sarek; the others keep the game's own.
+	cache, etc2 := &etc2Cache{}, true
+	if js, err := toolCommand(ctx, adb, "shell", "cmd", "gpu", "vkjson").Output(); err == nil {
+		etc2 = !phoneReadsBC(js)
+	}
+	if e := os.Getenv("MAD2_PHONE_ETC2"); e != "" { // tests: 1 or 0
+		etc2 = e != "0"
+	}
+	if etc2 {
+		progress(0, "converting textures for the phone")
+		if cache, err = prepareETC2Phone(gd, func(msg string) { progress(0, msg) }, cancel); errors.Is(err, iga.ErrCancelled) {
+			return iga.ErrCancelled
+		} else if err != nil {
+			return fmt.Errorf("converting textures: %w", err)
+		}
+		if err := prepareIconsETC2(root, cfg, func(msg string) { progress(0, msg) }); err == nil {
+			env = setEnv(env, "MAD2_ICONS_FILE", sp(cfg.iconsETC2File(root)))
+		} else {
+			progress(0, "button pictures not converted: "+err.Error())
+		}
+	}
 	text, push := phoneSettings(env)
+	if etc2 {
+		text += "DXVK_SAREK_ETC2=1\n"
+	}
 	tmp, err := os.MkdirTemp("", "mad2-phone")
 	if err != nil {
 		return err
@@ -232,6 +315,11 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 	for _, m := range man.Modules {
 		push = append(push, [2]string{filepath.Join(root, "input", "recomp-retail", m.File), "input/recomp-retail/" + m.File})
 	}
+	mods, err := modFiles(root)
+	if err != nil {
+		return err
+	}
+	push = append(push, mods...)
 	list, err := os.ReadDir(gd)
 	if err != nil {
 		return err
@@ -251,6 +339,30 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 		if err := listFiles(p[0], p[1], batch); err != nil {
 			return err
 		}
+	}
+	// Replace the installed game's archive lists and pools by the converted
+	// ETC2 ones; files that only exist in the converted overlay are added.
+	overlay := map[string]string{}
+	for rel, conv := range cache.overlay {
+		overlay[filepath.Join(gd, filepath.FromSlash(rel))] = conv
+	}
+	haveDest := map[string]bool{}
+	for d, files := range batch {
+		for i, f := range files {
+			haveDest[d+"/"+filepath.Base(f)] = true
+			if conv, ok := overlay[f]; ok {
+				files[i] = conv
+			}
+		}
+	}
+	for rel, conv := range cache.overlay {
+		d := "game/" + path.Dir(rel)
+		dest := d + "/" + path.Base(rel)
+		if haveDest[dest] {
+			continue
+		}
+		batch[d] = append(batch[d], conv)
+		haveDest[dest] = true
 	}
 	var order []string
 	for d := range batch {
@@ -287,7 +399,7 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 		}
 	}
 	// adb keeps the PC's file rights; the app is another user than adb
-	for _, d := range []string{"game", "input", "override", "extra", "settings.txt", "my-settings.txt", "saves"} { // saves: copied there by hand
+	for _, d := range []string{"game", "input", "override", "extra", "mods", "settings.txt", "my-settings.txt", "saves"} { // saves: copied there by hand
 		_ = run("shell", "chmod", "-R", "a+rwX", phoneFiles+"/"+d)
 	}
 	progress(100, "ready: start Mad2 Recomp on the phone")

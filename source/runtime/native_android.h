@@ -24,6 +24,43 @@ static void mad2_android_screen(void *(*env)(void), void *(*act)(void), int *w, 
     if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return; }
     *w = x > y ? x : y; *h = x > y ? y : x;
 }
+/* DXVK 2.5.3 needs Vulkan 1.3; DXVK-Sarek v1.15 does with 1.1. Ask the loader for the highest device
+ * API version before loading either. No Vulkan headers here: only the first fields of the two structs
+ * and a 4 KB buffer for the properties. */
+static unsigned mad2_android_vulkan_version(void) {
+    void *v = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (!v) return 0;
+    void *(*gipa)(void *, const char *) = (void *(*)(void *, const char *))dlsym(v, "vkGetInstanceProcAddr");
+    unsigned best = 0;
+    if (gipa) {
+        int (*create)(const void *, const void *, void **) = (int (*)(const void *, const void *, void **))gipa(NULL, "vkCreateInstance");
+        if (!create) create = (int (*)(const void *, const void *, void **))dlsym(v, "vkCreateInstance");
+        if (create) {
+            struct { unsigned sType; const void *pNext; const char *name; unsigned ver; const char *engine; unsigned ever; unsigned api; } app = { 0, NULL, "mad2", 0, "mad2", 0, 0x00401000u };
+            struct { unsigned sType; const void *pNext; unsigned flags; const void *app; unsigned layerCount; const void *layers; unsigned extCount; const void *exts; } ci = { 1, NULL, 0, &app, 0, NULL, 0, NULL };
+            void *inst = NULL;
+            if (create(&ci, NULL, &inst) == 0 && inst) {
+                typedef int (*enum_fn)(void *, unsigned *, void **);
+                enum_fn en = (enum_fn)gipa(inst, "vkEnumeratePhysicalDevices");
+                void (*props)(void *, void *) = (void (*)(void *, void *))gipa(inst, "vkGetPhysicalDeviceProperties");
+                void (*destroy)(void *, const void *) = (void (*)(void *, const void *))gipa(inst, "vkDestroyInstance");
+                unsigned n = 0;
+                if (en && props && en(inst, &n, NULL) == 0 && n) {
+                    void *devs[16]; if (n > 16) n = 16;
+                    if (en(inst, &n, devs) == 0) for (unsigned i = 0; i < n; i++) {
+                        struct { unsigned api; unsigned char rest[4092]; } p;
+                        memset(&p, 0, sizeof p); props(devs[i], &p);
+                        if (p.api > best) best = p.api;
+                    }
+                }
+                if (destroy) destroy(inst, NULL);
+            }
+        }
+    }
+    dlclose(v);
+    return best;
+}
+
 __attribute__((visibility("default"))) int SDL_main(int argc, char **argv) {
     (void)argc; (void)argv; static char p[8][600];
     void *sdl = dlopen("libSDL3.so", RTLD_NOW);
@@ -34,7 +71,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char **argv) {
     static const char *const fixed[][2] = { { "MAD2_DEMO", "1" }, { "MAD2_RETAIL", "1" }, { "MAD2_ANY_LEVEL", "1" }, { "MAD2_HAVOK_REAL", "1" }, { "MAD2_AWL_INIT_FORCEC", "1" },
         { "MAD2_BOOT_EVENT2", "0xB0" }, { "MAD2_BOOT_EVENT3", "0xB0" }, { "MAD2_BOOT_EVENT3_AT", "150" }, { "MAD2_BOOT_EVENT3_EVERY", "120" }, { "MAD2_ARK_FORCE", "0" },
         { "MAD2_NATIVE_XINPUT", "1" }, { "MAD2_NATIVE_D3DX_CTAB", "1" }, { "MAD2_NATIVE_D3DX_SEMANTICS", "1" }, { "MAD2_MOUSE_CAPTURE", "off" }, { "MAD2_WINDOW_MODE", "borderless" },
-        { "MAD2_SDL_LIB", "libSDL3.so" }, { "MAD2_DXVK_LIB", "libdxvk_d3d9.so" }, { "MAD2_NATIVE_D3DX_COMPILER", "libvkd3d-shader.so" }, { "DXVK_WSI_DRIVER", "SDL3" }, { "DXVK_LOG_PATH", "none" },
+        { "MAD2_SDL_LIB", "libSDL3.so" }, { "MAD2_NATIVE_D3DX_COMPILER", "libvkd3d-shader.so" }, { "DXVK_WSI_DRIVER", "SDL3" }, { "DXVK_LOG_PATH", "none" },
         { "MAD2_GAME_DIR", "game" }, { "MAD2_EXE_IMAGE", "game/Mad2Demo.exe" }, { "MAD2_OVERRIDE_DIR", "override" }, { "MAD2_SAVE_DIR", "saves" }, { "MAD2_MODS_DIR", "mods" } };
     for (int k = 0; k < 2; k++) {
         FILE *f = fopen(k ? "my-settings.txt" : "settings.txt", "r");
@@ -46,6 +83,20 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char **argv) {
         cpu_set_t one; CPU_ZERO(&one); CPU_SET(sched_getcpu() < 0 ? 0 : sched_getcpu(), &one); fprintf(stderr, "mad2-android: one core: %d\n", sched_setaffinity(0, sizeof one, &one)); }
     for (unsigned i = 0; i < sizeof fixed / sizeof *fixed; i++) {      /* a name of ours that is a file or folder: with its full path */
         const char *v = fixed[i][1]; if (i >= sizeof fixed / sizeof *fixed - 5) { static int n; snprintf(p[n], sizeof p[n], "%s/%s", dir, v); v = p[n++]; } setenv(fixed[i][0], v, 0);
+    }
+    {   /* Which Direct3D 9: DXVK 2.5.3 needs Vulkan 1.3, DXVK-Sarek v1.15 works on 1.1. An explicit
+         * MAD2_DXVK_LIB (settings or environment) wins; MAD2_DXVK_SAREK=1|0 forces one; DXVK_SAREK_ETC2=1
+         * (launcher --phone, converted game data) requires Sarek; otherwise by the driver. */
+        const char *e = getenv("MAD2_DXVK_LIB");
+        if (!e || !*e) {
+            const char *f = getenv("MAD2_DXVK_SAREK"), *etc2 = getenv("DXVK_SAREK_ETC2");
+            unsigned vk = mad2_android_vulkan_version(); int sarek;
+            if (f && *f) sarek = strcmp(f, "0") != 0;
+            else if (etc2 && *etc2 && strcmp(etc2, "0") != 0) sarek = 1;      /* converted ETC2 game data needs Sarek */
+            else sarek = !vk || vk < 0x00403000u;
+            setenv("MAD2_DXVK_LIB", sarek ? "libdxvk_d3d9_sarek.so" : "libdxvk_d3d9.so", 1);
+            fprintf(stderr, "mad2-android: Vulkan %u.%u -> %s%s\n", vk >> 22, (vk >> 12) & 1023u, sarek ? "DXVK-Sarek" : "DXVK", etc2 && *etc2 && strcmp(etc2, "0") != 0 ? " (ETC2 textures)" : "");
+        }
     }
     setenv("MAD2_FPS_LIMIT", "60", 0);         /* many phones show 120 pictures a second; the game's physics are made for 60 */
     setenv("XDG_CACHE_HOME", own ? own : dir, 0); setenv("DXVK_STATE_CACHE_PATH", own ? own : dir, 0); setenv("HOME", own ? own : dir, 0);

@@ -4,6 +4,8 @@
  *   MAD2_D3D11_DUMP=dir     every shader program as HLSL text     MAD2_D3D11_DEBUG=1   Direct3D's own checks (needs Microsoft's debug layer) */
 #ifndef _WIN32
 #include <dlfcn.h>
+#include <pthread.h>
+#include <sched.h>
 #endif
 #include <windows.h>
 #include <d3d9.h>
@@ -12,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -49,8 +52,36 @@ static const Fmt FORMATS[] = {
 static const Fmt *format_of(UINT f) { for (const Fmt &x : FORMATS) if (x.d3d9 == f) return &x; return nullptr; }
 
 /* ---- Direct3D 11 */
-static ID3D11Device *dev; static ID3D11DeviceContext *ctx; static ID3D11DeviceContext1 *ctx1; static IDXGIFactory1 *factory; static IDXGIAdapter1 *adapter; static std::recursive_mutex big_lock;
-#define LOCK std::lock_guard<std::recursive_mutex> hold(big_lock)
+static ID3D11Device *dev; static ID3D11DeviceContext *ctx; static ID3D11DeviceContext1 *ctx1; static IDXGIFactory1 *factory; static IDXGIAdapter1 *adapter;
+/* Most Direct3D calls come from the game's one thread, thousands a frame. A recursive lock that is one atomic load and a counter on its
+ * own thread (no library call), and only yields to another thread when one really holds it. */
+struct RecursiveLock {
+    std::atomic<uintptr_t> owner{0}; unsigned depth = 0;
+    static uintptr_t me() {
+#ifdef _WIN32
+        return uintptr_t(GetCurrentThreadId());
+#else
+        return uintptr_t(pthread_self());
+#endif
+    }
+    void lock() {
+        const uintptr_t t = me(); if (owner.load(std::memory_order_relaxed) == t) { depth++; return; }
+        uintptr_t z = 0; int n = 0;
+        while (!owner.compare_exchange_weak(z, t, std::memory_order_acquire, std::memory_order_relaxed)) {
+            z = 0;
+#ifdef _WIN32
+            if (++n > 80) { SwitchToThread(); n = 0; }
+#else
+            if (++n > 80) { sched_yield(); n = 0; }
+#endif
+        }
+        depth = 1;
+    }
+    void unlock() { if (--depth) return; owner.store(0, std::memory_order_release); }
+};
+static RecursiveLock big_lock;
+struct LockHold { RecursiveLock &l; explicit LockHold(RecursiveLock &m) : l(m) { l.lock(); } ~LockHold() { l.unlock(); } };
+#define LOCK LockHold hold(big_lock)
 static std::string own_folder() {
 #ifdef _WIN32
     HMODULE m = nullptr; char b[MAX_PATH] = ""; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&own_folder), &m); GetModuleFileNameA(m, b, MAX_PATH); std::string s = b; return s.substr(0, s.find_last_of("\\/") + 1);
@@ -173,12 +204,12 @@ struct Surface final : Object<IDirect3DSurface9> {
     HRESULT STDMETHODCALLTYPE UnlockRect() override { LOCK; return img->unlock(s); }
     HRESULT STDMETHODCALLTYPE GetDC(HDC *) override { NOT_DONE("Surface::GetDC"); return D3DERR_INVALIDCALL; } HRESULT STDMETHODCALLTYPE ReleaseDC(HDC) override { return D3DERR_INVALIDCALL; }
 };
-struct AnyTexture { std::shared_ptr<Image> img; DWORD lod = 0; virtual void keep_it() = 0; virtual void let_it() = 0; virtual IDirect3DBaseTexture9 *face() = 0; virtual ~AnyTexture() {} };
+struct AnyTexture { std::shared_ptr<Image> img; DWORD lod = 0; Image *image = nullptr; const Fmt *fmt = nullptr; ID3D11ShaderResourceView *srv = nullptr; UINT samples = 1; void setup_any() { image = img.get(); fmt = img->f; samples = img->samples; } virtual void keep_it() = 0; virtual void let_it() = 0; virtual IDirect3DBaseTexture9 *face() = 0; virtual ~AnyTexture() {} };
 #define TEXTURE(I, T) RESOURCE(T) bool other(REFIID id) override { return id == __uuidof(IDirect3DResource9) || id == __uuidof(IDirect3DBaseTexture9); } void keep_it() override { keep(); } void let_it() override { let(); } IDirect3DBaseTexture9 *face() override { return this; } \
     DWORD STDMETHODCALLTYPE SetLOD(DWORD l) override { DWORD o = lod; lod = l; if (o != l) lod_changed = true; return o; } DWORD STDMETHODCALLTYPE GetLOD() override { return lod; } DWORD STDMETHODCALLTYPE GetLevelCount() override { return img->mips ? 1 : img->levels; } \
     HRESULT STDMETHODCALLTYPE SetAutoGenFilterType(D3DTEXTUREFILTERTYPE) override { return D3D_OK; } D3DTEXTUREFILTERTYPE STDMETHODCALLTYPE GetAutoGenFilterType() override { return D3DTEXF_LINEAR; } void STDMETHODCALLTYPE GenerateMipSubLevels() override { LOCK; if (img->mips && img->view()) ctx->GenerateMips(img->srv); }
 struct Texture2 final : Object<IDirect3DTexture9>, AnyTexture {
-    std::vector<Surface *> surf; Texture2(Device *d, std::shared_ptr<Image> i) : Object(d) { img = std::move(i); surf.resize(img->levels); } ~Texture2() override { for (auto *x : surf) delete x; }
+    std::vector<Surface *> surf; Texture2(Device *d, std::shared_ptr<Image> i) : Object(d) { img = std::move(i); setup_any(); surf.resize(img->levels); } ~Texture2() override { for (auto *x : surf) delete x; }
     static void hold(IUnknown *u, bool on) { auto *t = static_cast<Texture2 *>(static_cast<IDirect3DTexture9 *>(u)); if (on) t->keep(); else t->let(); }
     Surface *at(UINT l) { if (!surf[l]) surf[l] = new Surface(owner, img, l, static_cast<IDirect3DTexture9 *>(this), hold); return surf[l]; }
     TEXTURE(IDirect3DTexture9, D3DRTYPE_TEXTURE)
@@ -188,7 +219,7 @@ struct Texture2 final : Object<IDirect3DTexture9>, AnyTexture {
     HRESULT STDMETHODCALLTYPE AddDirtyRect(const RECT *) override { return D3D_OK; }
 };
 struct TextureCube final : Object<IDirect3DCubeTexture9>, AnyTexture {
-    std::vector<Surface *> surf; TextureCube(Device *d, std::shared_ptr<Image> i) : Object(d) { img = std::move(i); surf.resize(size_t(img->levels) * 6); } ~TextureCube() override { for (auto *x : surf) delete x; }
+    std::vector<Surface *> surf; TextureCube(Device *d, std::shared_ptr<Image> i) : Object(d) { img = std::move(i); setup_any(); surf.resize(size_t(img->levels) * 6); } ~TextureCube() override { for (auto *x : surf) delete x; }
     static void hold(IUnknown *u, bool on) { auto *t = static_cast<TextureCube *>(static_cast<IDirect3DCubeTexture9 *>(u)); if (on) t->keep(); else t->let(); }
     Surface *at(UINT s) { if (!surf[s]) surf[s] = new Surface(owner, img, s, static_cast<IDirect3DCubeTexture9 *>(this), hold); return surf[s]; }
     TEXTURE(IDirect3DCubeTexture9, D3DRTYPE_CUBETEXTURE)
@@ -198,14 +229,21 @@ struct TextureCube final : Object<IDirect3DCubeTexture9>, AnyTexture {
     HRESULT STDMETHODCALLTYPE UnlockRect(D3DCUBEMAP_FACES f, UINT l) override { LOCK; return img->unlock(UINT(f) * img->levels + l); } HRESULT STDMETHODCALLTYPE AddDirtyRect(D3DCUBEMAP_FACES, const RECT *) override { return D3D_OK; }
 };
 struct Texture3 final : Object<IDirect3DVolumeTexture9>, AnyTexture {
-    Texture3(Device *d, std::shared_ptr<Image> i) : Object(d) { img = std::move(i); }
+    Texture3(Device *d, std::shared_ptr<Image> i) : Object(d) { img = std::move(i); setup_any(); }
     TEXTURE(IDirect3DVolumeTexture9, D3DRTYPE_VOLUMETEXTURE)
     HRESULT STDMETHODCALLTYPE GetLevelDesc(UINT l, D3DVOLUME_DESC *d) override { if (l >= img->levels) return D3DERR_INVALIDCALL; *d = { D3DFORMAT(img->f->d3d9), D3DRTYPE_VOLUME, img->usage, img->pool, img->lw(l), img->lh(l), img->ld(l) }; return D3D_OK; }
     HRESULT STDMETHODCALLTYPE GetVolumeLevel(UINT, IDirect3DVolume9 **o) override { NOT_DONE("GetVolumeLevel"); *o = nullptr; return D3DERR_INVALIDCALL; }
     HRESULT STDMETHODCALLTYPE LockBox(UINT l, D3DLOCKED_BOX *o, const D3DBOX *b, DWORD f) override { LOCK; if (l >= img->levels) return D3DERR_INVALIDCALL; D3D11_BOX x; if (b) x = { b->Left, b->Top, b->Front, b->Right, b->Bottom, b->Back }; return img->lock(l, &o->pBits, &o->RowPitch, &o->SlicePitch, b ? &x : nullptr, f); }
     HRESULT STDMETHODCALLTYPE UnlockBox(UINT l) override { LOCK; return img->unlock(l); } HRESULT STDMETHODCALLTYPE AddDirtyBox(const D3DBOX *) override { return D3D_OK; }
 };
-static AnyTexture *any(IDirect3DBaseTexture9 *t) { if (!t) return nullptr; switch (t->GetType()) { case D3DRTYPE_TEXTURE: return static_cast<Texture2 *>(static_cast<IDirect3DTexture9 *>(t)); case D3DRTYPE_CUBETEXTURE: return static_cast<TextureCube *>(static_cast<IDirect3DCubeTexture9 *>(t)); default: return static_cast<Texture3 *>(static_cast<IDirect3DVolumeTexture9 *>(t)); } }
+/* Every texture object has Object<...> as its first base and AnyTexture right after it, so the cast does not need the virtual GetType. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+static_assert(__builtin_offsetof(Texture2, img) == sizeof(Object<IDirect3DBaseTexture9>) + __builtin_offsetof(AnyTexture, img), "texture layout");
+static_assert(__builtin_offsetof(TextureCube, img) == sizeof(Object<IDirect3DBaseTexture9>) + __builtin_offsetof(AnyTexture, img), "cubemap layout");
+static_assert(__builtin_offsetof(Texture3, img) == sizeof(Object<IDirect3DBaseTexture9>) + __builtin_offsetof(AnyTexture, img), "volume layout");
+#pragma GCC diagnostic pop
+static AnyTexture *any(IDirect3DBaseTexture9 *t) { if (!t) return nullptr; return reinterpret_cast<AnyTexture *>(reinterpret_cast<char *>(t) + sizeof(Object<IDirect3DBaseTexture9>)); }
 
 /* vertices and indices: our copy and the card's */
 struct Data {

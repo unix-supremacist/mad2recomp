@@ -179,7 +179,7 @@ func (u *ui) drawPhone(status string) {
 		y += 6
 	}
 	g.color(150, 155, 170)
-	para("The game as an app, made from your own copy on this computer. The phone needs Android 10 or newer, a 64-bit ARM processor, Vulkan 1.3 and about 5 GB of space.")
+	para("The game as an app, made from your own copy on this computer. The phone needs Android 10 or newer, a 64-bit ARM processor, Vulkan 1.1 and about 5 GB of space.")
 	para("1. Install the game here first, then press Make.")
 	para("2. On the phone: Settings > About phone, tap the build number seven times, then switch on USB debugging in the developer options.")
 	para("3. Connect it by USB, allow this computer on its screen, and press Send. Later only what changed is copied. Saved games on the phone stay; removing the app deletes them.")

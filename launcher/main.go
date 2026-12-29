@@ -416,10 +416,13 @@ func (u *ui) value(row int) string {
 			return winRenderers[c.winIndex()][1]
 		}
 		if c.GPU && c.D3D11 {
-			return "GPU, Direct3D 11"
+			return "DX11 + DXVK"
+		}
+		if c.GPU && c.Sarek {
+			return "DX9 + DXVK-Sarek"
 		}
 		if c.GPU {
-			return "GPU (Vulkan)"
+			return "DX9 + DXVK"
 		}
 		return "Software (slow)"
 	case rHud:
@@ -535,9 +538,17 @@ func (u *ui) adjust(row, dir int) {
 		c.KeysAsPad = !c.KeysAsPad
 	case rGPU:
 		if runtime.GOOS != "windows" {
-			// GPU, GPU with Direct3D 11, software
-			i := wrap(map[bool]int{true: map[bool]int{false: 0, true: 1}[c.D3D11], false: 2}[c.GPU], 3)
-			c.GPU, c.D3D11 = i != 2, i == 1
+			// DX9 + DXVK (default), DX11 + DXVK, software, DX9 + DXVK-Sarek
+			i := 0
+			if !c.GPU {
+				i = 2
+			} else if c.D3D11 {
+				i = 1
+			} else if c.Sarek {
+				i = 3
+			}
+			i = wrap(i, 4)
+			c.GPU, c.D3D11, c.Sarek = i != 2, i == 1, i == 3
 			break
 		}
 		c.WinRenderer = winRenderers[wrap(c.winIndex(), len(winRenderers))][0]

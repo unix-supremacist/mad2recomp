@@ -1,10 +1,14 @@
 # Graphics options (recomp only)
 
+The game's own renderer, its frame structure, the Direct3D 9 hooks and both
+backends are described in [RENDERER-NOTES.md](RENDERER-NOTES.md).
+
 Launcher rows *Anti-aliasing*, *Render scale*, *Shaders*. Code: `source/runtime/native_gfx.h`; shaders: `tools/gfx/post.hlsl`,
 compiled into `source/runtime/native_gfx_shaders.h` by `tools/gfx/build.sh` (needs only the bundled vkd3d).
 
-| Launcher | Variable | What it does |
+| Launcher / Settings | Variable | What it does |
 |---|---|---|
+| Quality (also phone Settings) | `MAD2_QUALITY` = 0 / 1 / 2 (or `VideoQuality` in `alchemy.xml`) | the game's Low/Medium/High; High also allows the look shaders; a change in the menu saves and reloads the level for new shaders |
 | Anti-aliasing | `MAD2_AA=fxaa / taa / msaa2 / msaa4 / msaa8` | MSAA also smooths leaves and grass (alpha to coverage) |
 | Render scale | `MAD2_RENDER_SCALE=0.5 .. ` | below 1: FSR 1 (EASU + RCAS); above 1: supersampling |
 | Shaders (only with Quality High) | `MAD2_LOOK=1` | bloom, outlines, vibrance, contrast, vignette |
@@ -74,6 +78,8 @@ of the game and is shipped finished; `tools/ship/build_parts.sh` makes it.
 - What is below: `MAD2_D3D11_LIB` = a `d3d11` library with its `dxgi` beside it (DXVK's), nothing = Windows' own. `MAD2_D3D11_DEBUG=1` asks for Microsoft's checks, `MAD2_D3D11_DUMP=folder` writes the
   HLSL texts, `MAD2_D3D11_VKD3D=1` leaves Microsoft's compiler out.
 - Something it cannot do says so once in the log: `mad2-d3d11: not done: ...`.
+- It keeps D3D9's state and sets D3D11's lazily before a draw. 2026-12-28: variant keys, sampler cache, SRV/stream dirty masks and the lock were reworked after measuring it slower than
+  Direct3D 9; why it was slower and what is left is in [RENDERER-NOTES.md](RENDERER-NOTES.md) and the fourth round of PERFORMANCE-NOTES.md.
 
 ## FSR, XeSS and DLSS (64-bit Windows program, renderer Direct3D 11)
 AMD's and Intel's libraries want Direct3D 12, so `source/d3d9on11/upscale.h` keeps a second device on the same card, four shared textures and a shared fence. The runtime

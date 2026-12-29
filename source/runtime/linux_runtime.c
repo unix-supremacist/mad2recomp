@@ -1147,6 +1147,14 @@ static void mad2_mouse_poll_locked(void) {
         if (vx < 0) g_ms.padx -= vx; else if (vx > g_ms.w - 1) g_ms.padx -= vx - (g_ms.w - 1);
         if (vy < 0) g_ms.pady -= vy; else if (vy > g_ms.h - 1) g_ms.pady -= vy - (g_ms.h - 1);
     }
+    /* the touch screen's trackpad: the same mouse deltas and pointer motion as a Steam Controller touchpad */
+    { float tdx = 0, tdy = 0;
+      if (mad2_touch_mouse(&tdx, &tdy) && (tdx != 0 || tdy != 0)) {
+        g_ms.accx += tdx; g_ms.accy += tdy; g_ms.padx += tdx; g_ms.pady += tdy;
+        float vx = g_ms.rx + g_ms.padx, vy = g_ms.ry + g_ms.pady;
+        if (vx < 0) g_ms.padx -= vx; else if (vx > g_ms.w - 1) g_ms.padx -= vx - (g_ms.w - 1);
+        if (vy < 0) g_ms.pady -= vy; else if (vy > g_ms.h - 1) g_ms.pady -= vy - (g_ms.h - 1);
+      } }
     {   /* Test driver, like MAD2_KEY_SCRIPT: MAD2_MOUSE_SCRIPT="t_ms+dur_ms=DX,DY,BUTTONS;..." moves DX,DY pixels per second and holds buttons */
         static struct { double t, d; float dx, dy; unsigned b; } ev[64]; static int nev = -1; static struct timespec t0, tl;
         struct timespec n; clock_gettime(CLOCK_MONOTONIC, &n);
@@ -2644,9 +2652,20 @@ static void cfg_load(void) {
     }
     fprintf(stderr, "mad2-runtime: config shim loaded %u keys from %s\n", g_ncfg, path);
 }
+/* MAD2_QUALITY=0|1|2 (Low|Medium|High) from the recomp menu's settings or the environment: beats the copy in alchemy.xml
+ * and works even when that file has no saved video settings (VideoSettingsSet=0). */
+static const char *mad2_quality_env(void) {
+    const char *e = getenv("MAD2_QUALITY");
+    return e && (!strcmp(e, "0") || !strcmp(e, "1") || !strcmp(e, "2")) ? e : NULL;
+}
 static const char *cfg_get(const char *key) {
     cfg_load();
     if (!key) return NULL;
+    { const char *q = mad2_quality_env();
+      if (q) {
+          if (!strcasecmp(key, "VideoQuality") || !strcasecmp(key, "Gfx/VideoQuality")) return q;
+          if (!strcasecmp(key, "VideoSettingsSet") || !strcasecmp(key, "Gfx/VideoSettingsSet")) return "1";
+      } }
     for (unsigned i = 0; i < g_ncfg; i++)
         if (!strcasecmp(g_cfg[i].key, key)) return g_cfg[i].val;
     return NULL;
