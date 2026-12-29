@@ -17,6 +17,8 @@ get 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427 SDL3-3.4.22
 get 9ad29bb236808186a47ec66e853b21e6fca59b9dc62a9474b05d5e3eda2710ef vkd3d-2.0.tar.xz https://dl.winehq.org/vkd3d/source/vkd3d-2.0.tar.xz
 get 576284b5e66c1f10ef90e9d0408e8c920c4a84729e463071ed070662dc876b32 vkd3d-1.18.tar.xz https://dl.winehq.org/vkd3d/source/vkd3d-1.18.tar.xz
 get 2a962eef6678adc7974fc4bf45dbfb00c2ddfc25fad1f3e3c17584e6d84e0265 dxvk-sarek-1.15.0.tar.gz https://github.com/pythonlover02/DXVK-Sarek/archive/refs/tags/v1.15.0.tar.gz
+get 8e2278af2cf0d409b1d78298827b1fb504a25a2c6a2fbd6ce537f423d96b5967 vulkan-headers-sarek.tar.gz https://github.com/KhronosGroup/Vulkan-Headers/archive/afe9eb980aa928a66d1c9c06f38c55dd59868720.tar.gz
+get ba20709660370902fe4cd1cc210daff116a5b731bbb22c35cb15d335bc970740 spirv-headers-sarek.tar.gz https://github.com/KhronosGroup/SPIRV-Headers/archive/ce9dfb01496073a02d74581ae909384763b41ff8.tar.gz
 get b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f wine-11.23.tar.xz https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz
 get 154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff binutils-2.47.tar.xz https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz
 
@@ -44,10 +46,12 @@ cp work/libd3d9on11.so work/native/usr/lib32/libdxvk_d3d11.so.0 work/native/usr/
 # DXVK-Sarek v1.15.0: Direct3D 9 only, for Vulkan 1.1 graphics cards, with our native patch and build script
 mkdir -p work/sarek work/sarek-include
 tar xf dl/dxvk-sarek-1.15.0.tar.gz -C work/sarek --strip-components=1
+mkdir -p work/sarek/include/vulkan work/sarek/include/spirv      # its submodules: the headers of Ubuntu 22.04 are too old
+tar xf dl/vulkan-headers-sarek.tar.gz -C work/sarek/include/vulkan --strip-components=1; tar xf dl/spirv-headers-sarek.tar.gz -C work/sarek/include/spirv --strip-components=1
 patch -d work/sarek -p1 < "$ROOT/tools/android/dxvk-sarek-1.15.0-native.patch"
 cp -r "$ROOT/source/third_party/include/SDL3" work/sarek-include/
 cp "$ROOT/tools/dxvk-sarek/build_linux32.sh" work/sarek-build.sh
-podman run --rm --network=host -v "$P/work:/w" docker.io/library/ubuntu:22.04 bash -c 'dpkg --add-architecture i386; apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++-multilib meson ninja-build glslang-tools libvulkan-dev spirv-headers pkg-config > /dev/null; sh /w/sarek-build.sh /w/sarek /w/libdxvk_d3d9_sarek.so /w/sarek-include /w/sarek-work'
+podman run --rm --network=host -v "$P/work:/w" docker.io/library/ubuntu:22.04 bash -c 'dpkg --add-architecture i386; apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++-multilib meson ninja-build glslang-tools pkg-config > /dev/null; sh /w/sarek-build.sh /w/sarek /w/libdxvk_d3d9_sarek.so /w/sarek-include /w/sarek-work'
 cp work/libdxvk_d3d9_sarek.so linux/
 bsdtar -xOf dl/SDL3-x64.zip SDL3.dll > windows/SDL3-x64.dll; bsdtar -xOf dl/SDL3-x86.zip SDL3.dll > windows/SDL3-x86.dll
 

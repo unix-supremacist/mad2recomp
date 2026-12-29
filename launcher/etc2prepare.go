@@ -150,6 +150,7 @@ func prepareETC2Phone(gd string, progress func(string), cancel func() bool) (*et
 		var lwg sync.WaitGroup
 		for bi, name := range bldLists {
 			if cancel != nil && cancel() {
+				lwg.Wait() // the others still write to the pool
 				lpool.Close()
 				cleanup()
 				return iga.ErrCancelled

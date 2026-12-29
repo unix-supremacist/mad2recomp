@@ -17,6 +17,7 @@ cpp = 'g++'
 ar = 'ar'
 strip = 'strip'
 pkg-config = 'pkg-config'
+pkgconfig = 'pkg-config'
 [properties]
 pkg_config_libdir = '$W/pc'
 [built-in options]

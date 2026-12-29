@@ -9,13 +9,13 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"runtime"
 	"sync"
 	"sync/atomic"
 
 	"mad2launcher/etc2"
+	"mad2launcher/iga"
 )
 
 const (
@@ -182,7 +182,7 @@ func convertIGZETC2(d []byte, workers int, cancel func() bool) (st etc2Stats, er
 	}
 	wg.Wait()
 	if cancelled.Load() {
-		return st, errors.New("cancelled")
+		return st, iga.ErrCancelled
 	}
 	if v := firstErr.Load(); v != nil {
 		return st, v.(error)

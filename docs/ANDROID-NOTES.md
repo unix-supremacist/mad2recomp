@@ -55,7 +55,7 @@ the screen's shape; changed live in the Settings menu), `MAD2_QUALITY=0|1|2` (Lo
   DXT3/DXT5 become ETC2 RGBA8/EAC, in every `igImage2` of the 46 level `.bld` files, the localized `.pak` pictures (`MAD2_LOGO_US.png` in `title.bld`'s
   language paks and `demo_logo.png` in the demo levels' paks) and every `.texs` of the 7 streamed `.arc` files that have them. The
   compact pieces format stays (`levels-1.pool`, a new `streams-2.pool`; `.arc.data` is not rewritten), and the converted copy is cached in the launcher's
-  `etc2-phone` folder (55 files, 12,681 textures, 1.75 GB of texture bytes, about 3.5 min to build once). `settings.txt` gets `DXVK_SAREK_ETC2=1`; `native_android.h` then picks Sarek even on a
+  `etc2-phone` folder (55 files, 12,681 textures, 1.75 GB of texture bytes, about 3.5 min to build once). Only for phones that need it: the launcher reads `adb shell cmd gpu vkjson` (`phoneReadsBC` in `launcher/android.go`); with Vulkan 1.3 and BC1-BC3 that can be sampled the phone keeps the game's own textures and DXVK 2.5.3, an unclear report counts as needing it, `MAD2_PHONE_ETC2=1|0` forces one. Then `settings.txt` gets `DXVK_SAREK_ETC2=1`; `native_android.h` then picks Sarek even on a
   Vulkan 1.3 driver (DXVK 2.5.3 is not patched for ETC2), and the patched Sarek maps DXT1/DXT2-5 to ETC2 formats and enables `textureCompressionETC2`.
   Button icons are converted to ETC2 too (`M2E2` files and a small ETC2 decoder in `native_icons.h`). The conversion keeps 8/16 bytes per 4x4 block, so
   texture memory does not grow 4-8x. Checked on the x86-64 emulator with SwiftShader (ETC2 capable) using the rebuilt emulator APK: the log shows

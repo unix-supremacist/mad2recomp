@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,5 +75,26 @@ func TestListFiles(t *testing.T) {
 	}
 	if len(got["game"]) != 1 || len(got["game/Content"]) != 2 || got["game/Content"][1] != link {
 		t.Error(got)
+	}
+}
+
+func TestPhoneReadsBC(t *testing.T) {
+	js := func(api uint32, formats string) []byte {
+		return []byte(fmt.Sprintf(`{"devices":[{"properties":{"apiVersion":%d},"formats":[[37,{"optimalTilingFeatures":1}]%s]}]}`, api, formats))
+	}
+	const bc = `,[133,{"optimalTilingFeatures":54273}],[135,{"optimalTilingFeatures":1}],[137,{"optimalTilingFeatures":1}]`
+	for i, c := range []struct {
+		js   []byte
+		want bool
+	}{
+		{js(1<<22|4<<12, bc), true},  // Vulkan 1.4 with BC formats
+		{js(1<<22|1<<12, bc), false}, // no DXVK below 1.3
+		{js(1<<22|3<<12, ""), false}, // no BC
+		{js(1<<22|3<<12, `,[133,{"optimalTilingFeatures":1}],[137,{"optimalTilingFeatures":0}]`), false},
+		{[]byte("cmd: Can't find service: gpu"), false},
+	} {
+		if got := phoneReadsBC(c.js); got != c.want {
+			t.Errorf("%d: %v", i, got)
+		}
 	}
 }

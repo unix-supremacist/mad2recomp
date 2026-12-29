@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -150,6 +151,41 @@ func phoneSettings(env []string) (text string, push [][2]string) {
 	return "# written by the launcher (--phone); your own lines go into my-settings.txt next to this file, which wins\n" + strings.Join(out, "\n") + "\n", push
 }
 
+// phoneReadsBC tells from Android's own report ("cmd gpu vkjson") whether the phone can run DXVK (Vulkan 1.3) with the game's own textures.
+// The formats count, not the feature textureCompressionBC: PowerVR has the one without the other. Anything unclear is a no.
+func phoneReadsBC(js []byte) bool {
+	var r struct {
+		Devices []struct {
+			Properties struct {
+				APIVersion uint32 `json:"apiVersion"`
+			} `json:"properties"`
+			Formats [][2]json.RawMessage `json:"formats"`
+		} `json:"devices"`
+	}
+	if json.Unmarshal(js, &r) != nil {
+		return false
+	}
+	for _, d := range r.Devices {
+		if d.Properties.APIVersion < 1<<22|3<<12 {
+			continue
+		}
+		found := 0
+		for _, f := range d.Formats {
+			var id int
+			var p struct {
+				Optimal uint32 `json:"optimalTilingFeatures"`
+			}
+			if json.Unmarshal(f[0], &id) == nil && json.Unmarshal(f[1], &p) == nil && (id == 133 || id == 135 || id == 137) && p.Optimal&1 != 0 { // VK_FORMAT_BC1_RGBA, BC2, BC3 UNORM; can be sampled
+				found++
+			}
+		}
+		if found == 3 {
+			return true
+		}
+	}
+	return false
+}
+
 // modFiles lists the recomp's Lua mods for the phone, without mods/data: that holds each device's own enabled list and mod settings.
 func modFiles(root string) ([][2]string, error) {
 	dir := modsDir(root)
@@ -232,21 +268,31 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 	if err != nil {
 		return err
 	}
-	progress(0, "converting textures for the phone")
-	cache, err := prepareETC2Phone(gd, func(msg string) { progress(0, msg) }, cancel)
-	if err != nil {
-		if err == iga.ErrCancelled {
-			return err
-		}
-		return fmt.Errorf("converting textures: %w", err)
+	// A phone that cannot read the PC's textures, or has no Vulkan 1.3 for DXVK, gets ETC2 ones and DXVK-Sarek; the others keep the game's own.
+	cache, etc2 := &etc2Cache{}, true
+	if js, err := toolCommand(ctx, adb, "shell", "cmd", "gpu", "vkjson").Output(); err == nil {
+		etc2 = !phoneReadsBC(js)
 	}
-	if err := prepareIconsETC2(root, cfg, func(msg string) { progress(0, msg) }); err == nil {
-		env = setEnv(env, "MAD2_ICONS_FILE", sp(cfg.iconsETC2File(root)))
-	} else {
-		progress(0, "button pictures not converted: "+err.Error())
+	if e := os.Getenv("MAD2_PHONE_ETC2"); e != "" { // tests: 1 or 0
+		etc2 = e != "0"
+	}
+	if etc2 {
+		progress(0, "converting textures for the phone")
+		if cache, err = prepareETC2Phone(gd, func(msg string) { progress(0, msg) }, cancel); errors.Is(err, iga.ErrCancelled) {
+			return iga.ErrCancelled
+		} else if err != nil {
+			return fmt.Errorf("converting textures: %w", err)
+		}
+		if err := prepareIconsETC2(root, cfg, func(msg string) { progress(0, msg) }); err == nil {
+			env = setEnv(env, "MAD2_ICONS_FILE", sp(cfg.iconsETC2File(root)))
+		} else {
+			progress(0, "button pictures not converted: "+err.Error())
+		}
 	}
 	text, push := phoneSettings(env)
-	text += "DXVK_SAREK_ETC2=1\n"
+	if etc2 {
+		text += "DXVK_SAREK_ETC2=1\n"
+	}
 	tmp, err := os.MkdirTemp("", "mad2-phone")
 	if err != nil {
 		return err
