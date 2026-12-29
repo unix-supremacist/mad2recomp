@@ -205,11 +205,13 @@ methods directly instead of going through the fast lane. Lua mods get separate
 ## The Direct3D 9 path
 
 On Linux/Android the renderer library loaded as `MAD2_DXVK_LIB` is DXVK Native's
-`libdxvk_d3d9.so`; on Windows it is either `C:\Windows\System32\d3d9.dll` or DXVK's
-32/64-bit `d3d9.dll` placed beside the program (launcher row **Renderer**). The
-runtime's hooks preprocess/observe calls, then forward them through the real
-Direct3D 9 vtable. DXVK translates D3D9 states and shader bytecode to Vulkan; on
-Windows' own Direct3D 9 the driver does that.
+`libdxvk_d3d9.so` (or `libdxvk_d3d9.so.0` on Linux); on Windows it is either
+`C:\Windows\System32\d3d9.dll` or DXVK's 32/64-bit `d3d9.dll` placed beside the
+program (launcher row **Renderer**). For graphics cards whose driver has only
+Vulkan 1.1 there is also DXVK-Sarek v1.15.0 (`libdxvk_d3d9_sarek.so`), below.
+The runtime's hooks preprocess/observe calls, then forward them through the
+real Direct3D 9 vtable. DXVK translates D3D9 states and shader bytecode to
+Vulkan; on Windows' own Direct3D 9 the driver does that.
 
 ## The Direct3D 11 backend
 
@@ -347,6 +349,55 @@ backend's per-call overhead is the same shape. Real Windows' own Direct3D 11 and
 the upscaler paths have not been re-measured after this work; the numbers here
 are from Linux/DXVK.
 
+### Round 2 (2026-12-29)
+
+The bug found by reading round 1 was real: `Block::Apply()` and `forget()` no
+longer marked the vertex streams dirty, so after a state block `Apply` the old
+streams stayed bound (the test drew the green right-hand geometry instead of
+the captured red left-hand one); `DrawPrimitiveUP`/`DrawIndexedPrimitiveUP` still
+clear stream 0 / the index buffer as D3D9 says. Fixed in `9e25f98`; `stateblock11`
+checks it (10 checks, 0 bad, and `reset11` 0 bad / 0 references).
+
+Next, the per-call and cache costs of round 1 were revisited. The final changes
+(`7a04fa5`):
+- `TexSlot` and `SampSlot` pack the texture and sampler cache fields per slot
+  instead of five parallel arrays; texture format, image pointer, SRV pointer
+  and lod are cached in `AnyTexture`.
+- `any(t)` is a static pointer offset (with compile-time layout assertions for
+  Texture2/Cube/3) instead of the virtual `GetType()` switch; this removed a
+  dependent vtable load on every `SetTexture` (measured 3-9 % fewer cycles in
+  the quick Waterhole/Morts runs, with fewer L1I/L1D misses and instructions).
+- `SetTexture` only marks a sampler dirty when the sampler inputs (comparison,
+  min lod) changed or the slot was not bound; lexicographic control still
+  re-checks the 16 sampler registers in the sampler loop.
+- When an upscaler is active (`world_bias != 0`), `set_targets()` marks all
+  sampler slots dirty so the MipLODBias follows render-target changes (copy mode
+  has zero bias and cannot show this).
+- Rejected after measurement: a constant-buffer ring (`ID3D11DeviceContext1`,
+  256-byte aligned slices, `Map(WRITE_NO_OVERWRITE)`, wrap with DISCARD) gave no
+  gain over DXVK's `Map(WRITE_DISCARD)`; `UpdateSubresource` was slower (+13 %
+  held, +16 % run) and is not equivalent for a 64-byte matrix into the 4 KB
+  buffer; a shader-slot mask (`used_srv`) had mixed/no repeatable gain and was
+  left out.
+
+The goal of matching Direct3D 9 in three levels while playing was **not** met.
+Final `bench.py` (same setup as the fourth round; table in
+`PERFORMANCE-NOTES.md`): held Waterhole +11.6 %, playing Waterhole +9.7 %;
+held Morts_Adventure +20.9 %, playing +22.0 %; held Watercaves +39.8 %, playing
++24.7 %. Instructions are only +1.8-3.5 % over Direct3D 9; the rest is cache
+misses (icache +30-55 %, dcache +14-40 % over Direct3D 9) from our wrapper code
+and DXVK's Direct3D 11 frontend, plus the Present blit and constant-buffer
+copies. Some of that is DXVK's own 3D11 frontend; closing the rest would need a
+different object/batching design, not micro-optimisation.
+
+Checks on this final build: `cmp11.sh` on 12 levels (0 crashes, scenes match;
+RMSE varies with simulation timing), AA/look/scale/MSAA combinations, state-block
+and reset tests; Windows 64-bit in Proton: copy check 700 pictures
+0 wrong pixels, FSR 3.1.5 and XeSS 2.0.2 at 640x360 -> 1280x720, DLSS without
+NGX falls back to TAA with its log line. (All four builds compiled from the
+final source; the shipped Linux library came from Ubuntu 22.04 and the Windows
+DLLs from the final source.)
+
 ## Working on it: tools and checks
 
 - Comparisons: `tools/perf/bench.py` (needs `GAME=` and `EXE=`, see its header;
@@ -379,10 +430,12 @@ are from Linux/DXVK.
 ## Known limits and open ideas
 
 - Direct3D 11: no instancing, fog, sRGB states, resolving depth textures or
-  recorded state blocks; fixed-function pixel programs still build a `std::string`
-  and map lookup per draw on the fixed-function path (not hot in the tested
-  levels); constant-buffer uploads and the Present blit are the next obvious CPU
-  costs; upscalers call `forget()` every frame when active.
+  recorded state blocks (`BeginStateBlock`/`EndStateBlock`; a created block can
+  be captured and applied); fixed-function pixel programs still build a
+  `std::string` and map lookup per draw on the fixed-function path (not hot in
+  the tested levels); constant-buffer uploads and the Present blit remain CPU
+  costs; upscalers call `forget()` every frame when active. Round 2 left the
+  cycle gap at +10-25 % in playing tests, mostly cache misses (see above).
 - Direct3D 9 device calls on a separate thread (DXVK's share of the game thread is
   about 10-20 % of a picture) is still an open performance idea in
   `PERFORMANCE-NOTES.md`.
@@ -392,3 +445,64 @@ are from Linux/DXVK.
 - A real Windows PC and the 64-bit/upscaler paths remain the least-tested areas;
   logs from a real machine are the quickest way to catch driver-specific problems
   (Microsoft's `d3d11`/`d3dcompiler_47` are stricter than DXVK/vkd3d).
+
+## DXVK-Sarek (Vulkan 1.1, 2026-12-29)
+
+DXVK 3.1.1 / 2.5.3 need Vulkan 1.3. Phones and old PCs whose driver stops at
+Vulkan 1.1 (Redmi Note 8: Adreno 610, Vulkan 1.1.87) use **DXVK-Sarek v1.15.0**
+instead, from its tag only, Direct3D 9 only. It stays an additional choice:
+DXVK remains the default on Linux and Android; Sarek is picked automatically on
+Android when the driver's highest device API version is below 1.3, and on Linux
+the launcher row **Renderer** offers *GPU, DXVK-Sarek* (never the default),
+`MAD2_DXVK_SAREK=1` does the same, and `MAD2_DXVK_LIB` still names any library.
+`MAD2_DXVK_SAREK=0` forces DXVK; the Android log prints `mad2-android: Vulkan
+x.y -> DXVK-Sarek|DXVK`.
+
+### Building it natively
+
+Upstream Sarek v1.15.0 has no native (non-Wine) build. `tools/android/dxvk-sarek-1.15.0-native.patch`
+adds the native Windows-type headers (from DXVK 2.x / hyperwin-dxvk, with the
+MinGW DirectX header licence notice), the SDL3 WSI from DXVK 2.x, the native
+build rules, and:
+- BC1-BC3 decoding on upload with three compute shaders (`d3d9_convert_bc1/2/3.comp`);
+  Sarek already enables BC only when the adapter supports it, but formats absent
+  from the driver made texture creation fail, so the D3D9 lock layout is kept and
+  the compressed blocks are expanded into RGBA8 images when BC is unavailable.
+  This costs 4-8x the GPU memory of those textures; converting the game's
+  textures to ETC2 once on the PC (same block size) is the preferred next step
+  for phones with little free memory;
+- `VK_SUBOPTIMAL_KHR` accepted on Android (as in the DXVK 2.5.3 patch);
+- Sarek already fills unbound sampler/image/buffer slots with dummy resources
+  when `VK_EXT_robustness2` is missing, so no robustness-2 patch is needed.
+`DXVK_SAREK_FORCE_BC_FALLBACK=1` forces the BC decode for testing on a PC;
+`DXVK_SAREK_STRICT=1` is Sarek's own strict extension check.
+
+- Linux 32-bit: `tools/dxvk-sarek/build_linux32.sh SAREK_SRC OUT` (used by
+  `tools/ship/build_parts.sh` in Ubuntu 22.04; SDL3 headers are this tree's);
+  the result is `lib/libdxvk_d3d9_sarek.so`.
+- Android: `DXVK_SAREK_SRC=<Sarek checkout with submodules> tools/android/build_libs.sh ...`
+  builds the same source with the Android NDK (API 29, 16 KB pages) into
+  `android/lib/{arm64-v8a,x86_64}/libdxvk_d3d9_sarek.so`; the APK builder packs
+  it beside DXVK 2.5.3 and the runtime selects it as described above.
+- License: zlib (`licenses/DXVK-Sarek.txt`); the native header/fix parts also
+  carry the notices in `licenses/hyperwin-dxvk.txt` and
+  `licenses/MinGW-w64-headers.txt`; the source tarball and patch are in the
+  library sources of a release.
+
+### Checks and what is left
+
+`bctest` (notes/test-tools) uploads DXT1/DXT3/DXT5 blocks with known colours and
+reads them back through D3D9: on the RX 6600 both hardware BC and
+`DXVK_SAREK_FORCE_BC_FALLBACK=1` give the same colours (0 bad). On Linux, Sarek
+was run on the title and all 12 story levels against DXVK 3.1.1 (pictures of the
+level scenes, no crashes or not-done lines) and measured in `bench.py`: Waterhole
+held 8.52 M cycles / 382 fps against 7.96 M / 398 for DXVK 3.1.1 (+7.1 %), run
+12.63 M / 257 against 12.39 M / 261 (+1.9 %); Morts_Adventure held +6.6 %, run
++8.8 %; Watercaves held -0.2 %, run +0.3 % (Sarek's older frontend has slightly
+fewer instructions and is close to or ahead on the cheapest scene). The Android
+libraries build for arm64-v8a and x86_64, and the Android app builds with the
+new runtime selection; the emulator and the Redmi Note 8 still need checking — the manifest keeps asking for Vulkan 1.3 until
+Sarek has been seen on a real Vulkan 1.1 phone, and copying the game to the
+Redmi Note 8 waits for the user's permission. The main open risk there is
+memory: decoding BC textures to RGBA8 grows texture memory 4-8x with only about
+1 GB free on that phone, so ETC2 conversion on the PC is the better final answer.

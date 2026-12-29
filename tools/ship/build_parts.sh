@@ -16,6 +16,7 @@ get 506fa1ea5bb6ce9a89e11436f7ab5191bc0196e8a577e0cf0b16a45bbc9991b7 dxvk-native
 get 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427 SDL3-3.4.22.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
 get 9ad29bb236808186a47ec66e853b21e6fca59b9dc62a9474b05d5e3eda2710ef vkd3d-2.0.tar.xz https://dl.winehq.org/vkd3d/source/vkd3d-2.0.tar.xz
 get 576284b5e66c1f10ef90e9d0408e8c920c4a84729e463071ed070662dc876b32 vkd3d-1.18.tar.xz https://dl.winehq.org/vkd3d/source/vkd3d-1.18.tar.xz
+get 2a962eef6678adc7974fc4bf45dbfb00c2ddfc25fad1f3e3c17584e6d84e0265 dxvk-sarek-1.15.0.tar.gz https://github.com/pythonlover02/DXVK-Sarek/archive/refs/tags/v1.15.0.tar.gz
 get b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f wine-11.23.tar.xz https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz
 get 154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff binutils-2.47.tar.xz https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz
 
@@ -40,6 +41,14 @@ sh "$ROOT/source/d3d9on11/build.sh" win32 "$P/windows/d3d9on11-x86.dll"; sh "$RO
 mkdir -p work/native work/src/third_party/include; tar xf dl/dxvk-native.tar.gz -C work/native; cp -r "$ROOT/source/d3d9on11" work/src/; cp -r "$ROOT/source/third_party/include/vkd3d" work/src/third_party/include/
 podman run --rm --network=host -v "$P/work:/w" docker.io/library/ubuntu:22.04 bash -c 'dpkg --add-architecture i386; apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++-multilib > /dev/null; sh /w/src/d3d9on11/build.sh linux32 /w/libd3d9on11.so /w/native'
 cp work/libd3d9on11.so work/native/usr/lib32/libdxvk_d3d11.so.0 work/native/usr/lib32/libdxvk_dxgi.so.0 linux/
+# DXVK-Sarek v1.15.0: Direct3D 9 only, for Vulkan 1.1 graphics cards, with our native patch and build script
+mkdir -p work/sarek work/sarek-include
+tar xf dl/dxvk-sarek-1.15.0.tar.gz -C work/sarek --strip-components=1
+patch -d work/sarek -p1 < "$ROOT/tools/android/dxvk-sarek-1.15.0-native.patch"
+cp -r "$ROOT/source/third_party/include/SDL3" work/sarek-include/
+cp "$ROOT/tools/dxvk-sarek/build_linux32.sh" work/sarek-build.sh
+podman run --rm --network=host -v "$P/work:/w" docker.io/library/ubuntu:22.04 bash -c 'dpkg --add-architecture i386; apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++-multilib meson ninja-build glslang-tools libvulkan-dev spirv-headers pkg-config > /dev/null; sh /w/sarek-build.sh /w/sarek /w/libdxvk_d3d9_sarek.so /w/sarek-include /w/sarek-work'
+cp work/libdxvk_d3d9_sarek.so linux/
 bsdtar -xOf dl/SDL3-x64.zip SDL3.dll > windows/SDL3-x64.dll; bsdtar -xOf dl/SDL3-x86.zip SDL3.dll > windows/SDL3-x86.dll
 
 # --- the compiler for the AppImage (in Debian 12): clang, GNU ld and the 32-bit system files, with the sources of the GPL and LGPL parts
@@ -73,6 +82,8 @@ if [ -z "$N" ]; then curl -sfL -C - -o dl/ndk-r27c.zip https://dl.google.com/and
 bash "$HERE/android_sysroot.sh" "$N" "$P/linux/toolchain" "$P/windows/toolchain"
 
 # --- sources of the LGPL and GPL parts, offered next to the release
-cp dl/vkd3d-2.0.tar.xz dl/vkd3d-1.18.tar.xz dl/binutils-2.47.tar.xz dl/wine-11.23.tar.xz dl/type2-runtime-20251108.tar.gz dl/fuse-3.15.0.tar.xz dl/squashfuse-0.5.2.tar.gz sources/; cp work/setup.sh work/vkd3d_linux.sh work/vkd3d_windows.sh sources/
+cp dl/vkd3d-2.0.tar.xz dl/vkd3d-1.18.tar.xz dl/binutils-2.47.tar.xz dl/wine-11.23.tar.xz dl/type2-runtime-20251108.tar.gz dl/fuse-3.15.0.tar.xz dl/squashfuse-0.5.2.tar.gz dl/dxvk-sarek-1.15.0.tar.gz sources/
+cp "$ROOT/tools/android/dxvk-sarek-1.15.0-native.patch" "$ROOT/licenses/DXVK-Sarek.txt" "$ROOT/licenses/hyperwin-dxvk.txt" "$ROOT/licenses/MinGW-w64-headers.txt" sources/
+cp work/setup.sh work/vkd3d_linux.sh work/vkd3d_windows.sh sources/
 tar cJf sources/w64devkit-2.12.1-binutils-patches.tar.xz -C work/w64 Dockerfile src/binutils
 echo "parts are in $P"

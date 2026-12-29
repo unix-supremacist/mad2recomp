@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **Direct3D 11** is faster: its bookkeeping between the game and Direct3D 11 was measured and cut (about 10 % more pictures in our held-picture test of the Watering Hole). How the game draws, how both backends work, why Direct3D 9 is still a little ahead and what is left are in `docs/RENDERER-NOTES.md`
+- **Direct3D 11** is faster: its bookkeeping between the game and Direct3D 11 was measured and cut (about 10 % more pictures in our held-picture test of the Watering Hole). A second pass caches texture/sampler/stream fields, avoids the virtual texture type lookup, and fixes vertex streams after a state block Apply (the Direct3D 9 backend is still ahead in held and some playing tests; what is left is in `docs/RENDERER-NOTES.md`)
+- **DXVK-Sarek v1.15.0** for graphics cards that have only Vulkan 1.1: Direct3D 9 only, as an additional backend beside DXVK. Linux: launcher row **Renderer**, *GPU, DXVK-Sarek* (never the default), or `MAD2_DXVK_SAREK=1`; Android: chosen by itself on such phones (or `MAD2_DXVK_SAREK=1|0`). Textures in BC1-BC3 on phones that cannot read them are decoded into RGBA8 when uploaded (the picture is right; this takes more graphics memory; ETC2 conversion on the PC is the next step). Built from the tag with `tools/android/dxvk-sarek-1.15.0-native.patch`; tested on Linux (title, 12 levels, speed) and built for Android; not yet tried on the Redmi Note 8, and the Android manifest still asks for Vulkan 1.3 until it has been seen on a real Vulkan 1.1 phone
 - New cheat **Unlimited Mangoes**: while it is on, Alex's mangoes are not used up when he throws one, and he can still throw with 0. Works with Fast Mangoes, Super Mangoes, Penguin Projectiles and Mort Projectiles. Collecting mangoes and the Dodgeball game are unchanged. Code: Lion, Lion, Zebra, Zebra, Monkey, Monkey, Lady, Lady; also in Duty Free and the pause menu
 
 ## 1.0 beta 2 rc18

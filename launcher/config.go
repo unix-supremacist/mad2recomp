@@ -40,6 +40,7 @@ type Config struct {
 	GPU         bool   `json:"gpu"`              // false = software (lavapipe) Vulkan
 	WinRenderer string `json:"windows_renderer"` // Windows: winRenderers
 	D3D11       bool   `json:"d3d11"`            // Linux: draw with Direct3D 11 (GPU only)
+	Sarek       bool   `json:"dxvk_sarek"`       // Linux: Direct3D 9 through DXVK-Sarek (Vulkan 1.1, old graphics cards; never the default)
 	FPSCap      int    `json:"fps_cap"`          // index into capNames; only applies with VSync on
 	Logic       int    `json:"logic_rate"`       // MAD2_TICK60: steps of the game's logic a second, with pictures in between (to compare); 0 = one for every picture
 	Tick60      bool   `json:"tick60"`           // up to rc5: 60 of them
@@ -405,6 +406,7 @@ func launchEnv(root string, c Config) ([]string, error) {
 	}
 	if runtime.GOOS != "windows" {
 		opt("MAD2_D3D11", map[bool]string{true: "1"}[c.D3D11 && c.GPU])
+		opt("MAD2_DXVK_SAREK", map[bool]string{true: "1"}[c.Sarek && c.GPU && !c.D3D11])
 	}
 	opt("MAD2_WINDOW_MODE", windowModes[c.windowIndex()][0])
 	opt("MAD2_ICONS", iconModes[c.iconIndex()][0])

@@ -19,7 +19,7 @@ import (
 const phoneFiles = "/sdcard/Android/data/recomp.mad2/files"
 const androidHelp = "Making the Android app needs the compiler folder of the release (toolchain/android), or an Android NDK (sdkmanager \"ndk;27.2.12479018\"; ANDROID_HOME or ANDROID_NDK_HOME names its folder)."
 
-var androidLibs = []string{"libSDL3.so", "libdxvk_d3d9.so", "libvkd3d-shader.so"}
+var androidLibs = []string{"libSDL3.so", "libdxvk_d3d9.so", "libdxvk_d3d9_sarek.so", "libvkd3d-shader.so"}
 
 var androidTargets = map[string]string{"arm64-v8a": "aarch64-linux-android29", "x86_64": "x86_64-linux-android29"} // (x86_64: the emulator)
 

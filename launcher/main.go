@@ -418,6 +418,9 @@ func (u *ui) value(row int) string {
 		if c.GPU && c.D3D11 {
 			return "GPU, Direct3D 11"
 		}
+		if c.GPU && c.Sarek {
+			return "GPU, DXVK-Sarek"
+		}
 		if c.GPU {
 			return "GPU (Vulkan)"
 		}
@@ -535,9 +538,17 @@ func (u *ui) adjust(row, dir int) {
 		c.KeysAsPad = !c.KeysAsPad
 	case rGPU:
 		if runtime.GOOS != "windows" {
-			// GPU, GPU with Direct3D 11, software
-			i := wrap(map[bool]int{true: map[bool]int{false: 0, true: 1}[c.D3D11], false: 2}[c.GPU], 3)
-			c.GPU, c.D3D11 = i != 2, i == 1
+			// GPU, GPU with Direct3D 11, software, GPU with DXVK-Sarek
+			i := 0
+			if !c.GPU {
+				i = 2
+			} else if c.D3D11 {
+				i = 1
+			} else if c.Sarek {
+				i = 3
+			}
+			i = wrap(i, 4)
+			c.GPU, c.D3D11, c.Sarek = i != 2, i == 1, i == 3
 			break
 		}
 		c.WinRenderer = winRenderers[wrap(c.winIndex(), len(winRenderers))][0]

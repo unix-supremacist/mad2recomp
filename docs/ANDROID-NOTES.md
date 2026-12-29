@@ -37,7 +37,18 @@ the screen's shape), `MAD2_RENDER_SCALE`, `MAD2_AA`, `MAD2_ONE_CORE=1` (test, se
 - **Start.** `native_android.h`: SDL's own activity calls `SDL_main`; settings, folders, log, size of the picture. It also has the `backtrace` Android 10-12 lacks.
 - **DXVK 2.5.3 with a patch** (`tools/android/dxvk-2.5.3-android.patch`): phone drivers often lack `VK_EXT_robustness2`; without it empty picture and buffer slots get small dummies.
   `DXVK_NO_ROBUSTNESS2=1` behaves like that anywhere. Tested so on the PC: title, Waterhole, golf, convoy.
-- `android/lib`, `android/classes.dex`: finished SDL 3.4.22, DXVK and vkd3d-shader 1.18; `tools/android/build_libs.sh` makes them from their sources.
+- **DXVK-Sarek v1.15.0 for Vulkan 1.1 phones** (`android/lib/{arm64-v8a,x86_64}/libdxvk_d3d9_sarek.so`): Direct3D 9 only, built from its tag with
+  `tools/android/dxvk-sarek-1.15.0-native.patch` (native headers, SDL3 WSI, Android `VK_SUBOPTIMAL_KHR` handling, two compute shaders that decode BC1-BC3 when the GPU
+  cannot read those formats). `native_android.h` asks the Vulkan loader for the highest device API version and uses DXVK-Sarek when it is below 1.3, DXVK 2.5.3 otherwise;
+  `MAD2_DXVK_SAREK=1|0` forces one and `MAD2_DXVK_LIB` names a library directly; the log says `mad2-android: Vulkan x.y -> ...`. DXVK-Sarek needs no
+  `VK_EXT_robustness2` (its dummy resources cover it). `DXVK_SAREK_FORCE_BC_FALLBACK=1` tests the BC decode on a PC GPU, and `DXVK_SAREK_STRICT=1` is DXVK-Sarek's
+  strict extension test. Built by `DXVK_SAREK_SRC=<DXVK-Sarek checkout> tools/android/build_libs.sh ...`.
+- **Phones without BC textures** (Redmi Note 8, Adreno 610: Vulkan 1.1, ETC2/ASTC, BC1-BC3 absent): when the adapter cannot use BC1-BC3, DXVK-Sarek keeps the
+  D3D9 lock layout and decodes the blocks on upload into RGBA8 images with its own compute shaders (`d3d9_convert_bc1/2/3.comp`); the picture is right, but those
+  textures take 4-8 times more GPU memory than the compressed ones (the phone has only ~1 GB free). The better long-term way is converting the game's BC textures
+  to ETC2 once on the PC (same block size); not done yet. `bctest` (notes/test-tools) checks the decode against hardware BC on the PC (DXT1/DXT3/DXT5, 0 bad).
+  Not yet tried on the Redmi Note 8: the manifest still asks for Vulkan 1.3 until Sarek has been seen on a real 1.1 phone.
+- `android/lib`, `android/classes.dex`: finished SDL 3.4.22, DXVK 2.5.3, DXVK-Sarek 1.15.0 and vkd3d-shader 1.18; `tools/android/build_libs.sh` makes them from their sources.
 - `tools/android/run_app.sh SECS [SETTING=value ...]` starts the app through adb, takes a picture and shows crashes and frame rate.
 - The 64-bit runtime can be built for the PC too (`tools/android/build_pc64.sh`): the quick way to find 64-bit mistakes.
 
