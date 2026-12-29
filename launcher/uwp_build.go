@@ -76,14 +76,19 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 	if gccLib != "" {
 		link = append(link, "-L", gccLib)
 	}
+	hasLib := func(l string) bool {
+		return exists(filepath.Join(mingwLib, "lib"+l+".a")) || (gccLib != "" && exists(filepath.Join(gccLib, "lib"+l+".a")))
+	}
 	link = append(link, "--start-group")
-	for _, l := range []string{"xinputuap", "windowsapp", "mingw32", "gcc", "gcc_eh", "moldname", "mingwex", "msvcrt", "windowsapp"} {
-		if file := filepath.Join(mingwLib, "lib"+l+".a"); exists(file) || (gccLib != "" && l != "mingw32" && l != "moldname" && l != "mingwex" && l != "msvcrt" && l != "xinputuap" && l != "windowsapp") {
-			if l == "gcc" || l == "gcc_eh" {
-				continue
-			}
+	for _, l := range []string{"xinputuap", "windowsapp", "mingw32", "moldname", "mingwex"} {
+		if hasLib(l) {
 			link = append(link, "-l"+l)
 		}
+	}
+	if hasLib("msvcrt") {
+		link = append(link, "-lmsvcrt")
+	} else if hasLib("ucrt") {
+		link = append(link, "-lucrt")
 	}
 	// compiler runtime: libgcc if present, else compiler-rt builtins (llvm-mingw on Windows)
 	if gccLib != "" && exists(filepath.Join(gccLib, "libgcc.a")) {
@@ -91,7 +96,7 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 	} else if p := findUwpBuiltins(root); p != "" {
 		link = append(link, p)
 	}
-	link = append(link, "--end-group")
+	link = append(link, "-lwindowsapp", "--end-group")
 	if err := mustRun(ld, link...); err != nil {
 		return "", err
 	}
