@@ -394,8 +394,9 @@ Checks on this final build: `cmp11.sh` on 12 levels (0 crashes, scenes match;
 RMSE varies with simulation timing), AA/look/scale/MSAA combinations, state-block
 and reset tests; Windows 64-bit in Proton: copy check 700 pictures
 0 wrong pixels, FSR 3.1.5 and XeSS 2.0.2 at 640x360 -> 1280x720, DLSS without
-NGX falls back to TAA with its log line. (All four builds compiled from the
-final source; the shipped Linux library came from Ubuntu 22.04 and the Windows
+NGX falls back to TAA with its log line; with OptiScaler in the package's
+`bin64` the calls were accepted (only that, not real NVIDIA DLSS). (All four
+builds compiled from the final source; the shipped Linux library came from Ubuntu 22.04 and the Windows
 DLLs from the final source.)
 
 ## Working on it: tools and checks
