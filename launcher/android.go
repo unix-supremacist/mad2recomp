@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"mad2launcher/iga"
 )
 
 // The Android app: the same translated code, compiled for the phone's 64-bit ARM processor into libmain.so, in an APK with SDL's activity.
@@ -230,7 +232,21 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 	if err != nil {
 		return err
 	}
+	progress(0, "converting textures for the phone")
+	cache, err := prepareETC2Phone(gd, func(msg string) { progress(0, msg) }, cancel)
+	if err != nil {
+		if err == iga.ErrCancelled {
+			return err
+		}
+		return fmt.Errorf("converting textures: %w", err)
+	}
+	if err := prepareIconsETC2(root, cfg, func(msg string) { progress(0, msg) }); err == nil {
+		env = setEnv(env, "MAD2_ICONS_FILE", sp(cfg.iconsETC2File(root)))
+	} else {
+		progress(0, "button pictures not converted: "+err.Error())
+	}
 	text, push := phoneSettings(env)
+	text += "DXVK_SAREK_ETC2=1\n"
 	tmp, err := os.MkdirTemp("", "mad2-phone")
 	if err != nil {
 		return err
@@ -277,6 +293,30 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 		if err := listFiles(p[0], p[1], batch); err != nil {
 			return err
 		}
+	}
+	// Replace the installed game's archive lists and pools by the converted
+	// ETC2 ones; files that only exist in the converted overlay are added.
+	overlay := map[string]string{}
+	for rel, conv := range cache.overlay {
+		overlay[filepath.Join(gd, filepath.FromSlash(rel))] = conv
+	}
+	haveDest := map[string]bool{}
+	for d, files := range batch {
+		for i, f := range files {
+			haveDest[d+"/"+filepath.Base(f)] = true
+			if conv, ok := overlay[f]; ok {
+				files[i] = conv
+			}
+		}
+	}
+	for rel, conv := range cache.overlay {
+		d := "game/" + path.Dir(rel)
+		dest := d + "/" + path.Base(rel)
+		if haveDest[dest] {
+			continue
+		}
+		batch[d] = append(batch[d], conv)
+		haveDest[dest] = true
 	}
 	var order []string
 	for d := range batch {

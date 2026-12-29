@@ -85,14 +85,17 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char **argv) {
         const char *v = fixed[i][1]; if (i >= sizeof fixed / sizeof *fixed - 5) { static int n; snprintf(p[n], sizeof p[n], "%s/%s", dir, v); v = p[n++]; } setenv(fixed[i][0], v, 0);
     }
     {   /* Which Direct3D 9: DXVK 2.5.3 needs Vulkan 1.3, DXVK-Sarek v1.15 works on 1.1. An explicit
-         * MAD2_DXVK_LIB (settings or environment) wins; MAD2_DXVK_SAREK=1|0 forces one; otherwise by the driver. */
+         * MAD2_DXVK_LIB (settings or environment) wins; MAD2_DXVK_SAREK=1|0 forces one; DXVK_SAREK_ETC2=1
+         * (launcher --phone, converted game data) requires Sarek; otherwise by the driver. */
         const char *e = getenv("MAD2_DXVK_LIB");
         if (!e || !*e) {
-            const char *f = getenv("MAD2_DXVK_SAREK"); unsigned vk = mad2_android_vulkan_version(); int sarek;
+            const char *f = getenv("MAD2_DXVK_SAREK"), *etc2 = getenv("DXVK_SAREK_ETC2");
+            unsigned vk = mad2_android_vulkan_version(); int sarek;
             if (f && *f) sarek = strcmp(f, "0") != 0;
+            else if (etc2 && *etc2 && strcmp(etc2, "0") != 0) sarek = 1;      /* converted ETC2 game data needs Sarek */
             else sarek = !vk || vk < 0x00403000u;
             setenv("MAD2_DXVK_LIB", sarek ? "libdxvk_d3d9_sarek.so" : "libdxvk_d3d9.so", 1);
-            fprintf(stderr, "mad2-android: Vulkan %u.%u -> %s\n", vk >> 22, (vk >> 12) & 1023u, sarek ? "DXVK-Sarek" : "DXVK");
+            fprintf(stderr, "mad2-android: Vulkan %u.%u -> %s%s\n", vk >> 22, (vk >> 12) & 1023u, sarek ? "DXVK-Sarek" : "DXVK", etc2 && *etc2 && strcmp(etc2, "0") != 0 ? " (ETC2 textures)" : "");
         }
     }
     setenv("MAD2_FPS_LIMIT", "60", 0);         /* many phones show 120 pictures a second; the game's physics are made for 60 */

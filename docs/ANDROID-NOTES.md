@@ -49,13 +49,22 @@ the screen's shape; changed live in the Settings menu), `MAD2_QUALITY=0|1|2` (Lo
   `VK_EXT_robustness2` (its dummy resources cover it). `DXVK_SAREK_FORCE_BC_FALLBACK=1` tests the BC decode on a PC GPU, and `DXVK_SAREK_STRICT=1` is DXVK-Sarek's
   strict extension test. Built by `DXVK_SAREK_SRC=<DXVK-Sarek checkout> tools/android/build_libs.sh ...`.
 - **Phones without BC textures** (Redmi Note 8, Adreno 610: Vulkan 1.1, ETC2/ASTC, BC1-BC3 absent): when the adapter cannot use BC1-BC3, DXVK-Sarek keeps the
-  D3D9 lock layout and decodes the blocks on upload into RGBA8 images with its own compute shaders (`d3d9_convert_bc1/2/3.comp`); the picture is right, but those
-  textures take 4-8 times more GPU memory than the compressed ones (the phone has only ~1 GB free). The better long-term way is converting the game's BC textures
-  to ETC2 once on the PC (same block size); not done yet. `bctest` (notes/test-tools) checks the decode against hardware BC on the PC (DXT1/DXT3/DXT5, 0 bad).
-  Tried on the Redmi Note 8 on 2026-12-29: `mad2-android: Vulkan 1.1 -> DXVK-Sarek`, BC decode active, title and Waterhole pictures are right;
-  12-13 fps at 1560x720 and 21-22 fps at 1040x480, Present taking 28-58 ms (resolution/GPU bound); only the custom border colour and vertex
-  attribute divisor degrade warnings; no crashes. After that the Android manifest was lowered from Vulkan 1.3 to 1.1 (`0x401000`) and the
-  rebuilt app installed again. Touch controls were not script-verified (adb refuses to inject input); the emulator was not tried for Sarek.
+  D3D9 lock layout and decodes the blocks on upload into RGBA8 images with its own compute shaders (`d3d9_convert_bc1/2/3.comp`); that fallback stays for
+  unconverted data (`bctest` checks it: DXT1/DXT3/DXT5, 0 bad on Linux). For the phone the launcher now converts the game's textures to ETC2 on the PC while
+  copying the installed game over (`--phone`, `launcher/etc2/`, `launcher/etc2conv.go`, `launcher/etc2prepare.go`): DXT1 becomes ETC2 RGB8A1 (1-bit alpha),
+  DXT3/DXT5 become ETC2 RGBA8/EAC, in every `igImage2` of the 46 level `.bld` files and every `.texs` of the 7 streamed `.arc` files that have them. The
+  compact pieces format stays (`levels-1.pool`, a new `streams-2.pool`; `.arc.data` is not rewritten), and the converted copy is cached in the launcher's
+  `etc2-phone` folder (55 files, 1.24 GB here, 3m26s to build once). `settings.txt` gets `DXVK_SAREK_ETC2=1`; `native_android.h` then picks Sarek even on a
+  Vulkan 1.3 driver (DXVK 2.5.3 is not patched for ETC2), and the patched Sarek maps DXT1/DXT2-5 to ETC2 formats and enables `textureCompressionETC2`.
+  Button icons are converted to ETC2 too (`M2E2` files and a small ETC2 decoder in `native_icons.h`). The conversion keeps 8/16 bytes per 4x4 block, so
+  texture memory does not grow 4-8x. Checked on the x86-64 emulator with SwiftShader (ETC2 capable) using the rebuilt emulator APK: the log shows
+  `DXVK-Sarek (ETC2 textures)` and `D3D9: DXT1/DXT5 textures are ETC2 (converted game data)`; the title screen and the Waterhole level render correctly, as
+  do the touch controls' modern icons from the ETC2 icon file. The converted arm64 game was copied to the Redmi Note 8, but its screen was asleep/locked, so
+  the phone-side ETC2 render has not been re-checked there yet.
+  Earlier, on 2026-12-29, the Redmi Note 8 with the BC decode fallback ran with `mad2-android: Vulkan 1.1 -> DXVK-Sarek`: title and Waterhole pictures were
+  right, 12-13 fps at 1560x720 and 21-22 fps at 1040x480, Present taking 28-58 ms; only custom border colour and vertex attribute divisor degrade warnings;
+  no crashes. After that the Android manifest was lowered from Vulkan 1.3 to 1.1 (`0x401000`) and the rebuilt app installed again. Touch controls were not
+  script-verified (adb refuses to inject input); the emulator was not tried for the BC fallback Sarek run.
 - `android/lib`, `android/classes.dex`: finished SDL 3.4.22, DXVK 2.5.3, DXVK-Sarek 1.15.0 and vkd3d-shader 1.18; `tools/android/build_libs.sh` makes them from their sources.
 - `tools/android/run_app.sh SECS [SETTING=value ...]` starts the app through adb, takes a picture and shows crashes and frame rate.
 - The 64-bit runtime can be built for the PC too (`tools/android/build_pc64.sh`): the quick way to find 64-bit mistakes.
@@ -80,3 +89,4 @@ In the emulator with real touches (rc15): the opening movies and skipping them, 
 (rendered backbuffer 1600x720 -> 2000x900); real adb swipe on the right side generated mouse deltas (the old right stick did not); Sarek forced with BC decode on the title and menu.
 2026-12-29, Redmi Note 8 with the final build: launcher **Send** installed the app and deployed the mods without changing the user's `settings.txt`, `my-settings.txt` or saves; Sarek + BC decode; Settings **Lines of the picture** 1040x480 -> 1300x600 live
 (device reset, backbuffer 1300x600) and **Game quality** saved; a scripted right-side swipe produced mouse deltas; the clean title logo/text was captured after the BC3 decode fix, and the installed APK's Sarek library matches the rebuilt one. Still not tried on a real phone: camera turning while walking (done on PC with `MAD2_TOUCH_SCRIPT`, and swipes on the emulator), a real controller, long play.
+2026-12-29, ETC2 conversion: emulator x86_64 with SwiftShader and the rebuilt APK: `DXVK-Sarek (ETC2 textures)` / `DXT1/DXT5 textures are ETC2`; title, Waterhole, and the ETC2 M2E2 touch icons render correctly. The converted game was deployed to the Redmi Note 8 too, but that test was not completed because the phone's screen was asleep/locked.

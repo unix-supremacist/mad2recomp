@@ -470,9 +470,16 @@ build rules, and:
   Sarek already enables BC only when the adapter supports it, but formats absent
   from the driver made texture creation fail, so the D3D9 lock layout is kept and
   the compressed blocks are expanded into RGBA8 images when BC is unavailable.
-  This costs 4-8x the GPU memory of those textures; converting the game's
-  textures to ETC2 once on the PC (same block size) is the preferred next step
-  for phones with little free memory;
+  This costs 4-8x the GPU memory of those textures; that path stays as the
+  fallback when the game data has not been converted;
+- ETC2 blocks behind the D3D9 DXT formats (`DXVK_SAREK_ETC2=1`): DXT1 uploads
+  become `VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK` (1-bit punchthrough alpha) and
+  DXT2-DXT5 become `VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK` (ETC2 RGB + EAC alpha);
+  the SRGB variants are mapped too. `dxvk_format.cpp` gains the six ETC2 format
+  infos and groups (same 4x4 blocks, 8 or 16 bytes), and the D3D9 device enables
+  `textureCompressionETC2`. This keeps the compressed block size in GPU memory.
+  `DXVK_SAREK_ETC2` could also be set on a PC to test; if the device has no ETC2
+  the old BC decode still runs;
 - `VK_SUBOPTIMAL_KHR` accepted on Android (as in the DXVK 2.5.3 patch);
 - Sarek already fills unbound sampler/image/buffer slots with dummy resources
   when `VK_EXT_robustness2` is missing, so no robustness-2 patch is needed.
@@ -515,3 +522,47 @@ app installed again. Touch controls were not script-verified (adb refuses input
 injection) and the emulator was not tried for Sarek. The main open risk is
 memory: decoding BC textures to RGBA8 grows texture memory 4-8x, so ETC2
 conversion on the PC is the better final answer.
+
+### ETC2 conversion on the PC (2026-12-29)
+
+`launcher/etc2/` is a pure-Go ETC2 encoder/decoder plus BC1/BC2/BC3 decoders:
+DXT1 (including 3-colour alpha blocks) becomes ETC2 RGB8A1 with punchthrough
+alpha, DXT3/DXT5 become ETC2 RGBA8 with EAC alpha. The encoder evaluates planar,
+differential, individual, T and H blocks and picks the lowest squared-error
+block; solid blocks have exact/short paths. On a 120-texture Waterhole subset
+the result is about 38.6 dB RGB / 45.9 dB alpha; on the first full Waterhole
+mip0 scan it was about 39.5 dB RGB / 48.3 dB alpha. Decoding matches the
+reference decoder (including the Khronos planar example and random blocks);
+the C decoder in `native_icons.h` matches the Go decoder on random RGBA8 blocks.
+
+`launcher/etc2conv.go` rewrites an IGZ level in place: every `igImage2` whose
+format key is DXT1/DXT3/DXT5 has its mip chain converted block by block; sizes,
+handle table and offsets do not change, so the IGA archive stays valid. Other
+formats (L8, BGRA/BGRX, raw RGBA8) are left alone. `launcher/etc2prepare.go`
+builds a cached copy of the installed compact game for the phone (state folder
+`etc2-phone`, invalidated by the source files' size/mtime and the converter
+version): all 46 `.bld.pieces` lists and a fresh `levels-1.pool`, plus a fresh
+`streams-2.pool` and converted `.arc.pieces` for the 7 streamed archives that
+contain `.texs` (loadscreens, legal/victory/demo screens); `.arc.data` is not
+rewritten. The new pieces list keeps data rows pointing into the existing
+`.arc.data`. A full build on this PC took 3m26s for 55 converted files (1.24 GB);
+the cache is reused by later `--phone` runs. Conversion uses all cores; the
+default Go deflate was chosen over the launcher's optimal packer because it is
+about 9x faster with only ~1% larger output.
+
+`launcher/icons.go` also makes an ETC2 icon file (`M2E2`, same records/block
+layout as `M2IC`); `native_icons.h` detects it and adds an ETC2 RGBA8 decoder
+for the first-game buttons. The launcher puts `DXVK_SAREK_ETC2=1` into the
+phone's `settings.txt`; `native_android.h` selects Sarek when that flag is set
+even on a Vulkan 1.3 device, because DXVK 2.5.3's format table is not patched.
+`--phone` pushes the converted pools/lists/icon over the installed game,
+leaving `saves`, `my-settings.txt` and `mods/data` alone.
+
+Checked on the x86-64 emulator with SwiftShader (which exposes ETC2) and the
+rebuilt emulator APK: the log shows `mad2-android: Vulkan 1.3 -> DXVK-Sarek (ETC2 textures)` and `D3D9: DXT1/DXT5 textures are ETC2 (converted game data)`,
+`mad2-icons: 57 pictures in 9 styles, using 3 (modern)`; the title screen and
+Waterhole level render with the converted textures (the touch controls' modern
+buttons also use the ETC2 icon decoder). The converted arm64 build was copied
+to the Redmi Note 8, but its screen was asleep/locked, so the phone-side ETC2
+render was not re-checked there; the BC fallback tests still pass (`bctest`,
+0 bad) and the phone can be rechecked after unlocking it.

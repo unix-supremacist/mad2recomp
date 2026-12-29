@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"mad2launcher/etc2"
 )
 
 // Files that are not the game's make no icon file, and the game then gets no path to one; a finished file is used and left alone.
@@ -98,6 +100,22 @@ func TestIconPictures(t *testing.T) {
 	for i := range 32 * 32 {
 		if u.p[4*i+3] != m.p[4*i+3] || m.p[4*i+3] > 0 && (u.p[4*i] < 240 || u.p[4*i+1] > 8) {
 			t.Fatal("pack", i, u.p[4*i:][:4], m.p[4*i:][:4])
+		}
+	}
+	eb := m.etc2RGBA8()
+	if len(eb) != 32*32 {
+		t.Fatalf("ETC2 icon picture size %d", len(eb))
+	}
+	for by := 0; by < 8; by++ {
+		for bx := 0; bx < 8; bx++ {
+			p := etc2.DecodeRGBA8(eb[(by*8+bx)*16:])
+			for i := range p {
+				x, y := bx*4+i/4, by*4+i%4
+				src := m.p[4*(y*32+x):][:4]
+				if p[i][3] != src[3] || src[3] > 200 && (int(p[i][0])-int(src[0]) > 12 || int(src[0])-int(p[i][0]) > 12 || p[i][3] < 200) {
+					t.Fatalf("ETC2 icon pixel %d,%d = %v want %v", x, y, p[i], src)
+				}
+			}
 		}
 	}
 }

@@ -35,6 +35,7 @@ type RepackOptions struct {
 	OriginalProperties []uint16  // Optional raw properties table from original archive
 	KeepZlib           bool      // If true, entries' Data fields contain raw compressed bytes
 	Compressed         bool      // chunk-compress even when MemoryPoolIndex is not 1 (it is really the hash search range, see HashRange)
+	NoVerify           bool      // skip reading a written pieces list back (for large generated caches)
 	uncompressed       bool      // not even then
 }
 

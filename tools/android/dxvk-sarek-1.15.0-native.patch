@@ -54900,10 +54900,18 @@ index add53a1..f087dc0 100644
    };
  
 diff --git a/src/d3d9/d3d9_device.cpp b/src/d3d9/d3d9_device.cpp
-index 84265f7..6a2417b 100644
+index 84265f7..c3b69e4 100644
 --- a/src/d3d9/d3d9_device.cpp
 +++ b/src/d3d9/d3d9_device.cpp
-@@ -4962,6 +4962,7 @@ namespace dxvk {
+@@ -4333,6 +4333,7 @@ namespace dxvk {
+ 
+     // Ensure we support real BC formats and unofficial vendor ones.
+     enabled.core.features.textureCompressionBC = supported.core.features.textureCompressionBC;
++    enabled.core.features.textureCompressionETC2 = supported.core.features.textureCompressionETC2;
+ 
+     enabled.extDepthClipEnable.depthClipEnable = supported.extDepthClipEnable.depthClipEnable;
+     enabled.extHostQueryReset.hostQueryReset = supported.extHostQueryReset.hostQueryReset;
+@@ -4962,6 +4963,7 @@ namespace dxvk {
  
        // Add more blocks for the other planes that we might have.
        // TODO: PLEASE CLEAN ME
@@ -54925,7 +54933,7 @@ index 58f1581..50561db 100644
  
        m_shader->dump(dumpStream);
 diff --git a/src/d3d9/d3d9_format.cpp b/src/d3d9/d3d9_format.cpp
-index 917bf4d..af104a8 100644
+index 917bf4d..d79b0e6 100644
 --- a/src/d3d9/d3d9_format.cpp
 +++ b/src/d3d9/d3d9_format.cpp
 @@ -1,6 +1,7 @@
@@ -54936,7 +54944,7 @@ index 917bf4d..af104a8 100644
  
  namespace dxvk {
  
-@@ -491,6 +492,21 @@ namespace dxvk {
+@@ -491,6 +492,32 @@ namespace dxvk {
  
      if (!m_a4r4g4b4Support)
        Logger::warn("D3D9: VK_FORMAT_A4R4G4B4_UNORM_PACK16_EXT -> VK_FORMAT_B4G4R4A4_UNORM_PACK16");
@@ -54953,15 +54961,44 @@ index 917bf4d..af104a8 100644
 +    if (env::getEnvVar("DXVK_SAREK_FORCE_BC_FALLBACK") == "1")
 +      m_bc1Support = m_bc2Support = m_bc3Support = false;
 +
++    // Game data converted on the PC: D3D9 DXT1/DXT5 names stand for ETC2 blocks.
++    m_etc2Support = env::getEnvVar("DXVK_SAREK_ETC2") == "1"
++      && CheckImageFormatSupport(adapter, VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK,
++        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)
++      && CheckImageFormatSupport(adapter, VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK,
++        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
++    if (env::getEnvVar("DXVK_SAREK_ETC2") == "1" && !m_etc2Support)
++      Logger::warn("D3D9: DXVK_SAREK_ETC2=1 but this device has no ETC2 textures");
++    if (m_etc2Support)
++      Logger::info("D3D9: DXT1/DXT5 textures are ETC2 (converted game data)");
++
 +    if (!m_bc1Support || !m_bc2Support || !m_bc3Support)
 +      Logger::info("D3D9: BC textures are not supported, decoding them when they are uploaded");
    }
  
    D3D9_VK_FORMAT_MAPPING D3D9VkFormatTable::GetFormatMapping(
-@@ -529,6 +545,18 @@ namespace dxvk {
+@@ -529,6 +556,36 @@ namespace dxvk {
          VK_COMPONENT_SWIZZLE_A, alphaSwizzle };
      }
  
++    if (m_etc2Support) {
++      switch (Format) {
++        case D3D9Format::DXT1:
++          mapping.FormatColor = VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK;
++          mapping.FormatSrgb  = VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK;
++          return mapping;
++        case D3D9Format::DXT2:
++        case D3D9Format::DXT3:
++        case D3D9Format::DXT4:
++        case D3D9Format::DXT5:
++          mapping.FormatColor = VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
++          mapping.FormatSrgb  = VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
++          return mapping;
++        default:
++          break;
++      }
++    }
++
 +    if ((Format == D3D9Format::DXT1 && !m_bc1Support)
 +     || ((Format == D3D9Format::DXT2 || Format == D3D9Format::DXT3) && !m_bc2Support)
 +     || ((Format == D3D9Format::DXT4 || Format == D3D9Format::DXT5) && !m_bc3Support)) {
@@ -54978,7 +55015,7 @@ index 917bf4d..af104a8 100644
    }
  
 diff --git a/src/d3d9/d3d9_format.h b/src/d3d9/d3d9_format.h
-index 27b5a0b..b07caea 100644
+index 27b5a0b..b882bf2 100644
 --- a/src/d3d9/d3d9_format.h
 +++ b/src/d3d9/d3d9_format.h
 @@ -144,6 +144,9 @@ namespace dxvk {
@@ -54991,13 +55028,14 @@ index 27b5a0b..b07caea 100644
      D3D9ConversionFormat_Count
    };
  
-@@ -232,6 +235,10 @@ namespace dxvk {
+@@ -232,6 +235,11 @@ namespace dxvk {
      bool m_x4r4g4b4Support;
      bool m_w11v11u10Support;
      bool m_d32supportFinal;
 +    bool m_bc1Support;
 +    bool m_bc2Support;
 +    bool m_bc3Support;
++    bool m_etc2Support;
 +    bool m_rgba8SrgbSupport;
    };
  
@@ -55459,6 +55497,72 @@ index fc79584..28efead 100644
  
      m_thread = dxvk::thread([this] { run(); });
    }
+diff --git a/src/dxvk/dxvk_format.cpp b/src/dxvk/dxvk_format.cpp
+index 1b76510..ae385a4 100644
+--- a/src/dxvk/dxvk_format.cpp
++++ b/src/dxvk/dxvk_format.cpp
+@@ -7,7 +7,7 @@ namespace dxvk {
+   constexpr VkColorComponentFlags RG   = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT;
+   constexpr VkColorComponentFlags R    = VK_COLOR_COMPONENT_R_BIT;
+ 
+-  const std::array<DxvkFormatInfo, 152> g_formatInfos = {{
++  const std::array<DxvkFormatInfo, 158> g_formatInfos = {{
+     // VK_FORMAT_UNDEFINED
+     { },
+     
+@@ -561,14 +561,51 @@ namespace dxvk {
+       DxvkFormatFlag::MultiPlane, VkExtent3D { 1, 1, 1 },
+       { DxvkPlaneFormatInfo { 1, { 1, 1 } },
+         DxvkPlaneFormatInfo { 2, { 2, 2 } } } },
++
++    // VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK
++    { 8, RGB, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlag::BlockCompressed,
++      VkExtent3D { 4, 4, 1 } },
++
++    // VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK
++    { 8, RGB, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlags(
++        DxvkFormatFlag::BlockCompressed,
++        DxvkFormatFlag::ColorSpaceSrgb),
++      VkExtent3D { 4, 4, 1 } },
++
++    // VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK
++    { 8, RGBA, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlag::BlockCompressed,
++      VkExtent3D { 4, 4, 1 } },
++
++    // VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK
++    { 8, RGBA, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlags(
++        DxvkFormatFlag::BlockCompressed,
++        DxvkFormatFlag::ColorSpaceSrgb),
++      VkExtent3D { 4, 4, 1 } },
++
++    // VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK
++    { 16, RGBA, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlag::BlockCompressed,
++      VkExtent3D { 4, 4, 1 } },
++
++    // VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK
++    { 16, RGBA, VK_IMAGE_ASPECT_COLOR_BIT,
++      DxvkFormatFlags(
++        DxvkFormatFlag::BlockCompressed,
++        DxvkFormatFlag::ColorSpaceSrgb),
++      VkExtent3D { 4, 4, 1 } },
+   }};
+   
+   
+-  const std::array<std::pair<VkFormat, VkFormat>, 4> g_formatGroups = {{
++  const std::array<std::pair<VkFormat, VkFormat>, 5> g_formatGroups = {{
+     { VK_FORMAT_UNDEFINED,                  VK_FORMAT_BC7_SRGB_BLOCK            },
+     { VK_FORMAT_G8B8G8R8_422_UNORM_KHR,     VK_FORMAT_B8G8R8G8_422_UNORM_KHR    },
+     { VK_FORMAT_A4R4G4B4_UNORM_PACK16_EXT,  VK_FORMAT_A4B4G4R4_UNORM_PACK16_EXT },
+     { VK_FORMAT_G8_B8R8_2PLANE_420_UNORM,   VK_FORMAT_G8_B8R8_2PLANE_420_UNORM  },
++    { VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK,    VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK  },
+   }};
+   
+   
 diff --git a/src/dxvk/dxvk_openvr.cpp b/src/dxvk/dxvk_openvr.cpp
 index f86a1ae..78adac0 100644
 --- a/src/dxvk/dxvk_openvr.cpp
