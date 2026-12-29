@@ -55358,10 +55358,10 @@ index 0000000..5bcfe08
 +}
 diff --git a/src/d3d9/shaders/d3d9_convert_bc3.comp b/src/d3d9/shaders/d3d9_convert_bc3.comp
 new file mode 100644
-index 0000000..5890756
+index 0000000..75eebe1
 --- /dev/null
 +++ b/src/d3d9/shaders/d3d9_convert_bc3.comp
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,77 @@
 +#version 450
 +
 +layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -55393,15 +55393,15 @@ index 0000000..5890756
 +  return idx == 6u ? 0.0 : 1.0;
 +}
 +
-+uint alphaIndex(uint w0, uint w1, int pixel) {
++uint alphaIndex(uint lo, uint hi, int pixel) {
 +  uint bit = uint(3 * pixel);
 +  if (bit < 30u) {
-+    return ((w0 >> 16) >> bit) & 7u;
++    return (lo >> bit) & 7u;
 +  }
 +  if (bit == 30u) {
-+    return ((w0 >> 30) | (w1 << 2)) & 7u;
++    return ((lo >> 30) | (hi << 2)) & 7u;
 +  }
-+  return (w1 >> (bit - 16u)) & 7u;
++  return (hi >> (bit - 32u)) & 7u;
 +}
 +
 +void main() {
@@ -55416,6 +55416,8 @@ index 0000000..5890756
 +
 +  uint a0 = aw0 & 0xFFu;
 +  uint a1 = (aw0 >> 8) & 0xFFu;
++  uint alo = (aw0 >> 16) | (aw1 << 16);
++  uint ahi = aw1 >> 16;
 +  uint c0 = w0 & 0xFFFFu;
 +  uint c1 = w0 >> 16;
 +  vec3 p0 = rgb565(c0), p1 = rgb565(c1);
@@ -55430,7 +55432,7 @@ index 0000000..5890756
 +      ivec2 pos = origin + ivec2(x, y);
 +      if (pos.x >= size.x || pos.y >= size.y) continue;
 +      int pixel = y * 4 + x;
-+      float a = alphaValue(a0, a1, alphaIndex(aw0, aw1, pixel));
++      float a = alphaValue(a0, a1, alphaIndex(alo, ahi, pixel));
 +      uint idx = (w1 >> uint(2 * pixel)) & 3u;
 +      vec3 col = idx == 0u ? p0 : idx == 1u ? p1 : idx == 2u ? p2 : p3;
 +      imageStore(dst, pos, vec4(col, a));
