@@ -1,0 +1,394 @@
+# The game's renderer (2026-12-28)
+
+How Madagascar 2's drawing works, how our runtime hooks into it, and how the two
+renderers (Direct3D 9 and our Direct3D 11 backend) differ. The options on top of it
+are in `GRAPHICS-NOTES.md`; the performance measurements are in `PERFORMANCE-NOTES.md`.
+
+## What the game does
+
+The game is the 2008 PC engine of Toys for Bob (modules `igGfx`, `igDisplay`,
+`igViewer`, `igSg`, `igAnim`, `Alchemy*`, ...). Everything is drawn with Direct3D 9:
+the engine creates one `IDirect3DDevice9`, shader programs are shader model 2/3
+bytecode, and UI/canvas/movie quads and some overlays use the fixed-function
+pipeline. The runtime presents the same engine without the original EXE: the
+translated DLLs call Direct3D 9 COM methods through the bridge in
+`source/runtime/native_d3d9.h`.
+
+The engine draws straight into the back buffer, with no post-processing pass of its
+own. A frame is built from these parts:
+
+1. **Shadow pass.** All moving shadows go into one 1024x1024 `R32F` texture
+   (depth/stencil `D24S8`, viewport 1022x1022 at 1,1). Casters are drawn as
+   orthographic geometry into it; the pixel shaders that read it sample the
+   `DepthTex` sampler and filter 4x4 texels by hand, with `1024`, `1/1024` and
+   `2/1024` baked into their bytecode.
+2. **Back buffer.** `SetRenderTarget` returns to the `A8R8G8B8` back buffer and its
+   depth surface: clear depth, draw the sky, clear depth again, draw the world
+   (perspective), clear depth before the HUD, draw the HUD and menus (orthographic),
+   `EndScene`, `Present`.
+3. **Movies** are Bink files decoded by our own `native_bink.h` and drawn as
+   fixed-function quads; the credits read the back buffer back every frame.
+
+`MAD2_GFX_TRACE=<present number>` prints one frame's device call sequence. One
+early Waterhole frame (present 600, 1280x720) was:
+
+```
+BeginScene
+Clear                    (back buffer target+depth, black)
+SetRenderTarget          1024x1024 R32F   (shadow map)
+SetDepthStencil          1024x1024 D24S8
+Viewport 1,1 1022x1022
+Clear flags=3            (shadow map)
+  13 draws               (shadow casters, orthographic)
+SetRenderTarget          1280x720 A8R8G8B8 (back buffer)
+SetDepthStencil          1280x720 D24X8
+Clear depth
+  3 draws                (sky)
+Clear depth
+  124 draws              (world, perspective)
+Clear depth
+  2 draws                (HUD, orthographic)
+EndScene
+Present
+```
+
+That was 142 draws in an early/small frame; in gameplay the same level had about
+612 device draw calls a picture (shadow pass included). Of those 142 draws, cull
+mode counted 82 with culling off, 53 clockwise and 7 counter-clockwise; 52 were
+alpha-tested and 20 alpha-blended. The level's `ViewportInfo.farClip` differs per
+level (golf 500 feet, Island Fever 850, Waterhole 900), which is why the
+experienced draw distance can be changed at the traversal context
+(`native_widescreen.h`, `mad2_ws_far`).
+
+### How much state the engine sets
+
+The engine is immediate-mode and re-sets nearly everything per draw. Measured on
+the main thread during a held gameplay picture at 1920x1080 (Waterhole, after the
+runtime's state dedupe):
+
+| Call | Calls a frame | Notes |
+|---|---:|---|
+| `DrawIndexedPrimitive` / `DrawPrimitive` | 612 | one draw = one D3D11 draw |
+| `SetTexture` | 1 428 | 1 366 actually change a slot |
+| `SetStreamSource` | 1 224 | all change; the engine binds two streams per draw |
+| `SetIndices` | 603 | 492 change |
+| `SetVertexShaderConstantF` | ~786 | matrices, bones, material values |
+| `SetPixelShaderConstantF` | ~879 | light/fog/blend values |
+| `SetVertexShader` / `SetPixelShader` | 220 | all change |
+| `SetRenderState` | 324 | all change after dedupe |
+| `SetSamplerState` | 146 | 56 change after dedupe |
+| `SetRenderTarget` / `Clear` | ~24 / ~9 | target changes include shadow/effects targets |
+| `SetVertexDeclaration` / `SetFVF` / `SetViewport` / `SetScissorRect` | tens | |
+
+Before the runtime hooks' dedupe the engine makes about twice as many state calls;
+for example `SetSamplerState` reached 2 535 calls a frame in the same test.
+This explains why the cost of translating a D3D9 call and keeping state translation
+cheap matters so much: a few thousand calls per picture cross the host bridge.
+
+## Where our renderer code lives
+
+| File | What it does |
+|---|---|
+| `source/runtime/native_d3d9.h` | The Direct3D 9 COM ABI bridge: generated method tables and arity-specialised host calls (`d3d9_abi_generated.h`, `native_d3d9_calls_generated.h`), object registry and vtable hash, window/device creation, state dedupe fast lane, shadow/depth-format fix, D3DX helper emulation, back-buffer dumps and the FPS line |
+| `source/runtime/native_mirror.h` | Mirror Mode: finds perspective view-projection matrices in vertex-shader constants and fixed-function transforms, mirrors clip-space X, swaps culling for 3D draws only, inverts X input |
+| `source/runtime/native_gfx.h` | Anti-aliasing (FXAA/TAA/MSAA), render scale (FSR 1 EASU/RCAS or supersampling) and "look" post effects; redirects sky/world into its own target and inserts passes before the HUD |
+| `source/runtime/native_motion.h` | Per-draw motion vectors for TAA/upscalers: compares draw notes between pictures, rebuilds a bone texture for skinned shells, draws moved geometry again into a `G16R16F` target |
+| `source/runtime/native_cave.h` | "Water Caves" like the Wii by rewriting a handful of shader constants and one blend instruction in the PC's own pixel shaders |
+| `source/runtime/native_sm3.h` | Shader legality checks and repairs for Microsoft's `ps_3_0` rules (512 slots, one constant register per instruction); dumps shaders with `MAD2_DUMP_SHADERS` |
+| `source/runtime/native_bink.h`, `native_photos.h`, `native_menu.h`, `native_lua.h`, `native_cursor_draw.h` | Movie playback, photo-mode readback rules, the Nuklear overlay and Lua mod drawing, cursor on top of Present |
+| `source/runtime/native_upscale.h`, `source/d3d9on11/upscale.h`, `dlss_ngx.h` | FSR/XeSS/DLSS hand-off through a D3D11-to-D3D12 shared-texture bridge (64-bit Windows, D3D11 backend only) |
+| `source/d3d9on11/d3d9on11.cpp` | The Direct3D 11 backend's device, formats, textures/surfaces, vertex/index buffers, shader objects, swap chain and COM glue |
+| `source/d3d9on11/device.h` | D3D9 state block model and its translation to D3D11 in `Device::prepare`; drawing, clears, copies, readback, state blocks, Reset |
+| `source/d3d9on11/sm3_hlsl.h` | D3D9 shader model 2/3 bytecode -> HLSL source (registers, relative constants, texture/sampler, clip planes, alpha test, fog slot) |
+| `source/d3d9on11/compiler.h` | HLSL -> DXBC through Microsoft's `d3dcompiler_47.dll` (Windows) or vkd3d-shader, with an on-disk hash cache |
+| `source/d3d9on11/upscale.h` | D3D11/D3D12 bridge and FSR/XeSS/DLSS calls; the game talks to it through the private `mad2_upscale` export |
+
+### The Direct3D 9 bridge and runtime hooks
+
+The translated game is 32-bit x86 code that calls COM virtual methods. The runtime
+does not let those calls enter a real `d3d9.dll` blindly: it intercepts them in
+`native_d3d9.h`.
+
+- Every D3D9 object created by the real driver is registered in a hash table with
+  its interface kind (device, texture, surface, vertex buffer, ...). A call target
+  is validated against the registered vtables (`mad2_native_is_target`); then the
+  slot is found with a direct-mapped cache, and an exact-arity native call is
+  issued (`mad2_native_invoke_plain`).
+- **Fast lane** (`mad2_dq_*`): the device calls that make up nearly every frame have
+  their own small handlers and are remembered at the call site by the translator.
+  Only the calls our own features look at are traced. With no diagnostics or
+  effects active, repeated `SetRenderState`, `SetTextureStageState`,
+  `SetSamplerState` and `SetTexture` values are answered as `D3D_OK` without
+  reaching the driver (about 53 % of state calls at the time it was added).
+  Switches: `MAD2_NO_D3D_FASTLANE`, `MAD2_NO_D3D_DEDUP`.
+- **Shadow fix** (`mad2_shadowfix`): on DXVK/RADV the engine's alpha-tested shadow
+  pass made the R32F shadow map blank, so alpha test is forced off while target 0
+  is the shadow map; `D3DFMT_D32` and `D24X4S4` are remapped to formats DXVK maps
+  (`D24X8`, `D24S8`). `MAD2_SHADOW_FIX=0`, `MAD2_DEPTH_REMAP=0` for A/B.
+- **D3DX helpers** the engine imports (`D3DXCreateTexture`,
+  `D3DXLoadSurfaceFromMemory`) are reimplemented on the registered device's own
+  creation/lock methods because they are not device vtable methods.
+- **Capabilities** are reported from a constant table copied from what DXVK's D3D9
+  answered (`CAPS`), so the game sees the same GPU with either backend. Display
+  modes are clamped/synthesised for headless and odd X setups.
+- **Shaders**: every `CreateVertexShader`/`CreatePixelShader` goes through
+  `native_sm3.h` (checks/dump/repair) and the shadow-map constants are rewritten
+  when `MAD2_SHADOW_RES` changes them.
+
+### Our post-processing and effects hook (`native_gfx.h`)
+
+The engine has no post pass, so the runtime inserts one where the game itself
+splits the frame:
+
+- While a frame is being rendered, `SetRenderTarget` to the back buffer is
+  redirected to our own target (MSAA and/or render-scale sized) and a readable
+  `INTZ` depth texture takes the place of the back buffer's depth.
+- The first orthographic (non-world) draw after the world, or `EndScene`/`Present`,
+  is the boundary. The last depth clear before the HUD is held back so TAA still
+  has the world depth; `gfx_finish` runs the passes and then lets the HUD draw into
+  the real back buffer at full resolution.
+- World vs HUD is distinguished by the perspective flag of the view-projection
+  matrix (`native_mirror.h`: `mad2_mirror_effective_persp`), not by object names.
+  If the game reads the back buffer in the middle of the world (`RedBox`/history
+  screens), `gfx_resolve(0)` copies the current scene first.
+- Effects are captured/applied around our passes with a D3D9 `D3DSBT_ALL` state
+  block, so the game's own state is restored afterwards.
+- Pass graph in `gfx_resolve`: optional MSAA resolve -> TAA (motion vectors, depth,
+  reprojection matrix) or FSR/XeSS/DLSS through the upscaler library -> bloom
+  downsample/blur (`q[0..2]`, 1/4 resolution) -> 1x1 day/night adaptation ->
+  look pass (bloom, outline, vibrance, contrast, gamma, vignette) -> EASU/RCAS or
+  downsample -> back buffer. With effects off it is a plain copy.
+- At presents 10, 40 and 200 it paints a test colour, runs the last pass, reads
+  256 pixels back and falls back to plain copies if nothing arrives on a driver
+  that cannot run our pass (`gfx_show`/`gfx_arrived`).
+
+The shadow-map pass is detected as render target 0 being an R32F surface of the
+shadow map size. `MAD2_SHADOW_RES=2048/4096` enlarges texture, depth, viewport and
+the constants inside every shadow-reading pixel shader together. `MAD2_SHADOW_DIST`
+scales the shadow box; `MAD2_DRAW_DIST` scales the level far plane; `MAD2_LOD_DIST`
+scales the animal detail distance (`source/patches/igSg.lod.edit`).
+
+### Mirror Mode, motion vectors and Water Caves
+
+These are all hosted in the same device-call hook and only see calls when they are
+switched on (`native_quiet.h` decides which calls the hooks need):
+
+- **Mirror Mode** (`native_mirror.h`): identifies the camera view-projection matrix
+  in vertex-shader float constants (its register comes from the shader's own
+  constant table: `gMatMVP`, `t_matMVP`/`vsp_mvp`, usually `c0..c3` or `c6..c9`;
+  fixed-function projection has the same test on `D3DTS_PROJECTION`), negates
+  clip-space X, learns which draws are perspective, and swaps `D3DRS_CULLMODE` for
+  perspective draws only (not shadow/2D). The HUD's 3D models upload orthographic
+  matrices and are left alone.
+- **Motion vectors** (`native_motion.h`): during the world pass every draw is
+  noted (buffers, range, vertex declaration, matrix, bones; bones are always
+  `c20..` up to 225 registers and stay 3 registers per bone). Before TAA, draws
+  whose notes moved relative to the previous picture are re-drawn into a
+  `G16R16F` target with old and new bone sets stored in a small float texture.
+  Fur shells are reduced to the outermost shell. Grass/water moved in shaders,
+  particles and other non-depth-writing things have no vectors.
+- **Water Caves** (`native_cave.h`): for `Watercaves.bld`, replaces the shader
+  constants `g_fogColor`, `g_fogParams`, `psp_blendMode`, `psp_light*` for the
+  cave's draws and patches the `blendMode.z * x + 1` instruction to use
+  `blendMode.w` (sent as 1 elsewhere) so the Wii light-texture formula fits the
+  PC shaders. The Wii light textures are identified by their average colour; floor
+  vs wall/ceiling by texture size.
+
+### The Nuklear menu and mods
+
+`native_menu.h` draws on `EndScene`, using the same fixed-function D3D9 road as
+the game (no D3DX, no shaders, no state blocks of its own): it saves/restores the
+state it touches and calls `mad2_d3d_dedupe_reset()`, because it invokes device
+methods directly instead of going through the fast lane. Lua mods get separate
+2D `hud` primitives and can use `gfx` textures.
+
+## The Direct3D 9 path
+
+On Linux/Android the renderer library loaded as `MAD2_DXVK_LIB` is DXVK Native's
+`libdxvk_d3d9.so`; on Windows it is either `C:\Windows\System32\d3d9.dll` or DXVK's
+32/64-bit `d3d9.dll` placed beside the program (launcher row **Renderer**). The
+runtime's hooks preprocess/observe calls, then forward them through the real
+Direct3D 9 vtable. DXVK translates D3D9 states and shader bytecode to Vulkan; on
+Windows' own Direct3D 9 the driver does that.
+
+## The Direct3D 11 backend
+
+`source/d3d9on11/` builds a library (`libd3d9on11.so`, or `d3d9.dll` on Windows)
+with the Direct3D 9 ABI. It is loaded exactly where DXVK is loaded
+(`MAD2_DXVK_LIB`), so the game, runtime hooks, menu and mods are unchanged.
+Under it sits Windows' own `d3d11.dll`/`dxgi.dll` or DXVK's
+`libdxvk_d3d11.so.0`/`libdxvk_dxgi.so.0` (`MAD2_D3D11_LIB`; its DXGI is taken from
+the same folder).
+
+### State model and drawing
+
+The backend keeps a D3D9 `State` in the device: 256 render states, 20x16 sampler
+states, 8x33 texture-stage states, 256 vertex float constants + 16 int/bool, 224
+pixel float constants + 16 int/bool, 20 textures, shaders, declaration, up to 15
+stream sources, index buffer, viewport/scissor, 512 transforms, 6 clip planes,
+material. Every setter only records the value and marks dirty bits. The D3D11
+state is materialised lazily in `Device::prepare` before each draw:
+
+- blend/depth-stencil/rasterizer/sampler states and their input structs are interned
+  in `Cache<Desc, IUnknown>` objects; `SetRenderState`/`SetSamplerState` only mark
+  the relevant dirty group;
+- textures are bound as SRVs; sampler states are built from `S.ss` plus the
+  texture's comparison depth flag and LOD range; shader resource bindings are
+  tracked per slot (`bound_srv[20]`, `bound_ss[20]`);
+- `programs()` chooses a variant of the vertex/pixel program for `Sm3Key`
+  (`shadow` compare-sampler bits, `fill` channel masks, alpha-test func, clip
+  planes in use, integer vertex inputs) and caches the D3D11 shader objects and
+  input layouts by program and vertex declaration;
+- shaders are compiled from `sm3_hlsl.h` output on first use. Windows prefers
+  Microsoft's `d3dcompiler_47.dll` and falls back to vkd3d-shader; elsewhere
+  vkd3d-shader is used. Results are hashed into `MAD2_D3D11_CACHE`;
+- four dynamic constant buffers (`cb[0]` VS float up to 4 KB, `cb[1]` VS const
+  struct half-pixel/ints/bools/view/clip, `cb[2]` PS float up to 3.5 KB, `cb[3]`
+  PS const struct alpha ref/texture factor/ints/bools) are updated with
+  `Map(D3D11_MAP_WRITE_DISCARD)` + memcpy + `Unmap` only when their dirty bit or
+  needed size grew since the last upload;
+- fixed-function draws get a generated vertex program (`fixed_vertex`, from the
+  FVF/declaration and fixed-function transforms) and a generated pixel program
+  (`fixed_pixel`, from texture-stage states), cached by their generated text; a
+  full-screen blit program does Present/StretchRect/clear emulation;
+- triangle fans are converted to index lists (`fan_indices`); `Draw*UP` copies
+  vertices/indices into ring buffers; surfaces/textures implement lock/unlock with
+  CPU memory and `UpdateSubresource` upload (with format conversion for L8/A8L8/
+  L16/A2R10G10B10), readback via staging textures/resolve, `StretchRect` via
+  `CopySubresourceRegion`/`ResolveSubresource` or a textured quad blit, and
+  `Reset` via `ResizeBuffers` + new targets.
+
+Present renders the game's back-buffer texture into the swap chain's buffer with
+the full-screen blit program, then calls `swap->Present`. `forget()` resets the
+cached D3D11 state and re-binds the constant buffers, because our own blit/upscale
+passes bypass the normal state translation.
+
+Not implemented (logged once as `mad2-d3d11: not done: ...`): instancing
+(`SetStreamSourceFreq`), fog, sRGB read/write states, resolving depth textures,
+recording state blocks, Copy between formats, some GetVolumeLevel/ProcessVertices
+fallbacks. The game does not hit these on normal play; if it does, the log says so
+instead of failing silently.
+
+Log and debug switches: `MAD2_D3D11_LIB`, `MAD2_D3D11_CACHE`,
+`MAD2_D3D11_DUMP=<dir>` (HLSL source), `MAD2_D3D11_DEBUG=1` (D3D11 debug layer),
+`MAD2_D3D11_VKD3D=1` (skip Microsoft's compiler), and
+`MAD2_D3D11=1` via `run-retail.sh`. Build:
+`sh source/d3d9on11/build.sh linux32|linux64|win32|win64 OUT [dxvk-native folder]`.
+
+## Why the Direct3D 11 backend was slower than Direct3D 9
+
+Measured on Linux (DXVK 3.1.1, RADV, Radeon RX 6600), 1920x1080, `MAD2_BENCH`
+held picture (drawing only) and one-step playing, median of rounds; see
+`PERFORMANCE-NOTES.md` for the full tables. The game thread is CPU-bound in both
+renderers at these settings.
+
+Baseline (rc16/rc18 backend) profile of a held Waterhole picture on the main thread:
+
+| | D3D9 (DXVK) | D3D11 (our backend + DXVK 11) |
+|---|---:|---:|
+| cycles a picture | ~8.0 M | ~10.3-12.0 M |
+| instructions | 10.60 M | 11.97 M |
+| `mad2-retail` + hooks | 76.7 % | 64.3 % |
+| DXVK (D3D9 vs D3D11) | 20.4 % | 19.1 % |
+| our backend library | - | 10.2 % |
+| libc/libm | ~1.5 % | ~5.1 % |
+
+So the extra ~2.2 M cycles a picture were not mostly DXVK's D3D11 frontend (it
+was slightly smaller in absolute cycles than its D3D9 frontend). They were our
+backend plus the extra work/cache misses it caused:
+
+1. **Global lock on every hot call.** `SetTexture` (1 428/frame),
+   `SetStreamSource` (1 224/frame) and `SetIndices` (603/frame) each took a
+   `std::recursive_mutex`; glibc `pthread_mutex_lock`/`unlock` alone were ~2.3 %
+   of cycles. Many other state setters were already lockless. Fix: a small
+   recursive atomic owner lock (`RecursiveLock` in `d3d9on11.cpp`) and removal of
+   the lock from those three pure-state setters (the device is single-threaded by
+   D3D9's contract; draw/present still lock).
+2. **Shader variant scan on every key change.** `programs()` ran 259 times a
+   frame and scanned all 20 texture slots (5 180 slot checks a frame, each a virtual
+   `GetType()` on a bound texture plus `shared_ptr` and format dereferences) to rebuild `shadow`/`fill` bits,
+   even when only one texture changed. Fix: cache per-slot key masks
+   (`tshadow_ps/tfill_ps/tshadow_vs/tfill_vs`), update them on `SetTexture`,
+   cache `any_tex[20]`, and only set `D_KEY` when the variant inputs actually
+   changed (or fixed-function texture presence changed).
+3. **Sampler states rebuilt far too often.** A single slot mask + `D_TEX` marked
+   every target change as touching all 20 slots, so `D3D11_SAMPLER_DESC` was built
+   and cache-searched 1 198 times a frame while the game called `SetSamplerState`
+   only 146 times. Fix: separate `srv_dirty` and `samp_dirty` bitmasks, cache the
+   last built sampler inputs per slot (`S.ss[16]`, comparison flag, min LOD, world
+   bias add), and rebuild only when one differs; after the change ~42 sampler
+   binds/frame.
+4. **SRV churn on target changes.** `set_targets()` invalidated all 20 bound SRVs
+   with a sentinel and two wide `PSSetShaderResources(0,16)`/`VSSetShaderResources
+   (0,4)` calls, then `prepare` re-bound every slot. Fix: clear only contiguous
+   runs of actually bound SRVs, reset `bound_srv` to null, and bind only changed
+   SRVs in contiguous runs (never letting a range span unbound slots).
+5. **Per-draw redundant D3D11 calls.** `IASetPrimitiveTopology` was called every
+   draw with the same triangle-list topology; `IASetVertexBuffers(0,15,...)` bound
+   all 15 streams although the game uses two. Fix: cache topology and track a
+   per-stream dirty mask; bind only through the highest bound stream.
+6. **Still there after the fix:** Present still does an extra full-screen blit
+   into the swap-chain image and `forget()` resets cached D3D11 state once a frame.
+   Constant buffers are still `Map(WRITE_DISCARD)`ed 566 times a frame (~510 KB
+   copied/frame) because the game changes VS/PS constants almost every draw.
+   Most remaining backend cost is now per-call wrapper overhead and cache misses on
+   the 3 100+ resource binds/frame (each `SetTexture`/`SetStreamSource`/`SetIndices`
+   touches our wrapper object for refcounting/type and DXVK touches its own D3D11
+   object; L1I misses ~63-93 k vs 47-78 k and L1D ~198-247 k vs 138-199 k for
+   D3D9). A fix there would need a different object/refcount or command-batching
+   design; the current numbers are documented so it can be revisited.
+
+After the changes, Waterhole's held-picture cycles went from +25-35 % over D3D9 to
+about +15-17 % (354 fps vs 408 fps on 1080p), instructions from +9.6-12.9 % to
++2.6-3.4 %, and its playing (one step/picture) case is within noise of D3D9.
+Morts_Adventure still shows a larger relative gap (~+20-35 % on a held picture,
+and more in one playing run) because its D3D9 baseline is cheaper while the
+backend's per-call overhead is the same shape. Real Windows' own Direct3D 11 and
+the upscaler paths have not been re-measured after this work; the numbers here
+are from Linux/DXVK.
+
+## Working on it: tools and checks
+
+- Comparisons: `tools/perf/bench.py` (needs `GAME=` and `EXE=`, see its header;
+  `-p` records the game thread with perf) and `tools/perf/ab.py`; both run headless
+  under gamescope. On this 32-bit program perf does not unwind stacks; use a
+  debug-built backend (`-g`, no `-s`) and flat `perf report`, or
+  `stacks.py`/`samp.c` for translated-code stacks.
+- Game tests: `tools/test/run_game.sh`, `notes/test-tools/d11.sh` /
+  `env11.sh` (run with `MAD2_D3D11=1`), `cmp11.sh` (D3D9 vs D3D11 pictures),
+  `set11.sh` (AA/look/scale combinations), `reset11.cpp` (Reset with changing
+  sizes and MSAA), `w11.sh` (Windows x86/x64 in Proton with system d3d11 and DXVK
+  d3d11). Back-buffer dumps: `MAD2_D3D_DUMP_BB=1 MAD2_D3D_DUMP_BB_DIR=<dir>`
+  (optionally `_AT=<present,...>`).
+- Shader reading: `MAD2_DUMP_SHADERS=<dir>` (game bytecode), then
+  `tools/gfx/shaderdis.py dir/*.bin`; `tools/gfx/check_sm3.py` checks Microsoft's
+  `ps_3_0` limits. Direct3D 11 backend HLSL: `MAD2_D3D11_DUMP=<dir>`.
+- Device diagnostics: `MAD2_D3D_TRACE=<n>` (first n device calls),
+  `MAD2_D3D_FRAME=<n>`, `MAD2_D3D_DRAWS=<n>`, `MAD2_D3D_DRAWSTATE=1`,
+  `MAD2_D3D_RT=1`, `MAD2_D3D_TEXTURES=1`, `MAD2_IMPORT_HIST=1` (top imports and
+  D3D slots per frame), `MAD2_GFX_TRACE=<present>`, `MAD2_TRACE_FX=1`.
+- Feature switches: `MAD2_GFX_OFF=1`, `MAD2_AA=...`, `MAD2_LOOK=1`,
+  `MAD2_RENDER_SCALE=...`, `MAD2_SHADOW_RES=...`, `MAD2_SHADOW_FIX=0`,
+  `MAD2_MIRROR=1`, `MAD2_MOTION=...`, `MAD2_WII_CAVES=1`,
+  `MAD2_UPSCALER=fsr|xess|dlss|copy`, `MAD2_SM3_STRICT=1`.
+- Build the shipped Linux backend in the Ubuntu 22.04 container
+  (`~/.cache/mad2-d3d11/pod/b.sh`) and copy it to `lib/libd3d9on11.so`; rebuild
+  `~/.cache/mad2-parts/windows/d3d9on11-{x86,x64}.dll` with
+  `source/d3d9on11/build.sh win32|win64` whenever `source/d3d9on11` changes.
+
+## Known limits and open ideas
+
+- Direct3D 11: no instancing, fog, sRGB states, resolving depth textures or
+  recorded state blocks; fixed-function pixel programs still build a `std::string`
+  and map lookup per draw on the fixed-function path (not hot in the tested
+  levels); constant-buffer uploads and the Present blit are the next obvious CPU
+  costs; upscalers call `forget()` every frame when active.
+- Direct3D 9 device calls on a separate thread (DXVK's share of the game thread is
+  about 10-20 % of a picture) is still an open performance idea in
+  `PERFORMANCE-NOTES.md`.
+- `drawClippedScene` (18 % in Mort's level) and
+  `igDxVisualContext::setBlendingMatrices` (~2 %) are game-code costs noted in
+  `PERFORMANCE-NOTES.md`, independent of the renderer backend.
+- A real Windows PC and the 64-bit/upscaler paths remain the least-tested areas;
+  logs from a real machine are the quickest way to catch driver-specific problems
+  (Microsoft's `d3d11`/`d3dcompiler_47` are stricter than DXVK/vkd3d).

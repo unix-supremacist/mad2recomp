@@ -98,6 +98,31 @@ After that no function takes more than 1.5 %; DXVK is a fifth of a picture. The 
 Checked old against new: pictures of 16 levels, 9 with the launcher's default settings, first-game story, Mirror Mode, Wii caves; movement in three levels (no further apart than two runs of the same
 program); 28 299 direct calls, none past a hook; the Windows build in Wine; the 64-bit build.
 
+## Fourth round (2026-12-28): the Direct3D 11 backend
+`tools/perf/bench.py`, 1920x1080, High, no AA/LOOK options, Linux DXVK 3.1.1 on a Radeon RX 6600; held = the same picture drawn again, run = one 1/60 s step per picture;
+median of 2 rounds each in turns. Cycles and instructions are the game thread's per picture. Full notes: [RENDERER-NOTES.md](RENDERER-NOTES.md).
+
+| level, part | | cycles | instructions | fps |
+|---|---|---:|---:|---:|
+| Waterhole, held | Direct3D 9 | 7.9-8.1 M | 10.60 M | 391-408 |
+| | Direct3D 11, before | 10.3-12.0 M | 11.97 M | 307-325 |
+| | Direct3D 11, after | 9.28-9.40 M | 10.96 M | 335-354 |
+| Waterhole, run | Direct3D 9 | 14.47-14.79 M | 14.10 M | 219-223 |
+| | Direct3D 11, before | 15.49-17.67 M | 15.45-15.51 M | 182-207 |
+| | Direct3D 11, after | 14.71-14.78 M | 14.47 M | 220-222 |
+| Morts_Adventure, held | Direct3D 9 | 6.7-7.6 M | 10.41 M | 393-493 |
+| | Direct3D 11, after | 9.06-9.25 M | 10.85 M | 339-362 |
+
+The extra time was mostly in `source/d3d9on11/` (10.2 % of the held picture's cycles; DXVK's D3D11 frontend was slightly smaller than its D3D9 one). Changes:
+
+1. **Lock**: a lockless fast path (`RecursiveLock`, an atomic owner + depth) and `SetTexture`/`SetStreamSource`/`SetIndices` no longer take it; the glibc mutexes were 2.3 % of cycles.
+2. **Shader variants**: `programs()` scanned all 20 texture slots on every key change (5 180 slot checks a picture); the shadow/fill key bits and `AnyTexture*` are cached per slot, and `D_KEY` is only set when they change.
+3. **Samplers**: separate SRV/sampler dirty masks and a per-slot cache of the sampler inputs; sampler states built/bound went from 1 198 to ~42 a picture (the game calls `SetSamplerState` 146 times).
+4. **SRVs and streams**: `set_targets` clears only bound contiguous SRV runs, SRV binds are batched by contiguous changed slots, `IASetPrimitiveTopology` is cached, and `IASetVertexBuffers` binds only up to the highest used stream (the game uses two of 15).
+5. Remaining costs (documented in RENDERER-NOTES.md): the extra Present blit, 566 `Map(WRITE_DISCARD)` constant-buffer updates a picture (~510 KB), and per-call wrapper/refcount cache misses on ~3 100 resource binds a picture.
+
+Morts_Adventure's playing test was still 20-45 % above Direct3D 9 in cycles in the same runs (its Direct3D 9 baseline is cheaper, the backend's fixed per-call overhead is the same). Checked: `reset11.cpp` with 12 Resets/sizes/MSAA (0 bad, 0 references), Waterhole and WaterCaves with MSAA 4x and TAA+look, no crash and no `not done` lines; all four builds compile. Not re-tested: real Windows, upscalers.
+
 ## Tried and left out
 - `-march=native`: within 2 %.
 - `-O2` for all of the translated code: nothing on top of the hot file. `-Os`: nothing.

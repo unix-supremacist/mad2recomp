@@ -13,3 +13,5 @@
 
 `modules_generated.h`, `d3d9_abi_generated.h`, `native_d3d9_calls_generated.h` and `fmod_untrans_generated.h` were generated once from the DLLs
 and the Direct3D headers.
+
+How the game draws and how the Direct3D 9 hooks and the Direct3D 11 backend work: `docs/RENDERER-NOTES.md`.

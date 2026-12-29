@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Direct3D 11** is faster: its bookkeeping between the game and Direct3D 11 was measured and cut (about 10 % more pictures in our held-picture test of the Watering Hole). How the game draws, how both backends work, why Direct3D 9 is still a little ahead and what is left are in `docs/RENDERER-NOTES.md`
 - New cheat **Unlimited Mangoes**: while it is on, Alex's mangoes are not used up when he throws one, and he can still throw with 0. Works with Fast Mangoes, Super Mangoes, Penguin Projectiles and Mort Projectiles. Collecting mangoes and the Dodgeball game are unchanged. Code: Lion, Lion, Zebra, Zebra, Monkey, Monkey, Lady, Lady; also in Duty Free and the pause menu
 
 ## 1.0 beta 2 rc18

@@ -4,6 +4,8 @@
  *   MAD2_D3D11_DUMP=dir     every shader program as HLSL text     MAD2_D3D11_DEBUG=1   Direct3D's own checks (needs Microsoft's debug layer) */
 #ifndef _WIN32
 #include <dlfcn.h>
+#include <pthread.h>
+#include <sched.h>
 #endif
 #include <windows.h>
 #include <d3d9.h>
@@ -12,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -49,8 +52,36 @@ static const Fmt FORMATS[] = {
 static const Fmt *format_of(UINT f) { for (const Fmt &x : FORMATS) if (x.d3d9 == f) return &x; return nullptr; }
 
 /* ---- Direct3D 11 */
-static ID3D11Device *dev; static ID3D11DeviceContext *ctx; static ID3D11DeviceContext1 *ctx1; static IDXGIFactory1 *factory; static IDXGIAdapter1 *adapter; static std::recursive_mutex big_lock;
-#define LOCK std::lock_guard<std::recursive_mutex> hold(big_lock)
+static ID3D11Device *dev; static ID3D11DeviceContext *ctx; static ID3D11DeviceContext1 *ctx1; static IDXGIFactory1 *factory; static IDXGIAdapter1 *adapter;
+/* Most Direct3D calls come from the game's one thread, thousands a frame. A recursive lock that is one atomic load and a counter on its
+ * own thread (no library call), and only yields to another thread when one really holds it. */
+struct RecursiveLock {
+    std::atomic<uintptr_t> owner{0}; unsigned depth = 0;
+    static uintptr_t me() {
+#ifdef _WIN32
+        return uintptr_t(GetCurrentThreadId());
+#else
+        return uintptr_t(pthread_self());
+#endif
+    }
+    void lock() {
+        const uintptr_t t = me(); if (owner.load(std::memory_order_relaxed) == t) { depth++; return; }
+        uintptr_t z = 0; int n = 0;
+        while (!owner.compare_exchange_weak(z, t, std::memory_order_acquire, std::memory_order_relaxed)) {
+            z = 0;
+#ifdef _WIN32
+            if (++n > 80) { SwitchToThread(); n = 0; }
+#else
+            if (++n > 80) { sched_yield(); n = 0; }
+#endif
+        }
+        depth = 1;
+    }
+    void unlock() { if (--depth) return; owner.store(0, std::memory_order_release); }
+};
+static RecursiveLock big_lock;
+struct LockHold { RecursiveLock &l; explicit LockHold(RecursiveLock &m) : l(m) { l.lock(); } ~LockHold() { l.unlock(); } };
+#define LOCK LockHold hold(big_lock)
 static std::string own_folder() {
 #ifdef _WIN32
     HMODULE m = nullptr; char b[MAX_PATH] = ""; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&own_folder), &m); GetModuleFileNameA(m, b, MAX_PATH); std::string s = b; return s.substr(0, s.find_last_of("\\/") + 1);
