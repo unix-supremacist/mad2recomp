@@ -12,7 +12,7 @@ That was with a scripted pad, not longer than two minutes.
    the app together and signs it itself (`launcher/apk.go`). From the source tree without that folder the Android SDK with NDK is used (`ANDROID_HOME`, or `~/Android/Sdk`).
    The app contains translated code of the game: it is made at home and not given away. `--abi x86_64` makes one for the emulator (needs the SDK; the emulator also runs the ARM one).
 2. The signing key is `android-key.pem` in the launcher's settings folder. Android only updates an app that has the same key: keep the file. With another key the app has to be uninstalled first, **and that deletes the saves**.
-3. Phone: Android 10 or newer, 64-bit ARM, Vulkan 1.3, USB debugging on. **Send app and game** (or `mad2launcher --phone`) installs the app and copies the installed game (the Game folder must be an install made by the
+3. Phone: Android 10 or newer, 64-bit ARM, Vulkan 1.1, USB debugging on. **Send app and game** (or `mad2launcher --phone`) installs the app and copies the installed game (the Game folder must be an install made by the
    launcher), the launcher's game settings, the first game's minigames and the recomp's Lua mods (`mods/` scripts, libraries and assets; not `mods/data`, so each device keeps its own enabled list and mod settings).
    Again = only what changed. It needs Google's `adb` (platform-tools), which is not ours to hand out; the page says where it is found and takes its folder.
    Saved games on the phone are never touched by that, but **uninstalling the app deletes the copied game and the saves** (Android removes the app's folder).
@@ -78,7 +78,7 @@ the screen's shape; changed live in the Settings menu), `MAD2_QUALITY=0|1|2` (Lo
 - **Order of memory accesses.** x86 shows other threads writes in order, ARM does not have to. The game's own `lock` instructions are full barriers, all its critical sections are
   real on ARM (`MAD2_REAL_CS=0` = as on the PC), and the table of Direct3D objects is published in order. Code of the game that relies on plain writes between threads could still
   fail now and then. The emulator translates ARM on an x86 processor and cannot show this. If a phone crashes at random: `MAD2_ONE_CORE=1`; if that cures it, this is the cause.
-- **Graphics driver.** DXVK needs Vulkan 1.3 and texture formats BC1-BC3. Recent Qualcomm Adreno (Snapdragon 8 Gen 1 and later) has the best chances; Mali, Xclipse and PowerVR are open.
+- **Graphics driver.** DXVK needs Vulkan 1.3 and texture formats BC1-BC3; DXVK-Sarek takes over on the others (Vulkan 1.1). Recent Qualcomm Adreno (Snapdragon 8 Gen 1 and later) has the best chances; Mali, Xclipse and PowerVR are open.
 - Speed and memory: 0.9 GB in Waterhole.
 
 What the first real phone needed (all in `dxvk-2.5.3-android.patch`, except the last):

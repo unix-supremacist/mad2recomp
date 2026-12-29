@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.0 beta 2 rc19
 
 - **Direct3D 11** is faster: its bookkeeping between the game and Direct3D 11 was measured and cut (about 10 % more pictures in our held-picture test of the Watering Hole). A second pass caches texture/sampler/stream fields, avoids the virtual texture type lookup, and fixes vertex streams after a state block Apply (the Direct3D 9 backend is still ahead in held and some playing tests; what is left is in `docs/RENDERER-NOTES.md`)
 - **DXVK-Sarek v1.15.0** for graphics cards that have only Vulkan 1.1: Direct3D 9 only, as an additional backend beside DXVK. Linux: launcher row **Renderer**, *DX9 + DXVK-Sarek* (never the default; the others say *DX9 + DXVK*, *DX11 + DXVK* and *Software (slow)*), or `MAD2_DXVK_SAREK=1`; Android: chosen by itself on such phones (or `MAD2_DXVK_SAREK=1|0`). Textures in BC1-BC3 on phones that cannot read them are decoded into RGBA8 when uploaded (the picture is right; this takes more graphics memory). Built from the tag with `tools/android/dxvk-sarek-1.15.0-native.patch`; tested on Linux (title, 12 levels, speed) and on the Redmi Note 8 (title and Waterhole render through Sarek with BC decoding; 12-13 fps at 1560x720, 21-22 fps at 1040x480); the Android manifest now asks for Vulkan 1.1
