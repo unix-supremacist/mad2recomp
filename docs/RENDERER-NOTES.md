@@ -424,8 +424,8 @@ DLLs from the final source.)
   `MAD2_MIRROR=1`, `MAD2_MOTION=...`, `MAD2_WII_CAVES=1`,
   `MAD2_UPSCALER=fsr|xess|dlss|copy`, `MAD2_SM3_STRICT=1`.
 - Build the shipped Linux backend in the Ubuntu 22.04 container
-  (`~/.cache/mad2-d3d11/pod/b.sh`) and copy it to `lib/libd3d9on11.so`; rebuild
-  `~/.cache/mad2-parts/windows/d3d9on11-{x86,x64}.dll` with
+  (as in `tools/ship/build_parts.sh`) and copy it to `lib/libd3d9on11.so`; rebuild
+  `d3d9on11-{x86,x64}.dll` of the package parts with
   `source/d3d9on11/build.sh win32|win64` whenever `source/d3d9on11` changes.
 
 ## Known limits and open ideas
