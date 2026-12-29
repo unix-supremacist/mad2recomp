@@ -14,8 +14,9 @@ import (
 	"time"
 )
 
-// FSR and XeSS: closed files of AMD and Intel that are not part of this project. The player asks for them, and they come from the makers' own pages,
+// FSR, XeSS and DLSS: closed files of AMD, Intel and NVIDIA that are not part of this project. The player asks for them, and they come from the makers' own pages,
 // always the same version, checked against its SHA-256. Only the 64-bit Windows program with our Direct3D 11 can use them (source/d3d9on11/upscale.h).
+// DLSS is not tried on an NVIDIA card here (our test PC has a Radeon).
 type upscalerFile struct {
 	name, url, sum string // sum "" = the licence text, not checked
 	size           int64
@@ -28,6 +29,7 @@ type upscaler struct {
 const (
 	fsrBase  = "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/v2.3.0/"
 	xessBase = "https://raw.githubusercontent.com/intel/xess/v3.0.2/"
+	dlssBase = "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.1/"
 )
 
 var upscalers = []upscaler{
@@ -38,6 +40,9 @@ var upscalers = []upscaler{
 	{"xess", "XeSS", "Intel", "github.com/intel/xess, LICENSE.txt", []upscalerFile{
 		{"XeSS-LICENSE.txt", xessBase + "LICENSE.txt", "", 4194},
 		{"libxess.dll", xessBase + "bin/libxess.dll", "251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7", 77795704}}},
+	{"dlss", "DLSS", "NVIDIA", "github.com/NVIDIA/DLSS, LICENSE.txt", []upscalerFile{
+		{"DLSS-LICENSE.txt", dlssBase + "LICENSE.txt", "", 26620},
+		{"nvngx_dlss.dll", dlssBase + "lib/Windows_x86_64/rel/nvngx_dlss.dll", "3975567b8943c53acce397f2b72380092f84f162d00b0d2c7d08a1025c563983", 58956912}}},
 }
 
 func upscalerDir(root string) string { return filepath.Join(root, "upscalers") }

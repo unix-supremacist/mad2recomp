@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0 beta 2 rc18
+
+- **DLSS** for the 64-bit Windows program with the renderer Direct3D 11: in the launcher's row **Anti-aliasing**, with **Render scale** for the quality. NVIDIA's file is not in the package; the launcher shows whose it is, its size and its licence, and downloads it from NVIDIA's own repository when you press Enter. Without it, without an NVIDIA RTX card or driver, or if it does not start, the game uses TAA and the log says why.
+- DLSS was not tried on an NVIDIA card yet. In our Proton test on a Radeon RX 6600, OptiScaler (test only, not part of the package) took the calls and drew with XeSS: init, feature creation and every picture were accepted. Please report whether DLSS itself draws right on an NVIDIA card, which version the log names, and send `%AppData%\mad2recomp-launcher\last-run.log` if something goes wrong.
+
 ## 1.0 beta 2 rc17
 
 - **FSR and XeSS** for the 64-bit Windows program with the renderer Direct3D 11: in the launcher's row **Anti-aliasing**, with **Render scale** for the quality. AMD's and Intel's files are not in the

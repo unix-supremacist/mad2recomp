@@ -60,7 +60,7 @@ there, so FSR brings no speed on a normal graphics card; it is for weak ones.
   it is the sky's, which goes along with the player. Every draw is compared with the same one in the last picture, and what moved is drawn once more into a picture of motion vectors (characters with both sets of bones, from a
   small float texture; of fur only the outermost shell). Not covered: grass and water, which their shaders move, and particles.
   Tests: `MAD2_MOTION=0` without it, `MAD2_MOTION_VIEW=1` shows the vectors, `=2` the difference to the last picture (black = right), `MAD2_MOTION_LOG=1` counts.
-- FSR (AMD) and XeSS (Intel): only in the 64-bit Windows program with the renderer Direct3D 11, see the last section. DLSS is not in.
+- FSR (AMD), XeSS (Intel) and DLSS (NVIDIA): only in the 64-bit Windows program with the renderer Direct3D 11, see the last section.
 
 ## The Direct3D 11 backend (`source/d3d9on11/`)
 
@@ -75,12 +75,14 @@ of the game and is shipped finished; `tools/ship/build_parts.sh` makes it.
   HLSL texts, `MAD2_D3D11_VKD3D=1` leaves Microsoft's compiler out.
 - Something it cannot do says so once in the log: `mad2-d3d11: not done: ...`.
 
-## FSR and XeSS (64-bit Windows program, renderer Direct3D 11)
-Both makers' libraries want Direct3D 12, so `source/d3d9on11/upscale.h` keeps a second device on the same card, four shared textures and a shared fence. The runtime
+## FSR, XeSS and DLSS (64-bit Windows program, renderer Direct3D 11)
+All three makers' libraries want Direct3D 12, so `source/d3d9on11/upscale.h` keeps a second device on the same card, four shared textures and a shared fence. The runtime
 (`source/runtime/native_upscale.h`) hands over the picture, its depth, the motion of what moved by itself and the matrix from this picture to the last; the upscaler takes the place of TAA and FSR 1.
 If anything is missing or fails, the game uses TAA (and FSR 1) and the log says why.
-- The libraries are not part of this project. The launcher downloads them from AMD's and Intel's own repositories when the player asks for it (fixed version, checked by SHA-256) into `upscalers/`.
+- The libraries are not part of this project. The launcher downloads them from AMD's, Intel's and NVIDIA's own repositories when the player asks for it (fixed version, checked by SHA-256) into `upscalers/`; the maker's licence text is saved beside the file.
 - Which FSR draws is up to AMD's library and the card; the log names it (`upscaler: FSR 3.1.5, 640x360 -> 1280x720` on a Radeon RX 6600 in Proton). XeSS is not tied to Intel cards (tried on the same Radeon).
-- `MAD2_UPSCALER=fsr|xess`, `MAD2_UPSCALER_DIR`. Tests: `MAD2_UPSCALER=copy` with `MAD2_UPSCALER_CHECK=1` (through Direct3D 12 and back, counts wrong pixels), `MAD2_UPSCALER_VIEW=1` (motion vectors),
+- **DLSS** uses the same four pictures. `source/d3d9on11/dlss_ngx.h` has our own small declarations of the NGX calls and loads the driver's NGX core (`nvngx.dll`) the way NVIDIA's loader does; NVIDIA's headers, static library and DLL are not in this tree. The feature library `nvngx_dlss.dll` is loaded by NGX core from the `upscalers/` path list, never from beside the program. Setup: project id with the custom engine, capability query, feature with low-resolution motion vectors and auto exposure (8-bit colour, depth not inverted); motion scale is the render size, jitter is in render pixels, reset on history loss. Requires an NVIDIA RTX card and driver NGX; without them it falls back to TAA with one log line.
+- DLSS is **not tried on an NVIDIA card yet** (our test PC has a Radeon RX 6600). In Proton, with OptiScaler (test only, not shipped) taking the NGX calls and drawing with XeSS, our init, capability query, feature creation and per-picture evaluation were accepted and the picture came out; that only shows the calls are accepted, not DLSS itself. Fixed version: 310.9.1, SHA-256 3975567b8943c53acce397f2b72380092f84f162d00b0d2c7d08a1025c563983 (58,956,912 bytes), from github.com/NVIDIA/DLSS. NVIDIA's licence: use only inside an application, terms passed on, never under an open source licence, and NVIDIA must be told before a commercial release.
+- `MAD2_UPSCALER=fsr|xess|dlss`, `MAD2_UPSCALER_DIR`. Tests: `MAD2_UPSCALER=copy` with `MAD2_UPSCALER_CHECK=1` (through Direct3D 12 and back, counts wrong pixels), `MAD2_UPSCALER_VIEW=1` (motion vectors),
   `MAD2_UPSCALER_FLIP=1|2|3` and `MAD2_UPSCALER_BACKWARDS=1` (wrong on purpose: has to look worse).
 - Tried in Proton only, not on a real Windows PC.

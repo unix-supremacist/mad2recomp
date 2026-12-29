@@ -47,7 +47,7 @@ func TestUpscalerDownload(t *testing.T) {
 // the real files, only when asked for: MAD2_TEST_NET=1
 func TestUpscalerReal(t *testing.T) {
 	if os.Getenv("MAD2_TEST_NET") == "" {
-		t.Skip("MAD2_TEST_NET=1 loads about 107 MB")
+		t.Skip("MAD2_TEST_NET=1 loads about 166 MB")
 	}
 	for _, s := range upscalers {
 		if err := s.get(t.TempDir(), http.DefaultClient, func(int, string) {}, func() bool { return false }); err != nil {

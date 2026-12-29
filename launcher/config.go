@@ -45,7 +45,7 @@ type Config struct {
 	Tick60      bool   `json:"tick60"`           // up to rc5: 60 of them
 	Patch       bool   `json:"patch"`            // apply the patch packs in <root>/patches into the private override dir
 	HudWide     bool   `json:"hud_wide"`         // widescreen HUD: true = widen the 2D canvas, false = stretch it (vanilla)
-	AA          string `json:"anti_aliasing"`    // MAD2_AA: "", fxaa, taa, msaa2, msaa4, msaa8; Windows also fsr, xess (upscalers.go)
+	AA          string `json:"anti_aliasing"`    // MAD2_AA: "", fxaa, taa, msaa2, msaa4, msaa8; Windows also fsr, xess, dlss (upscalers.go)
 	Scale       int    `json:"render_scale"`     // percent of the resolution the world is drawn at; 0 = 100
 	Shaders     bool   `json:"shaders"`          // the recomp's own look; only with quality High
 	Shadows     int    `json:"shadow_map"`       // MAD2_SHADOW_RES: size of the characters' shadow map

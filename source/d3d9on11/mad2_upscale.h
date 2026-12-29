@@ -2,7 +2,7 @@
 #pragma once
 typedef struct Mad2Upscale {
     unsigned size;                          /* of this struct */
-    unsigned kind;                          /* 1 = FSR (AMD's library decides which version the card gets), 2 = XeSS, 9 = none: the picture goes through Direct3D 12 and back, for tests */
+    unsigned kind;                          /* 1 = FSR (AMD's library decides which version the card gets), 2 = XeSS, 3 = DLSS, 9 = none: the picture goes through Direct3D 12 and back, for tests */
     void *color, *depth, *moved;            /* IDirect3DTexture9: the picture, its INTZ depth, the vectors of what moved by itself (old place minus new one, white = did not) or null */
     void *out;                              /* IDirect3DSurface9 of w x h, a render target */
     unsigned rw, rh, w, h;

@@ -74,7 +74,7 @@ static void gfx_settings(void) {
         else if (!strcmp(e, "taa")) mad2_gfx.taa = 1;
         if (mad2_gfx.msaa < 2 || mad2_gfx.msaa > 16) mad2_gfx.msaa = 0;
     }
-    if ((e = getenv("MAD2_UPSCALER")) && *e) { mad2_gfx.up = !strcmp(e, "fsr") ? 1 : !strcmp(e, "xess") ? 2 : !strcmp(e, "copy") ? 9 : 0; if (mad2_gfx.up) mad2_gfx.taa = 1, mad2_gfx.msaa = mad2_gfx.fxaa = 0; }
+    if ((e = getenv("MAD2_UPSCALER")) && *e) { mad2_gfx.up = !strcmp(e, "fsr") ? 1 : !strcmp(e, "xess") ? 2 : !strcmp(e, "dlss") ? 3 : !strcmp(e, "copy") ? 9 : 0; if (mad2_gfx.up) mad2_gfx.taa = 1, mad2_gfx.msaa = mad2_gfx.fxaa = 0; }
     if ((e = getenv("MAD2_RENDER_SCALE")) && atof(e) >= 0.25 && atof(e) <= 3) mad2_gfx.scale = (float)atof(e);
     if (fabsf(mad2_gfx.scale - 1) < 0.01f) mad2_gfx.scale = 1;
     if (mad2_gfx.scale > 1) mad2_gfx.up = 0;

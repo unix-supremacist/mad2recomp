@@ -1,5 +1,5 @@
-/* FSR, XeSS: the upscaler takes the place of TAA and FSR 1. It lives in our Direct3D 11 library (source/d3d9on11/upscale.h), and only in the 64-bit one for Windows; without it, or if it cannot,
- * the picture goes the usual way. MAD2_UPSCALER=fsr|xess|copy (copy: through Direct3D 12 and back, a test), MAD2_UPSCALER_DIR, MAD2_UPSCALER_VIEW=1 shows the motion vectors. */
+/* FSR, XeSS, DLSS: the upscaler takes the place of TAA and FSR 1. It lives in our Direct3D 11 library (source/d3d9on11/upscale.h), and only in the 64-bit one for Windows; without it, or if it cannot,
+ * the picture goes the usual way. MAD2_UPSCALER=fsr|xess|dlss|copy (copy: through Direct3D 12 and back, a test), MAD2_UPSCALER_DIR, MAD2_UPSCALER_VIEW=1 shows the motion vectors. */
 #include "../d3d9on11/mad2_upscale.h"
 static char up_name[48];      /* what draws now, for the menu; empty = nothing */
 #if defined(_WIN32) && defined(MAD2_HOST64)
