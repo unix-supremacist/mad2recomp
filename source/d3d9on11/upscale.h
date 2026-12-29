@@ -7,6 +7,7 @@
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include "mad2_upscale.h"
+#include "dlss_ngx.h"
 #include "../third_party/include/ffx/api/include/dx12/ffx_api_dx12.h"
 #include "../third_party/include/ffx/upscalers/include/ffx_upscale.h"
 /* the part of Intel's interface that is used (XeSS 1.x to 3.x) */
@@ -20,6 +21,7 @@ struct Upscaler {
     enum { COLOR, MOTION, DEPTH, RESULT, N }; ID3D11Texture2D *t11[N] = {}; ID3D12Resource *t12[N] = {}; ID3D11RenderTargetView *rtv[3] = {}; ID3D11ShaderResourceView *srv[N] = {}; UINT rw = 0, rh = 0, w = 0, h = 0, kind = 0; std::unique_ptr<Program> prepare; ID3D11Buffer *cbuf = nullptr; std::string name; bool failed[10] = {};
     HMODULE amd = nullptr; PfnFfxCreateContext fcreate = nullptr; PfnFfxDestroyContext fdestroy = nullptr; PfnFfxDispatch fdispatch = nullptr; PfnFfxQuery fquery = nullptr; ffxContext fsr = nullptr;
     HMODULE intel = nullptr; void *xess = nullptr; int32_t (*xcreate)(ID3D12Device *, void **) = nullptr, (*xinit)(void *, const XessInit *) = nullptr, (*xexecute)(void *, ID3D12GraphicsCommandList *, const XessExecute *) = nullptr, (*xdestroy)(void *) = nullptr, (*xversion)(XessVersion *) = nullptr, (*xvelocity)(void *, float, float) = nullptr;
+    Ngx ngx; std::string reason;
 
     static bool ok(HRESULT r, const char *what) { if (SUCCEEDED(r)) return true; SAY("upscaler: %s: %08x", what, unsigned(r)); return false; }
 #define TRY(x) if (!ok(x, #x)) return false
@@ -31,7 +33,19 @@ struct Upscaler {
     }
     void wait(UINT64 v) { if (f12->GetCompletedValue() < v) { f12->SetEventOnCompletion(v, event); WaitForSingleObject(event, 2000); } }
     void idle() { if (state > 0 && queue) { ctx->Flush(); queue->Signal(f12, ++value); wait(value); } }
-    void drop_all() { idle(); if (fsr && fdestroy) fdestroy(&fsr, nullptr); fsr = nullptr; if (xess && xdestroy) xdestroy(xess); xess = nullptr; for (auto &x : rtv) drop(x); for (auto &x : srv) drop(x); for (auto &x : t12) drop(x); for (auto &x : t11) drop(x); rw = 0; }
+    void dlss_done() {
+        D3D11_QUERY_DESC q = { D3D11_QUERY_EVENT, 0 }; ID3D11Query *e = nullptr;
+        if (dev && ctx && SUCCEEDED(dev->CreateQuery(&q, &e))) { ctx->End(e); ctx->Flush(); for (int i = 0; i < 2000 && ctx->GetData(e, nullptr, 0, 0) == S_FALSE; i++) Sleep(1); e->Release(); }
+        else if (ctx) ctx->Flush();
+    }
+    void drop_all() {
+        idle();
+        if (ngx.handle && ngx.release_feature) { dlss_done(); ngx.release_feature(ngx.handle); ngx.handle = nullptr; }
+        if (ngx.params) { if (ngx.params_owned && ngx.destroy_parameters) ngx.destroy_parameters(ngx.params); ngx.params = nullptr; ngx.params_owned = false; }
+        if (ngx.started) { if (ngx.shutdown1) { uint32_t left = 0; ngx.shutdown1(dev, &left); } ngx.started = false; }
+        if (fsr && fdestroy) fdestroy(&fsr, nullptr); fsr = nullptr; if (xess && xdestroy) xdestroy(xess); xess = nullptr;
+        for (auto &x : rtv) drop(x); for (auto &x : srv) drop(x); for (auto &x : t12) drop(x); for (auto &x : t11) drop(x); rw = 0;
+    }
     bool pictures(const Mad2Upscale &u) {
         drop_all(); static const DXGI_FORMAT F[N] = { DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R8G8B8A8_UNORM };
         for (int i = 0; i < N; i++) { D3D11_TEXTURE2D_DESC d = { i == RESULT ? u.w : u.rw, i == RESULT ? u.h : u.rh, 1, 1, F[i], { 1, 0 }, D3D11_USAGE_DEFAULT, UINT(D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | (i == RESULT ? D3D11_BIND_UNORDERED_ACCESS : 0)), 0, D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE }; TRY(dev->CreateTexture2D(&d, nullptr, &t11[i]));
@@ -52,6 +66,73 @@ struct Upscaler {
         if (!intel) { if (!(intel = load("libxess.dll"))) return false; sym(intel, "xessD3D12CreateContext", xcreate); sym(intel, "xessD3D12Init", xinit); sym(intel, "xessD3D12Execute", xexecute); sym(intel, "xessDestroyContext", xdestroy); sym(intel, "xessGetVersion", xversion); sym(intel, "xessSetVelocityScale", xvelocity); } if (!xcreate || !xinit || !xexecute || !xdestroy || !xversion || !xvelocity) return false;
         int32_t r = xcreate(d12, &xess); if (r < 0) { SAY("upscaler: XeSS does not run on this card (%d)", int(r)); xess = nullptr; return false; } const float s = float(u.w) / float(u.rw); XessInit i = {}; i.out = { w, h }; i.quality = s > 2.6f ? 100 : s > 1.85f ? 101 : s > 1.6f ? 102 : s > 1.4f ? 103 : s > 1.15f ? 104 : 106; i.flags = 1 << 6 /* the colours are 0..1 */;
         r = xinit(xess, &i); if (r < 0) { SAY("upscaler: XeSS did not start (%d)", int(r)); return false; } xvelocity(xess, float(u.rw), float(u.rh)); XessVersion v = {}; xversion(&v); char n[40]; snprintf(n, sizeof n, "XeSS %d.%d.%d", v.major, v.minor, v.patch); name = n; return true;
+    }
+    const char *start_dlss(const Mad2Upscale &u) {
+        const char *d = getenv("MAD2_UPSCALER_DIR"); char fullA[MAX_PATH] = {}; wchar_t fullW[MAX_PATH] = {};
+        const std::string s = std::string(d && *d ? d : "upscalers") + "\\nvngx_dlss.dll";
+        if (!GetFullPathNameA(s.c_str(), MAX_PATH, fullA, nullptr)) return "the upscalers folder path is not valid";
+        if (!MultiByteToWideChar(CP_ACP, 0, fullA, -1, fullW, MAX_PATH)) return "the nvngx_dlss.dll path cannot be read";
+        const DWORD attr = GetFileAttributesW(fullW);
+        if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) return "nvngx_dlss.dll is not in the upscalers folder";
+        std::wstring wfull(fullW); const size_t at = wfull.find_last_of(L"\\/"); if (at == std::wstring::npos) return "the nvngx_dlss.dll path has no folder";
+        const std::wstring wdir = wfull.substr(0, at);
+        NgxLuid luid = {}; if (adapter) { DXGI_ADAPTER_DESC1 ad = {}; adapter->GetDesc1(&ad); luid.low = ad.AdapterLuid.LowPart; luid.high = ad.AdapterLuid.HighPart; }
+        if (const char *why = ngx_open(ngx, luid)) return why;
+        if (!ngx.started) {
+            wchar_t tmp[MAX_PATH] = {}; if (!GetTempPathW(MAX_PATH, tmp) || !tmp[0]) return "there is no temporary folder for NGX";
+            const std::wstring data = std::wstring(tmp) + L"mad2recomp-ngx"; CreateDirectoryW(data.c_str(), nullptr);
+            const wchar_t *paths[1] = { wdir.c_str() }; NgxFeatureCommonInfo info = {}; info.paths.path = paths; info.paths.length = 1;
+            static const char pid[] = "6d616432-7265-636f-6d70-726f6a656374";
+            const NgxResult r = ngx.init_project ? ngx.init_project(pid, NGX_ENGINE_CUSTOM, "1.0", data.c_str(), dev, NGX_VERSION_API, &info)
+                                                 : ngx.init_project_with(pid, NGX_ENGINE_CUSTOM, "1.0", data.c_str(), dev, &info, NGX_VERSION_API);
+            if (ngx_failed(r)) { char b[96]; snprintf(b, sizeof b, "NGX did not start (result 0x%08x)", unsigned(r)); reason = b; return reason.c_str(); }
+            ngx.started = true;
+        }
+        if (!ngx.params) {
+            NgxResult r = ngx.get_capability(&ngx.params);
+            if (ngx_failed(r) || !ngx.params) {
+                ngx.params = nullptr;
+                if (ngx.get_parameters) { r = ngx.get_parameters(&ngx.params); if (!ngx_failed(r) && ngx.params) ngx.params_owned = false; }
+            } else ngx.params_owned = true;
+            if (ngx_failed(r) || !ngx.params) { char b[96]; snprintf(b, sizeof b, "NGX gave no parameters (result 0x%08x)", unsigned(r)); reason = b; return reason.c_str(); }
+            int32_t available = 0, allowed = 0;
+            r = ngx.params->get("SuperSampling.Available", &available);
+            if (ngx_failed(r) || !available) return "this card or driver does not offer DLSS";
+            r = ngx.params->get("SuperSampling.FeatureInitResult", &allowed);
+            if (ngx_failed(r) || !allowed) return "DLSS is not allowed for this application";
+        }
+        const float ratio = float(w) / float(rw ? rw : 1);
+        const int32_t quality = ratio > 2.5f ? NGX_QUALITY_ULTRA_PERF : ratio > 1.8f ? NGX_QUALITY_MAX_PERF : ratio > 1.6f ? NGX_QUALITY_BALANCED : ratio > 1.15f ? NGX_QUALITY_MAX_QUALITY : NGX_QUALITY_DLAA;
+        ngx.params->set("Width", uint32_t(rw)); ngx.params->set("Height", uint32_t(rh));
+        ngx.params->set("OutWidth", uint32_t(w)); ngx.params->set("OutHeight", uint32_t(h));
+        ngx.params->set("PerfQualityValue", quality);
+        ngx.params->set("DLSS.Feature.Create.Flags", int32_t(NGX_FLAG_LOW_RES_MV | NGX_FLAG_AUTO_EXPOSURE));
+        ngx.params->set("DLSS.Enable.Output.Subrects", int32_t(0));
+        static const char *const zeros[] = { "DLSS.Input.Color.Subrect.Base.X", "DLSS.Input.Color.Subrect.Base.Y", "DLSS.Input.Depth.Subrect.Base.X", "DLSS.Input.Depth.Subrect.Base.Y", "DLSS.Input.MV.Subrect.Base.X", "DLSS.Input.MV.Subrect.Base.Y", "DLSS.Input.Translucency.Subrect.Base.X", "DLSS.Input.Translucency.Subrect.Base.Y", "DLSS.Input.Bias.Current.Color.Subrect.Base.X", "DLSS.Input.Bias.Current.Color.Subrect.Base.Y", "DLSS.Output.Subrect.Base.X", "DLSS.Output.Subrect.Base.Y" };
+        for (const char *n : zeros) ngx.params->set(n, uint32_t(0));
+        ngx.params->set("DLSS.Indicator.Invert.X.Axis", int32_t(0)); ngx.params->set("DLSS.Indicator.Invert.Y.Axis", int32_t(0));
+        ngx.params->set("TonemapperType", uint32_t(0));
+        NgxResult r = ngx.create_feature(ctx, NGX_FEATURE_SUPERSAMPLING, ngx.params, &ngx.handle);
+        if (ngx_failed(r) || !ngx.handle) { char b[96]; snprintf(b, sizeof b, "DLSS feature could not be created (result 0x%08x)", unsigned(r)); reason = b; ngx.handle = nullptr; return reason.c_str(); }
+        name = "DLSS"; return nullptr;
+    }
+    bool dlss_picture(const Mad2Upscale &u) {
+        if (!ngx.params || !ngx.handle) { reason = "DLSS has no feature"; return false; }
+        NgxParameter *p = ngx.params;
+        p->set("Color", static_cast<ID3D11Resource *>(t11[COLOR]));
+        p->set("Output", static_cast<ID3D11Resource *>(t11[RESULT]));
+        p->set("Depth", static_cast<ID3D11Resource *>(t11[DEPTH]));
+        p->set("MotionVectors", static_cast<ID3D11Resource *>(t11[MOTION]));
+        p->set("Jitter.Offset.X", float(u.jx)); p->set("Jitter.Offset.Y", float(u.jy));
+        p->set("Reset", int32_t(u.reset ? 1 : 0));
+        p->set("MV.Scale.X", float(rw)); p->set("MV.Scale.Y", float(rh));
+        p->set("DLSS.Pre.Exposure", 1.0f); p->set("DLSS.Exposure.Scale", 1.0f);
+        p->set("DLSS.Render.Subrect.Dimensions.Width", uint32_t(rw)); p->set("DLSS.Render.Subrect.Dimensions.Height", uint32_t(rh));
+        p->set("FrameTimeDeltaInMsec", float(u.ms));
+        p->set("Sharpness", 0.0f);
+        const NgxResult r = ngx.evaluate(ctx, ngx.handle, p, nullptr);
+        if (ngx_failed(r)) { char b[96]; snprintf(b, sizeof b, "DLSS refused the picture (result 0x%08x)", unsigned(r)); reason = b; return false; }
+        return true;
     }
     /* the game's picture, the way each point went, and the depth as the libraries want them */
     bool inputs(Device *d, const Mad2Upscale &u) {
@@ -76,16 +157,29 @@ struct Upscaler {
         size_t wrong = 0, lit = 0; for (size_t i = 0; i < a.size(); i++) { wrong += rgb(a[i], fa) != rgb(b[i], fb); lit += rgb(a[i], fa) != 0; } n++; bad += wrong != 0; dark += lit < a.size() / 4; if (n % 100 == 0 || (wrong && bad < 5)) SAY("upscaler check: %u pictures, %u with wrong pixels, %u mostly black; this one %u wrong of %u (formats %d, %d)", n, bad, dark, unsigned(wrong), unsigned(a.size()), int(fa), int(fb));
     }
     const char *run(Device *d, const Mad2Upscale &u) {
-        if (u.kind > 9 || failed[u.kind]) return nullptr; auto no = [&]() -> const char * { failed[u.kind] = true; world_bias = 0; SAY("upscaler: not possible, the game takes its own way"); d->forget(); return nullptr; };
-        if (!start()) return no(); if (rw != u.rw || rh != u.rh || w != u.w || h != u.h || kind != u.kind) { if (!pictures(u)) return no(); name = "copy"; if (u.kind == 1 ? !start_fsr() : u.kind == 2 ? !start_xess(u) : false) { drop_all(); return no(); } SAY("upscaler: %s, %ux%u -> %ux%u", name.c_str(), rw, rh, w, h); }
-        world_w = rw; world_h = rh; world_bias = kind == 9 ? 0.f : std::log2(float(rw) / float(w)); if (!inputs(d, u)) return no(); ctx->Flush(); c4->Signal(f11, ++value); c4->Flush(); queue->Wait(f12, value); turn = (turn + 1) % 3; wait(used[turn]); alloc[turn]->Reset(); list->Reset(alloc[turn], nullptr);
+        if (u.kind > 9 || failed[u.kind]) return nullptr;
+        auto no = [&](const char *what = nullptr) -> const char * { failed[u.kind] = true; world_bias = 0; if (what) SAY("upscaler: %s", what); else SAY("upscaler: not possible, the game takes its own way"); d->forget(); return nullptr; };
+        if (!start()) return no(); if (rw != u.rw || rh != u.rh || w != u.w || h != u.h || kind != u.kind) {
+            if (!pictures(u)) return no(); name = "copy";
+            if (u.kind == 3) {
+                if (const char *why = start_dlss(u)) { reason = std::string("DLSS not possible: ") + why + "; the game takes its own way"; drop_all(); return no(reason.c_str()); }
+            } else if (u.kind == 1 ? !start_fsr() : u.kind == 2 ? !start_xess(u) : false) { drop_all(); return no(); }
+            SAY("upscaler: %s, %ux%u -> %ux%u", name.c_str(), rw, rh, w, h);
+        }
+        world_w = rw; world_h = rh; world_bias = kind == 9 ? 0.f : std::log2(float(rw) / float(w)); if (!inputs(d, u)) return no();
+        auto *o = static_cast<Surface *>(static_cast<IDirect3DSurface9 *>(u.out)); ID3D11RenderTargetView *to = nullptr; Device::Pass pass = { { -1, 1, 1, -1 }, { 0, 0, 1, 1 }, {} };
+        if (u.kind == 3) {
+            if (!dlss_picture(u)) { reason = std::string("DLSS not possible: ") + reason + "; the game takes its own way"; drop_all(); return no(reason.c_str()); }
+            to = o->img->target(o->s); if (!to) return no(); d->blit(to, nullptr, u.view ? srv[COLOR] : srv[RESULT], pass, u.view != 0, o->w(), o->h()); return name.c_str();
+        }
+        ctx->Flush(); c4->Signal(f11, ++value); c4->Flush(); queue->Wait(f12, value); turn = (turn + 1) % 3; wait(used[turn]); alloc[turn]->Reset(); list->Reset(alloc[turn], nullptr);
         const bool copy = u.kind == 9; D3D12_RESOURCE_BARRIER b[N] = {}; for (int i = 0; i < N; i++) { b[i].Transition.pResource = t12[i]; b[i].Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON; b[i].Transition.StateAfter = i == RESULT ? (copy ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_UNORDERED_ACCESS) : copy ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE; } list->ResourceBarrier(N, b); int code = 0;
         if (u.kind == 1) { ffxDispatchDescUpscale x = {}; x.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE; x.commandList = list; x.color = ffxApiGetResourceDX12(t12[COLOR]); x.depth = ffxApiGetResourceDX12(t12[DEPTH]); x.motionVectors = ffxApiGetResourceDX12(t12[MOTION]); x.output = ffxApiGetResourceDX12(t12[RESULT], FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
             x.jitterOffset = { u.jx, u.jy }; x.motionVectorScale = { float(rw), float(rh) }; x.renderSize = { rw, rh }; x.upscaleSize = { w, h }; x.frameTimeDelta = u.ms; x.preExposure = 1; x.reset = u.reset != 0; x.cameraNear = u.nearz; x.cameraFar = u.farz; x.cameraFovAngleVertical = u.fov; x.viewSpaceToMetersFactor = 1; x.flags = FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB; code = int(fdispatch(&fsr, &x.header)); }
         else if (u.kind == 2) { XessExecute x = {}; x.color = t12[COLOR]; x.velocity = t12[MOTION]; x.depth = t12[DEPTH]; x.output = t12[RESULT]; x.jx = u.jx; x.jy = u.jy; x.exposure_scale = 1; x.reset = u.reset; x.w = rw; x.h = rh; code = xexecute(xess, list, &x); if (code > 0) code = 0; }
         else { D3D12_TEXTURE_COPY_LOCATION to = {}, from = {}; to.pResource = t12[RESULT]; from.pResource = t12[COLOR]; D3D12_BOX box = { 0, 0, 0, std::min(rw, w), std::min(rh, h), 1 }; list->CopyTextureRegion(&to, 0, 0, 0, &from, &box); }
         for (auto &x : b) std::swap(x.Transition.StateBefore, x.Transition.StateAfter); list->ResourceBarrier(N, b); list->Close(); ID3D12CommandList *l = list; queue->ExecuteCommandLists(1, &l); queue->Signal(f12, ++value); used[turn] = value; c4->Wait(f11, value); if (code) { SAY("upscaler: %s refused the picture (%d)", name.c_str(), code); return no(); }
-        auto *o = static_cast<Surface *>(static_cast<IDirect3DSurface9 *>(u.out)); ID3D11RenderTargetView *to = o->img->target(o->s); if (!to) return no(); Device::Pass p = { { -1, 1, 1, -1 }, { 0, 0, 1, 1 }, {} }; d->blit(to, nullptr, u.view ? srv[COLOR] : srv[RESULT], p, u.view != 0, o->w(), o->h()); if (copy && getenv("MAD2_UPSCALER_CHECK")) { check(any(static_cast<IDirect3DBaseTexture9 *>(u.color))->img->res, o->img->res); d->forget(); } return name.c_str();
+        to = o->img->target(o->s); if (!to) return no(); d->blit(to, nullptr, u.view ? srv[COLOR] : srv[RESULT], pass, u.view != 0, o->w(), o->h()); if (copy && getenv("MAD2_UPSCALER_CHECK")) { check(any(static_cast<IDirect3DBaseTexture9 *>(u.color))->img->res, o->img->res); d->forget(); } return name.c_str();
     }
 #undef TRY
 };
