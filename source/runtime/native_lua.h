@@ -2192,9 +2192,13 @@ static void mad2_lua_init(void) {
     const char *md = getenv("MAD2_MODS_DIR");
     if (md && *md) snprintf(g_lua.mods_dir, sizeof g_lua.mods_dir, "%s", md);
     else {
+#ifdef MAD2_UWP
+        snprintf(g_lua.mods_dir, sizeof g_lua.mods_dir, "%s", "mods");
+#else
         char cwd[900];
         if (getcwd(cwd, sizeof cwd)) snprintf(g_lua.mods_dir, sizeof g_lua.mods_dir, "%s/mods", cwd);
         else snprintf(g_lua.mods_dir, sizeof g_lua.mods_dir, "%s", "mods");
+#endif
     }
     snprintf(g_lua.data_dir, sizeof g_lua.data_dir, "%s/data", g_lua.mods_dir);
     mkdir(g_lua.mods_dir, 0755);

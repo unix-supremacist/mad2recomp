@@ -25,6 +25,21 @@
 #define MAD2_WIN32PC 1
 #endif
 
+#ifdef MAD2_UWP
+/* UWP: only the ...FromApp memory calls are in WindowsApp.lib.  No code is made at
+ * run time (the translated code is already host machine code), so the executable
+ * page restriction of VirtualAllocFromApp/VirtualProtectFromApp is fine. */
+extern int mad2_uwp_local_folder(char *out, size_t n);
+extern HMODULE mad2_uwp_load_a(const char *name);
+extern HMODULE mad2_uwp_load_w(const wchar_t *name);
+#define VirtualAlloc VirtualAllocFromApp
+#define VirtualProtect VirtualProtectFromApp
+#define LoadLibraryA(n) mad2_uwp_load_a(n)
+#define LoadLibraryW(n) mad2_uwp_load_w(n)
+#define LoadLibraryExA(n, h, f) mad2_uwp_load_a(n)
+#define LoadLibraryExW(n, h, f) mad2_uwp_load_w(n)
+#endif
+
 /* ---- signals (no-op: the Linux build uses them for diagnostics only) ---- */
 typedef struct { int si_signo; void *si_addr; } siginfo_t;
 typedef int mad2_sigset_t;
@@ -154,8 +169,12 @@ static LONG CALLBACK mad2_win_veh(PEXCEPTION_POINTERS ep) {
         code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_PRIV_INSTRUCTION) return EXCEPTION_CONTINUE_SEARCH;
     CONTEXT *c = ep->ContextRecord;
     HMODULE mod = NULL; char name[260] = "?";
+#ifndef MAD2_UWP
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)MAD2_PC_OF(c), &mod);
     if (mod) GetModuleFileNameA(mod, name, sizeof name);
+#else
+    GetModuleFileNameA(NULL, name, sizeof name);
+#endif
 #ifndef MAD2_WIN32PC
     fprintf(stderr, "\nmad2-runtime: CRASH code=%08lx at rip=%p, %llx from the start of (%s) fault_addr=%p(%s) thread=%lu\n  rax=%llx rbx=%llx rcx=%llx rdx=%llx rsi=%llx rdi=%llx rbp=%llx rsp=%llx r8=%llx r9=%llx\n",
             code, (void *)c->Rip, c->Rip - (DWORD64)mod, name, (void *)(ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0),
@@ -171,10 +190,15 @@ static LONG CALLBACK mad2_win_veh(PEXCEPTION_POINTERS ep) {
     fflush(stderr);
     return EXCEPTION_CONTINUE_SEARCH;
 }
+#ifdef MAD2_UWP
+__attribute__((constructor)) static void mad2_win_crash_init(void) { SetUnhandledExceptionFilter((LPTOP_LEVEL_EXCEPTION_FILTER)mad2_win_veh); }
+#else
 __attribute__((constructor)) static void mad2_win_crash_init(void) { AddVectoredExceptionHandler(1, mad2_win_veh); }
+#endif
 
 /* MAD2_HANG_ALARM=<secs>: the Windows stand-in for the Linux SIGALRM backtrace. After N seconds every thread is suspended
  * and its eip plus the code-looking words on its stack are printed (resolve with i686-w64-mingw32-addr2line / nm). */
+#ifndef MAD2_UWP
 #include <tlhelp32.h>
 static DWORD WINAPI mad2_win_hang_thread(LPVOID arg) {
     Sleep((DWORD)(uintptr_t)arg * 1000);
@@ -209,11 +233,13 @@ static DWORD WINAPI mad2_win_hang_thread(LPVOID arg) {
     }
     return 0;
 }
+#endif
 #ifndef setenv
 static int setenv(const char *k, const char *v, int overwrite) { if (!overwrite && getenv(k)) return 0; return _putenv_s(k, v); }
 #endif
 /* Does this d3d9.dll work here? DXVK ends the whole program when no graphics card has what it needs (an exception nobody catches), so a second
  * process of this program tries it first: with MAD2_D3D_PROBE set it only makes the object, asks how many cards it knows, and ends. */
+#ifndef MAD2_UWP
 static void mad2_win_probe_abort(int sig) { (void)sig; TerminateProcess(GetCurrentProcess(), 3); }
 __attribute__((constructor(101))) static void mad2_win_d3d_probe(void) {
     char lib[MAX_PATH];
@@ -232,7 +258,11 @@ __attribute__((constructor(101))) static void mad2_win_d3d_probe(void) {
     UINT cards = o ? ((UINT (WINAPI *)(void *))(*(void ***)o)[4])(o) : 0;       /* IDirect3D9::GetAdapterCount */
     TerminateProcess(GetCurrentProcess(), cards ? 0 : 2);
 }
+#endif
 static int mad2_win_d3d_works(const char *lib) {
+#ifdef MAD2_UWP
+    (void)lib; return 1;                                            /* no second process in UWP */
+#else
     char exe[MAX_PATH]; STARTUPINFOA si = { sizeof si }; PROCESS_INFORMATION pi; DWORD code = 1;
     if (!GetModuleFileNameA(NULL, exe, sizeof exe)) return 1;
     SetEnvironmentVariableA("MAD2_D3D_PROBE", lib);
@@ -244,6 +274,7 @@ static int mad2_win_d3d_works(const char *lib) {
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     if (code) fprintf(stderr, "mad2-native-d3d: trying %s gave code %lu\n", lib, (unsigned long)code);
     return code == 0;
+#endif
 }
 
 /* Windows has no run.sh: apply the same defaults it exports (never overriding what the caller already set) and make the
@@ -258,6 +289,11 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     if (!sl) return;
     int retail = strstr(sl, "retail") != NULL;
     *sl = 0;
+#ifdef MAD2_UWP
+    if (!mad2_uwp_local_folder(root, sizeof root) || !root[0]) snprintf(root, sizeof root, ".");
+    for (char *q = root; *q; q++) if (*q == '\\') *q = '/';
+    (void)b;
+#else
     snprintf(root, sizeof root, "%s", exe);
     char *up = strrchr(root, '/');
     if (up && (!strcasecmp(up, "/bin") || !strcasecmp(up, "/bin64"))) *up = 0; else snprintf(root, sizeof root, "%s", exe);
@@ -273,6 +309,7 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
         while (l > 3 && n[l - 1] == '/') n[--l] = 0;
         _putenv_s(k, n); i = -1;                               /* (the list may have moved; what is changed has no '\\' left) */
     }
+#endif
 #define D(k, v) setenv(k, v, 0)
     snprintf(b, sizeof b, "%s/game", root);                 D("MAD2_GAME_DIR", b);
     snprintf(b, sizeof b, "%s/Mad2Demo.exe", root);         D("MAD2_EXE_IMAGE", b);
@@ -289,7 +326,9 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
 static void mad2_win_atexit(void) { fprintf(stderr, "mad2-runtime: process exiting (atexit) tid=%lu\n", GetCurrentThreadId()); fflush(stderr); }
 __attribute__((constructor)) static void mad2_win_hang_init(void) {
     atexit(mad2_win_atexit);
+#ifndef MAD2_UWP
     const char *h = getenv("MAD2_HANG_ALARM");
     if (h && atoi(h) > 0) CreateThread(NULL, 0, mad2_win_hang_thread, (LPVOID)(uintptr_t)atoi(h), 0, NULL);
+#endif
 }
 #endif

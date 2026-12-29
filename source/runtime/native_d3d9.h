@@ -970,10 +970,14 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
     if (kind == 1) {
         static int fast_ok = -1;
         if (fast_ok < 0) {
+#ifdef MAD2_UWP
+            fast_ok = 0;      /* no environ in UWP; diagnostics stay on */
+#else
             extern char **environ;
             fast_ok = !getenv("MAD2_NO_D3D_FASTLANE");
             for (char **e = environ; fast_ok && *e; ++e)
                 if ((!strncmp(*e, "MAD2_D3D_", 9) && strncmp(*e, "MAD2_D3D_DUMP_BB", 16)) /* pictures of finished frames: the tests must see what the player sees */ || !strncmp(*e, "MAD2_DBG", 8)) fast_ok = 0;
+#endif
         }
         mad2_dq_device(self, vt, fast_ok);
         if (fast_ok) switch (slot) {

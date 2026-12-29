@@ -15,9 +15,11 @@ static void mad2_pc(void) {
     char *s = cpu; while (*s == ' ') s++; for (size_t n = strlen(s); n && s[n - 1] == ' '; ) s[--n] = 0;
 #ifdef _WIN32
     SYSTEM_INFO si; GetSystemInfo(&si); SYSTEM_POWER_STATUS ps; int bat = GetSystemPowerStatus(&ps) && !(ps.BatteryFlag & 128);           /* 128 = there is none */
+#ifndef MAD2_UWP
     /* no saving of power on this program, and the fine clock it asks for (Windows 11 takes it away from programs it thinks unimportant) */
     struct { ULONG version, mask, state; } pt = { 1, 1 | 4, 0 }; union { FARPROC p; BOOL (WINAPI *f)(HANDLE, int, void *, DWORD); } set = { GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetProcessInformation") };
     if (set.p && !set.f(GetCurrentProcess(), 4 /* ProcessPowerThrottling */, &pt, sizeof pt)) { pt.mask = 1; set.f(GetCurrentProcess(), 4, &pt, sizeof pt); }          /* (Windows 10 knows only the first) */
+#endif
     fprintf(stderr, "mad2-pc: %s, %u threads%s\n", s, (unsigned)si.dwNumberOfProcessors, !bat ? "" : ps.ACLineStatus == 0 ? ", on BATTERY (slower)" : ", a laptop on mains");
 #else
     fprintf(stderr, "mad2-pc: %s, %ld threads\n", s, sysconf(_SC_NPROCESSORS_ONLN));

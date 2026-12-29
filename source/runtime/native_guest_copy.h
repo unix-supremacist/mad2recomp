@@ -71,6 +71,28 @@ static inline ngc_result ngc_copy(uintptr_t base, uint32_t guest, void *buffer, 
     }
     if (!len) return r;
 #ifdef _WIN32
+#ifdef MAD2_UWP
+    /* UWP forbids ReadProcessMemory/WriteProcessMemory.  Check each committed page
+     * with VirtualQuery (allowed) and copy directly; a bad page fails like a short
+     * read instead of faulting. */
+    {
+        size_t done = 0; int bad = 0;
+        while (done < len) {
+            MEMORY_BASIC_INFORMATION m;
+            void *p = (void *)(addr + done);
+            size_t chunk = len - done;
+            if (!VirtualQuery((LPCVOID)p, &m, sizeof m) || m.State != MEM_COMMIT ||
+                (m.Protect & (PAGE_NOACCESS | PAGE_GUARD))) { bad = 1; break; }
+            size_t avail = (size_t)((char *)m.BaseAddress + m.RegionSize - (char *)p);
+            if (avail < chunk) chunk = avail;
+            if (write) memcpy((char *)p, (const char *)buffer + done, chunk);
+            else memcpy((char *)buffer + done, (const char *)p, chunk);
+            done += chunk;
+        }
+        if (bad) { if (done) n = (long)done; else { errno = EFAULT; n = -1; } }
+        else n = (long)len;
+    }
+#else
     /* ReadProcessMemory/WriteProcessMemory on ourselves: an unmapped range fails (or copies a prefix) instead of faulting. */
     {
         SIZE_T got = 0;
@@ -79,6 +101,7 @@ static inline ngc_result ngc_copy(uintptr_t base, uint32_t guest, void *buffer, 
         n = (!ok && !got) ? -1 : (long)got;
         if (n < 0) errno = EFAULT;
     }
+#endif
 #else
     local.iov_base = buffer; local.iov_len = len;
     remote.iov_base = (void *)addr; remote.iov_len = len;

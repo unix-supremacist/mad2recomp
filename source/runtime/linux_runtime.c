@@ -3986,7 +3986,11 @@ static void imported(XCtx *c, unsigned i) {
         return;
     }
     if (!strcasecmp(s->name, "GetCurrentProcessId")) {
+#ifdef MAD2_UWP
+        c->eax = (u32)GetCurrentProcessId();
+#else
         c->eax = (u32)getpid();
+#endif
         pop_args(c, 0);
         return;
     }
