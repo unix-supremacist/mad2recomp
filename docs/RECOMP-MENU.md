@@ -24,7 +24,7 @@ and hosts the Lua mod pages dynamically. The **Mods** page toggles mods live
 | `mods/lib/level.lua` | Shared Lua library: current-level tracking from generic `file_open` events (loaded with `require("level")`) |
 | `mods/lib/effects.lua` | Shared Lua library: reusable effect registry/timer used by the Chaos Mode (`require("effects").new()`) |
 | `source/runtime/native_settings.h` | The phone's **Settings** page (`MAD2_SETTINGS_FILE`, writes `my-settings.txt`): game quality Low/Medium/High, live picture height, upscaling, anti-aliasing, shaders, shadows, distances, frame cap, touch controls |
-| `source/runtime/native_touch.h` | Touch screen controls: left walking stick, whole free screen as a mouse trackpad for the camera, buttons; fingers in the menu |
+| `source/runtime/native_touch.h` | Touch screen controls: left walking stick, whole free screen as a mouse trackpad for the camera (or the old right camera stick with `MAD2_TOUCH_CAMERA_STICK=1`), buttons; fingers in the menu |
 | `source/runtime/native_d3d9.h` | Calls the overlay from the D3D9 dispatcher (`CreateDevice`, `Reset`, `EndScene`); exposes `mad2_d3d_dedupe_reset()` for the state cache |
 | `source/runtime/linux_runtime.c` | Includes `native_menu.h`; blocks game input while the menu is open |
 | `source/runtime/native_widescreen.h` | Hooks stay installed even with `MAD2_WIDESCREEN=0` so the menu can toggle widescreen live |
@@ -62,7 +62,7 @@ Built-in C pages:
 
 - **Settings** (when `MAD2_SETTINGS_FILE` is set, on the phone): Game quality Low/Medium/High (`MAD2_QUALITY`; saves and starts the level again so
   its shaders link anew, on the title the next level uses it), Lines of the picture (`MAD2_ANDROID_LINES`, live picture resize and device reset),
-  FSR upscaling, anti-aliasing, Shaders, Shadows, distances, Water Caves, frame cap and touch controls (shown, size, solidity; live).
+  FSR upscaling, anti-aliasing, Shaders, Shadows, distances, Water Caves, frame cap and touch controls (shown, size, solidity, classic camera stick; live).
 - **Graphics** — live `MAD2_WIDESCREEN` switch (Hor+ FOV + HUD canvas),
   unstretched HUD canvas, vertical FOV scale, aspect override (0 = window),
   shadow-pass alpha-test fix (`MAD2_SHADOW_FIX` equivalent), depth format

@@ -1,7 +1,7 @@
 /* native_settings.h - the page "Settings" of the recomp menu, for devices without the launcher (Android): what the launcher offers on a PC.
  * There when MAD2_SETTINGS_FILE names a file (on the phone my-settings.txt): NAME=value lines, the same names as everywhere. A choice is written at once; most of
  * them count from the next start, those marked `now` at once:
- *   1 = touch controls (size, solidity, shown), 2 = live picture size (picture height, like resizing the window on a PC), 3 = game quality (Low/Medium/High). */
+ *   1 = touch controls (size, solidity, shown, camera stick), 2 = live picture size (picture height, like resizing the window on a PC), 3 = game quality (Low/Medium/High). */
 #ifndef MAD2_NATIVE_SETTINGS_H
 #define MAD2_NATIVE_SETTINGS_H
 static int mad2_door_restart_level(void);      /* native_doors.h, later in this file */
@@ -25,6 +25,7 @@ static const struct Mad2Setting mad2_settings[] = {
     { "Shown", "MAD2_TOUCH", "auto|1|0", "Without a controller|Always|Never", 0, 1 },
     { "Size", "MAD2_TOUCH_SIZE", "70|80|90|100|110|120|130", "70 %|80 %|90 %|100 %|110 %|120 %|130 %", 3, 1 },
     { "How solid", "MAD2_TOUCH_ALPHA", "15|30|45|60|80|100", "15 %|30 %|45 %|60 %|80 %|100 %", 2, 1 },
+    { "Classic camera stick", "MAD2_TOUCH_CAMERA_STICK", "0|1", "Off|On", 0, 1 },
 };
 static int mad2_settings_on(void) { const char *f = (getenv)("MAD2_SETTINGS_FILE"); return f && *f; }
 /* part i of a|b|c; its length in *n */
