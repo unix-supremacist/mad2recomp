@@ -148,6 +148,27 @@ func phoneSettings(env []string) (text string, push [][2]string) {
 	return "# written by the launcher (--phone); your own lines go into my-settings.txt next to this file, which wins\n" + strings.Join(out, "\n") + "\n", push
 }
 
+// modFiles lists the recomp's Lua mods for the phone, without mods/data: that holds each device's own enabled list and mod settings.
+func modFiles(root string) ([][2]string, error) {
+	dir := modsDir(root)
+	l, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out [][2]string
+	for _, e := range l {
+		n := e.Name()
+		if n == "data" || strings.HasPrefix(n, ".") {
+			continue
+		}
+		out = append(out, [2]string{filepath.Join(dir, n), "mods/" + n})
+	}
+	return out, nil
+}
+
 // listFiles adds src (a file or a folder, links followed) to the files for each folder of the phone; a file keeps its name.
 func listFiles(src, dst string, batch map[string][]string) error {
 	st, err := os.Stat(src)
@@ -232,6 +253,11 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 	for _, m := range man.Modules {
 		push = append(push, [2]string{filepath.Join(root, "input", "recomp-retail", m.File), "input/recomp-retail/" + m.File})
 	}
+	mods, err := modFiles(root)
+	if err != nil {
+		return err
+	}
+	push = append(push, mods...)
 	list, err := os.ReadDir(gd)
 	if err != nil {
 		return err
@@ -287,7 +313,7 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 		}
 	}
 	// adb keeps the PC's file rights; the app is another user than adb
-	for _, d := range []string{"game", "input", "override", "extra", "settings.txt", "my-settings.txt", "saves"} { // saves: copied there by hand
+	for _, d := range []string{"game", "input", "override", "extra", "mods", "settings.txt", "my-settings.txt", "saves"} { // saves: copied there by hand
 		_ = run("shell", "chmod", "-R", "a+rwX", phoneFiles+"/"+d)
 	}
 	progress(100, "ready: start Mad2 Recomp on the phone")

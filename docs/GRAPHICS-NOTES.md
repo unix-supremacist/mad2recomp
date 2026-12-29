@@ -6,8 +6,9 @@ backends are described in [RENDERER-NOTES.md](RENDERER-NOTES.md).
 Launcher rows *Anti-aliasing*, *Render scale*, *Shaders*. Code: `source/runtime/native_gfx.h`; shaders: `tools/gfx/post.hlsl`,
 compiled into `source/runtime/native_gfx_shaders.h` by `tools/gfx/build.sh` (needs only the bundled vkd3d).
 
-| Launcher | Variable | What it does |
+| Launcher / Settings | Variable | What it does |
 |---|---|---|
+| Quality (also phone Settings) | `MAD2_QUALITY` = 0 / 1 / 2 (or `VideoQuality` in `alchemy.xml`) | the game's Low/Medium/High; High also allows the look shaders; a change in the menu saves and reloads the level for new shaders |
 | Anti-aliasing | `MAD2_AA=fxaa / taa / msaa2 / msaa4 / msaa8` | MSAA also smooths leaves and grass (alpha to coverage) |
 | Render scale | `MAD2_RENDER_SCALE=0.5 .. ` | below 1: FSR 1 (EASU + RCAS); above 1: supersampling |
 | Shaders (only with Quality High) | `MAD2_LOOK=1` | bloom, outlines, vibrance, contrast, vignette |

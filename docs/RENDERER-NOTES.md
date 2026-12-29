@@ -454,8 +454,9 @@ Vulkan 1.1 (Redmi Note 8: Adreno 610, Vulkan 1.1.87) use **DXVK-Sarek v1.15.0**
 instead, from its tag only, Direct3D 9 only. It stays an additional choice:
 DXVK remains the default on Linux and Android; Sarek is picked automatically on
 Android when the driver's highest device API version is below 1.3, and on Linux
-the launcher row **Renderer** offers *GPU, DXVK-Sarek* (never the default),
-`MAD2_DXVK_SAREK=1` does the same, and `MAD2_DXVK_LIB` still names any library.
+the launcher row **Renderer** offers *DX9 + DXVK-Sarek* (never the default; the
+other Linux choices are *DX9 + DXVK* (default), *DX11 + DXVK* and *Software
+(slow)*), `MAD2_DXVK_SAREK=1` does the same, and `MAD2_DXVK_LIB` still names any library.
 `MAD2_DXVK_SAREK=0` forces DXVK; the Android log prints `mad2-android: Vulkan
 x.y -> DXVK-Sarek|DXVK`.
 

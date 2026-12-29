@@ -13,19 +13,23 @@ That was with a scripted pad, not longer than two minutes.
    The app contains translated code of the game: it is made at home and not given away. `--abi x86_64` makes one for the emulator (needs the SDK; the emulator also runs the ARM one).
 2. The signing key is `android-key.pem` in the launcher's settings folder. Android only updates an app that has the same key: keep the file. With another key the app has to be uninstalled first, **and that deletes the saves**.
 3. Phone: Android 10 or newer, 64-bit ARM, Vulkan 1.3, USB debugging on. **Send app and game** (or `mad2launcher --phone`) installs the app and copies the installed game (the Game folder must be an install made by the
-   launcher), the launcher's game settings and the first game's minigames. Again = only what changed. It needs Google's `adb` (platform-tools), which is not ours to hand out; the page says where it is found and takes its folder.
+   launcher), the launcher's game settings, the first game's minigames and the recomp's Lua mods (`mods/` scripts, libraries and assets; not `mods/data`, so each device keeps its own enabled list and mod settings).
+   Again = only what changed. It needs Google's `adb` (platform-tools), which is not ours to hand out; the page says where it is found and takes its folder.
    Saved games on the phone are never touched by that, but **uninstalling the app deletes the copied game and the saves** (Android removes the app's folder).
 
 ## Playing without a controller
-Touch controls (`source/runtime/native_touch.h`): the left part of the screen is a stick that appears where the thumb lands, the free right part turns the camera the same way; A B X Y, LB, D-pad, Start. LT, RT and RB are left out because
+Touch controls (`source/runtime/native_touch.h`): the left part of the screen is a stick that appears where the thumb lands for walking; the rest of the screen is one big trackpad, like a Steam Controller's. Dragging a finger there
+moves the game's mouse by the same distance (the camera handler; a left stick may be held at the same time), not a second stick. A B X Y, LB, D-pad, Start are always there. LT, RT and RB are left out because
 the game has no use for them (only the cheat Free Camera and the debug camera, LT + RT + A, need a controller). **SEL** opens the achievements, **MENU** the recomp menu; tap and drag work in both, "Back to the game", "Close" or the phone's
-Back leave them. The controls hide while a controller is used and come back with a touch.
-**MENU, page Settings** (`native_settings.h`) has what the launcher offers on a PC. It writes `my-settings.txt` at once; what is about the picture counts from the next start, the touch controls change immediately.
+Back leave them; while the menu is open fingers work the menu and not the camera trackpad. The controls hide while a controller is used and come back with a touch.
+**MENU, page Settings** (`native_settings.h`) has what the launcher offers on a PC. It writes `my-settings.txt` at once. **Game quality** (Low/Medium/High, `MAD2_QUALITY`) takes effect when the running level starts again (the level is saved and
+reloaded like in the game's own video options; on the title the next level uses it). **Lines of the picture** (resolution, `MAD2_ANDROID_LINES`) updates live: the engine makes its picture at the new height and resets the device, the same way a
+window resize does on a PC. The other picture options (upscaling, anti-aliasing, shaders, shadows, distances) count from the next start; the touch controls change immediately.
 On a PC: `MAD2_TOUCH=1` shows the controls, `MAD2_TOUCH_SIZE` (percent), `MAD2_TOUCH_ALPHA` (percent), `MAD2_TOUCH_SCRIPT` plays fingers for tests, `MAD2_SETTINGS_FILE=file` shows the page.
 
 On the phone everything is in `Android/data/recomp.mad2/files`: `game/`, `override/`, `extra/`, `saves/`, `mods/`, `mad2.log`, `settings.txt` (written by the launcher,
 NAME=value, the runtime's usual names) and `my-settings.txt` (yours, wins). Useful there: `MAD2_ANDROID_LINES=1080` (height of the picture, 720 unless set; the width follows
-the screen's shape), `MAD2_RENDER_SCALE`, `MAD2_AA`, `MAD2_ONE_CORE=1` (test, see below), `DXVK_LOG_PATH`, `DXVK_NO_ROBUSTNESS2=1`.
+the screen's shape; changed live in the Settings menu), `MAD2_QUALITY=0|1|2` (Low/Medium/High), `MAD2_RENDER_SCALE`, `MAD2_AA`, `MAD2_ONE_CORE=1` (test, see below), `DXVK_LOG_PATH`, `DXVK_NO_ROBUSTNESS2=1`.
 
 ## How it works
 - **64-bit runtime.** Android on new phones runs only 64-bit programs. `linux_runtime64.c` is the same runtime with `MAD2_HOST64` (`native_host64.h`): the game's 4 GB of
@@ -72,4 +76,6 @@ Measuring: the manifest allows Android's profiler (`profileable`): `adb shell si
 
 ## Tested and not tested
 In the emulator with real touches (rc15): the opening movies and skipping them, title, a new game with its save, pause page, achievements, Settings, first scene of Waterhole. Fingers for walking, camera and jumping: on the PC with `MAD2_TOUCH_SCRIPT`.
-Not yet: touch and the app made with the launcher's own compiler on a real phone, a real controller, long play.
+2026-12-29, emulator x86_64 and PC: Launcher **Send** deploys the Lua mods (16 listed on the phone; an existing `mods/data/enabled_mods.txt` is left unchanged); **Game quality** and live **Lines of the picture**
+(rendered backbuffer 1600x720 -> 2000x900); real adb swipe on the right side generated mouse deltas (the old right stick did not); Sarek forced with BC decode on the title and menu.
+Not yet with this build: the Redmi Note 8 (not connected when it was built), a real controller, long play.

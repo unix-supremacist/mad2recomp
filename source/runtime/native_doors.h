@@ -70,6 +70,21 @@ static void dl_request(u32 to, int by) {      /* "Change Level" refers to `to` n
 
 void mad2_door_set(u32 to) { dl_request(to, 1); }      /* ScriptInfoLib.doors.edit */
 
+/* The recomp menu's Game quality setting: like the game's own VideoOptions_PC.ai, save and start the running level again so the
+ * shaders are linked for the new quality. On the title (or before a level is loaded) nothing restarts; the next level uses it. */
+static int mad2_door_restart_level(void) {
+    if (!mad2_door_var || !dl.ll) return 0;
+    u32 l = rd32(dl.ll + 0x24); if (!l) return 0;
+    char n[64] = "", t[64] = ""; dl_text(l, n, sizeof n);
+    if (!n[0] || !strncasecmp(n, "title", 5)) return 0;
+    u32 cur = rd32(mad2_door_var);
+    if (cur) { dl_text(cur, t, sizeof t); fprintf(stderr, "mad2-doors: level change to %s pending, quality waits\n", t[0] ? t : "?"); return 0; }
+    u32 sr = dl_var("Savegame Request");
+    if (sr) wr32(sr + 0x24, 1); dl_again = 1;
+    fprintf(stderr, "mad2-doors: quality changed, %s starts again\n", n);
+    return 1;
+}
+
 #define DL_MAXO 2048
 static struct dl_ob { u32 a; char script[48], name[64]; float o[16]; int group, stands; u32 way; } *dl_ob; static u32 dl_wayat;      /* where an ActorInfo has its list of waypoints */ static int dl_on; static char dl_want[24][48]; static int dl_wg[24], dl_wn;
 static void dl_gather(u32 a) {

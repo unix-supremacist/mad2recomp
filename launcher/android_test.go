@@ -18,6 +18,33 @@ func TestPhoneSettings(t *testing.T) {
 	}
 }
 
+func TestModFiles(t *testing.T) {
+	t.Setenv("MAD2_MODS_DIR", "")
+	root := t.TempDir()
+	for _, n := range []string{"mods/a.lua", "mods/lib/level.lua", "mods/assets/pic.bmp", "mods/data/enabled_mods.txt"} {
+		if err := writeIfChanged(filepath.Join(root, filepath.FromSlash(n)), []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := modFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		filepath.Join(root, "mods/a.lua"):  "mods/a.lua",
+		filepath.Join(root, "mods/lib"):    "mods/lib",
+		filepath.Join(root, "mods/assets"): "mods/assets",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("modFiles = %v", got)
+	}
+	for _, p := range got {
+		if want[p[0]] != p[1] {
+			t.Errorf("modFiles entry = %v, want %q", p, want[p[0]])
+		}
+	}
+}
+
 func TestNewest(t *testing.T) {
 	d := t.TempDir()
 	for _, n := range []string{"9.0.0", "36.1.0", "36.0.0", "35.0.1"} {

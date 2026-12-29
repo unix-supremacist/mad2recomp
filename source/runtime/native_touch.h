@@ -1,13 +1,15 @@
 /* native_touch.h - a controller drawn on a touch screen (phones, tablets).
- * SDL reports the fingers (0..1 across the window). Left side: a stick that appears where the thumb lands. Right side: the same for the camera, and the
- * buttons. The result is mixed into player 1's controller (mad2_xi_worker), so the game, its button pictures and the mods see an ordinary pad.
+ * SDL reports the fingers (0..1 across the window). Left side: a stick that appears where the thumb lands for walking. The rest of the screen is one
+ * big trackpad, like a Steam Controller's: dragging a finger moves the game's mouse (the camera handler) by the same distance. The buttons are always there.
+ * The stick and buttons are mixed into player 1's controller (mad2_xi_worker), so the game, its button pictures and the mods see an ordinary pad; the
+ * trackpad goes into the mouse state machine (mad2_mouse_poll_locked in linux_runtime.c).
  * While the recomp menu is open the fingers work the menu instead: tap = click, up and down = scroll, sideways = drag (sliders).
  *   MAD2_TOUCH=auto|1|0     auto (Android): there until a real controller is used, back with the next touch; 1: always; 0 (PC): never
  *   MAD2_TOUCH_SIZE=100     percent     MAD2_TOUCH_ALPHA=45  how solid it is, percent
  *   MAD2_TOUCH_SCRIPT       tests: ms+length=x,y[>x,y];... with x and y from 0 to 1 */
 #ifndef MAD2_NATIVE_TOUCH_H
 #define MAD2_NATIVE_TOUCH_H
-enum { TC_MENU = 100, TC_LSTICK, TC_RSTICK };
+enum { TC_MENU = 100, TC_LSTICK, TC_TRACKPAD };
 struct Mad2TouchKey { const char *name; float ax, dx, ay, dy, r; int what; };      /* place: ax, ay = which edge (0 left/top, 1 right/bottom); dx, dy, r in units of the size */
 static const struct Mad2TouchKey mad2_touch_keys[] = {      /* the ones the game uses (as in mods/input_display.lua; not LT, RT, RB), and SEL for the achievements */
     { "A", 1, -.24f, 1, -.135f, .068f, 0x1000 }, { "B", 1, -.115f, 1, -.26f, .068f, 0x2000 }, { "X", 1, -.365f, 1, -.26f, .068f, 0x4000 }, { "Y", 1, -.24f, 1, -.385f, .068f, 0x8000 },
@@ -17,7 +19,7 @@ static const struct Mad2TouchKey mad2_touch_keys[] = {      /* the ones the game
 #define MAD2_TOUCH_NKEYS (int)(sizeof mad2_touch_keys / sizeof *mad2_touch_keys)
 #define MAD2_TOUCH_STICK .15f
 struct Mad2Finger { u64 id; int used, what, menu; float x, y, x0, y0; };      /* what: a key + 1, or a stick; menu: 1 not decided, 2 drags, 3 scrolls */
-static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready, screen, mouse; float w, h; struct { float x, y; int n; } tap; long long hold[MAD2_TOUCH_NKEYS]; int nudge; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
+static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready, screen, mouse; float w, h, mdx, mdy; struct { float x, y; int n; } tap; long long hold[MAD2_TOUCH_NKEYS]; int nudge; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
 
 static long long mad2_touch_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000LL + t.tv_nsec / 1000000; }
 static float mad2_touch_unit(void) { float u = g_touch.w * .5625f < g_touch.h ? g_touch.w * .5625f : g_touch.h; return u * g_touch.size / 100.f; }
@@ -43,6 +45,12 @@ static void mad2_touch_init(void) {
     if (hint && g_touch.screen) hint("SDL_TOUCH_MOUSE_EVENTS", "0"), hint("SDL_ANDROID_TRAP_BACK_BUTTON", "1");      /* else every touch would also move the game's mouse */
 }
 static int mad2_touch_screen(void) { return g_touch.ready && g_touch.screen; }
+/* Finger motion of the trackpad since the last mouse poll, in picture pixels; 1 = touch controls are on. */
+static int mad2_touch_mouse(float *dx, float *dy) {
+    int on; pthread_mutex_lock(&g_touch.mu); on = g_touch.ready && g_touch.mode;
+    if (on && !g_menu.open) { *dx = g_touch.mdx; *dy = g_touch.mdy; } else *dx = *dy = 0;
+    g_touch.mdx = g_touch.mdy = 0; pthread_mutex_unlock(&g_touch.mu); return on;
+}
 static int mad2_touch_hit(float x, float y) {      /* the nearest key within reach of a thumb, + 1 */
     int best = 0; float bd = 1.35f; for (int i = 0; i < MAD2_TOUCH_NKEYS; i++) { float kx, ky, r; mad2_touch_place(&mad2_touch_keys[i], &kx, &ky, &r); float d = hypotf(x - kx, y - ky) / r; if (d < bd) bd = d, best = i + 1; }
     return best;
@@ -60,13 +68,19 @@ static void mad2_touch_finger(u64 id, int kind, float x, float y) {      /* kind
     x *= g_touch.w; y *= g_touch.h; const float u = mad2_touch_unit();
     if (kind == 0) {
         memset(f, 0, sizeof *f); f->id = id; f->used = 1; f->x = f->x0 = x; f->y = f->y0 = y;
-        if (g_menu.open) { f->menu = 1; goto out; }
+        if (g_menu.open) { f->menu = 1; g_touch.mdx = g_touch.mdy = 0; goto out; }
         if (!g_touch.mode) goto out;      /* switched off: only the menu */
         if (!g_touch.shown) { g_touch.shown = 1; goto out; }      /* the first touch only brings the controls */
         f->what = mad2_touch_hit(x, y);
         if (f->what && mad2_touch_keys[f->what - 1].what == TC_MENU) { if (g_menu.enabled == 1) g_menu.toggle_pending = 1; f->what = 0; goto out; }
         if (f->what) g_touch.hold[f->what - 1] = mad2_touch_ms() + 80;      /* a tap can be shorter than the time between two looks at the controller */
-        if (!f->what) { f->what = x < g_touch.w * .45f ? TC_LSTICK : TC_RSTICK; for (int i = 0; i < 10; i++) if (&g_touch.f[i] != f && g_touch.f[i].used && g_touch.f[i].what == f->what) f->what = 0; }
+        if (!f->what) {
+            /* Left side (while free): the walking stick. Everywhere else, or any extra finger: the trackpad. */
+            int left = x < g_touch.w * .45f;
+            for (int i = 0; left && i < 10; i++) if (&g_touch.f[i] != f && g_touch.f[i].used && g_touch.f[i].what == TC_LSTICK) left = 0;
+            f->what = left ? TC_LSTICK : TC_TRACKPAD;
+            if (!left) for (int i = 0; i < 10; i++) if (&g_touch.f[i] != f && g_touch.f[i].used && g_touch.f[i].what == TC_TRACKPAD) { f->what = 0; break; }
+        }
     } else if (f->menu) {
         if (!g_menu.open) { if (kind == 2) f->used = 0; goto out; }
         if (f->menu == 1 && hypotf(x - f->x0, y - f->y0) > .035f * u) { f->menu = fabsf(x - f->x0) > fabsf(y - f->y0) ? 2 : 3; if (f->menu == 2) mad2_touch_menu_btn(f->x0, f->y0, 1); else mad2_touch_menu_btn(f->x0, f->y0, -1); }
@@ -75,9 +89,10 @@ static void mad2_touch_finger(u64 id, int kind, float x, float y) {      /* kind
         if (f->menu == 1 && kind == 2) { mad2_touch_menu_btn(f->x0, f->y0, 1); g_touch.tap.x = f->x0; g_touch.tap.y = f->y0; g_touch.tap.n = 2; }      /* let go two pictures later: Nuklear counts a click by picture */
         f->x = x; f->y = y;
     } else {
-        f->x = x; f->y = y;
-        if (f->what && f->what < TC_MENU) { int k = mad2_touch_hit(x, y); if (k && mad2_touch_keys[k - 1].what != TC_MENU) f->what = k; }      /* a thumb slides from button to button */
-        else if (f->what) { float dx = x - f->x0, dy = y - f->y0, d = hypotf(dx, dy), m = MAD2_TOUCH_STICK * u * 1.25f; if (d > m) { f->x0 += dx * (1 - m / d); f->y0 += dy * (1 - m / d); } }      /* the stick comes along */
+        float px = f->x, py = f->y; f->x = x; f->y = y;
+        if (f->what == TC_TRACKPAD) { if (!g_menu.open && g_touch.mode) { g_touch.mdx += x - px; g_touch.mdy += y - py; } }
+        else if (f->what && f->what < TC_MENU) { int k = mad2_touch_hit(x, y); if (k && mad2_touch_keys[k - 1].what != TC_MENU) f->what = k; }      /* a thumb slides from button to button */
+        else if (f->what == TC_LSTICK) { float dx = x - f->x0, dy = y - f->y0, d = hypotf(dx, dy), m = MAD2_TOUCH_STICK * u * 1.25f; if (d > m) { f->x0 += dx * (1 - m / d); f->y0 += dy * (1 - m / d); } }      /* the stick comes along */
     }
     if (kind == 2) f->used = 0;
 out:
@@ -109,8 +124,9 @@ static int mad2_touch_pad(u16 *mask, s16 *ax, int pad_used) {
     if (!g_touch.mode) return 0;
     mad2_touch_script(); int any = 0; pthread_mutex_lock(&g_touch.mu); const float full = MAD2_TOUCH_STICK * mad2_touch_unit();
     for (int i = 0; i < 10; i++) { const struct Mad2Finger *f = &g_touch.f[i]; if (!f->used || !f->what) continue; any = 1;
-        if (f->what >= TC_LSTICK) { float x = (f->x - f->x0) / full, y = (f->y - f->y0) / full, d = hypotf(x, y); if (d > 1) x /= d, y /= d; if (d < .12f) x = y = 0;
-            int o = f->what == TC_RSTICK ? 2 : 0; ax[o] = (s16)(x * 32767); ax[o + 1] = (s16)(y * 32767); continue; }
+        if (f->what == TC_LSTICK) { float x = (f->x - f->x0) / full, y = (f->y - f->y0) / full, d = hypotf(x, y); if (d > 1) x /= d, y /= d; if (d < .12f) x = y = 0;
+            ax[0] = (s16)(x * 32767); ax[1] = (s16)(y * 32767); continue; }
+        if (f->what == TC_TRACKPAD) continue;
         *mask |= (u16)mad2_touch_keys[f->what - 1].what; }
     {   long long now = mad2_touch_ms(); for (int i = 0; i < MAD2_TOUCH_NKEYS; i++) if (g_touch.hold[i] > now) any = 1, *mask |= (u16)mad2_touch_keys[i].what; }
     if (any || (g_touch.mode == 2 && g_touch.shown)) mad2_kb_used = 0;
@@ -138,8 +154,8 @@ static void mad2_touch_draw(u32 dev, u32 w, u32 h) {
         u32 c = i < 4 ? colour[i] : 0xffffff; mad2_touch_circle(dev, x, y, r, .9f, (held ? a : a / 3) << 24 | (held ? c : 0x101418), (a + (255 - a) / 3) << 24 | c);
         if (font) { float s = r * (strlen(k->name) > 2 ? .043f : .10f), tw = strlen(k->name) * 8 * s; mad2_lua_text_raw(dev, x - tw / 2, y - 6 * s, k->name, (a + (255 - a) / 2) << 24 | c, s, 0); }
     }
-    int left = 0; for (int j = 0; j < 10; j++) if (f[j].used && (f[j].what == TC_LSTICK || f[j].what == TC_RSTICK)) { const float R = MAD2_TOUCH_STICK * u; float dx = f[j].x - f[j].x0, dy = f[j].y - f[j].y0, d = hypotf(dx, dy); if (d > R) dx *= R / d, dy *= R / d;
-        if (f[j].what == TC_LSTICK) left = 1; mad2_touch_circle(dev, f[j].x0, f[j].y0, R, .95f, 0, a << 24 | 0xffffff); mad2_touch_circle(dev, f[j].x0 + dx, f[j].y0 + dy, .065f * u, .85f, a << 24 | 0xffffff, a << 24 | 0xffffff); }
+    int left = 0; for (int j = 0; j < 10; j++) if (f[j].used && f[j].what == TC_LSTICK) { const float R = MAD2_TOUCH_STICK * u; float dx = f[j].x - f[j].x0, dy = f[j].y - f[j].y0, d = hypotf(dx, dy); if (d > R) dx *= R / d, dy *= R / d;
+        left = 1; mad2_touch_circle(dev, f[j].x0, f[j].y0, R, .95f, 0, a << 24 | 0xffffff); mad2_touch_circle(dev, f[j].x0 + dx, f[j].y0 + dy, .065f * u, .85f, a << 24 | 0xffffff, a << 24 | 0xffffff); }
     if (!left) { mad2_touch_circle(dev, .26f * u, h - .26f * u, MAD2_TOUCH_STICK * u, .95f, 0, (a / 2) << 24 | 0xffffff); mad2_touch_circle(dev, .26f * u, h - .26f * u, .065f * u, .85f, (a / 3) << 24 | 0xffffff, (a / 2) << 24 | 0xffffff); }
     mad2_lua_end_hud(dev, &st);
 }
