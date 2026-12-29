@@ -131,6 +131,8 @@ struct Upscaler {
         p->set("FrameTimeDeltaInMsec", float(u.ms));
         p->set("Sharpness", 0.0f);
         const NgxResult r = ngx.evaluate(ctx, ngx.handle, p, nullptr);
+        /* whatever it left bound for compute goes: a picture that is still written to cannot be read by the copy that follows */
+        ID3D11UnorderedAccessView *nu[8] = {}; ID3D11ShaderResourceView *ns[16] = {}; ctx->CSSetUnorderedAccessViews(0, 8, nu, nullptr); ctx->CSSetShaderResources(0, 16, ns); ctx->CSSetShader(nullptr, nullptr, 0);
         if (ngx_failed(r)) { char b[96]; snprintf(b, sizeof b, "DLSS refused the picture (result 0x%08x)", unsigned(r)); reason = b; return false; }
         return true;
     }
@@ -162,7 +164,7 @@ struct Upscaler {
         if (!start()) return no(); if (rw != u.rw || rh != u.rh || w != u.w || h != u.h || kind != u.kind) {
             if (!pictures(u)) return no(); name = "copy";
             if (u.kind == 3) {
-                if (const char *why = start_dlss(u)) { reason = std::string("DLSS not possible: ") + why + "; the game takes its own way"; drop_all(); return no(reason.c_str()); }
+                const char *why = start_dlss(u); d->forget(); if (why) { reason = std::string("DLSS not possible: ") + why + "; the game takes its own way"; drop_all(); return no(reason.c_str()); }
             } else if (u.kind == 1 ? !start_fsr() : u.kind == 2 ? !start_xess(u) : false) { drop_all(); return no(); }
             SAY("upscaler: %s, %ux%u -> %ux%u", name.c_str(), rw, rh, w, h);
         }
@@ -170,7 +172,7 @@ struct Upscaler {
         auto *o = static_cast<Surface *>(static_cast<IDirect3DSurface9 *>(u.out)); ID3D11RenderTargetView *to = nullptr; Device::Pass pass = { { -1, 1, 1, -1 }, { 0, 0, 1, 1 }, {} };
         if (u.kind == 3) {
             if (!dlss_picture(u)) { reason = std::string("DLSS not possible: ") + reason + "; the game takes its own way"; drop_all(); return no(reason.c_str()); }
-            to = o->img->target(o->s); if (!to) return no(); d->blit(to, nullptr, u.view ? srv[COLOR] : srv[RESULT], pass, u.view != 0, o->w(), o->h()); return name.c_str();
+            to = o->img->target(o->s); if (!to) return no(); d->blit(to, nullptr, u.view ? srv[COLOR] : srv[RESULT], pass, u.view != 0, o->w(), o->h()); d->forget(); return name.c_str();
         }
         ctx->Flush(); c4->Signal(f11, ++value); c4->Flush(); queue->Wait(f12, value); turn = (turn + 1) % 3; wait(used[turn]); alloc[turn]->Reset(); list->Reset(alloc[turn], nullptr);
         const bool copy = u.kind == 9; D3D12_RESOURCE_BARRIER b[N] = {}; for (int i = 0; i < N; i++) { b[i].Transition.pResource = t12[i]; b[i].Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON; b[i].Transition.StateAfter = i == RESULT ? (copy ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_UNORDERED_ACCESS) : copy ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE; } list->ResourceBarrier(N, b); int code = 0;
