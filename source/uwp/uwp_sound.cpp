@@ -58,6 +58,7 @@ static CRITICAL_SECTION g_snd_api_cs, g_snd_state_cs;
 static LONG g_snd_cs_state;
 static IXAudio2 *g_xa;
 static IXAudio2MasteringVoice *g_master;
+static bool g_suspended;
 static char g_last_error[256] = "no error";
 static int g_logged_stream;
 
@@ -139,7 +140,27 @@ static int ensure_engine_locked(void) {
         return 0;
     }
     fprintf(stderr, "mad2-uwp-sound: XAudio2 mastering voice ready\n");
+    if (g_suspended) g_xa->StopEngine();
     return 1;
+}
+
+extern "C" void mad2_uwp_sound_suspend(bool suspended) {
+    api_lock();
+    g_suspended = suspended;
+    if (g_xa) {
+        if (suspended) g_xa->StopEngine();
+        else {
+            HRESULT hr = g_xa->StartEngine();
+            if (FAILED(hr)) fprintf(stderr, "mad2-uwp-sound: StartEngine after resume failed: %08x\n", (unsigned)hr);
+        }
+    }
+    api_unlock();
+}
+
+extern "C" void mad2_uwp_sound_init(void) {
+    api_lock();
+    ensure_engine_locked();
+    api_unlock();
 }
 
 /* Poll XAudio2's SamplesPlayed counter, folding it into a monotonic source
@@ -327,9 +348,11 @@ extern "C" bool SDLCALL SDL_ClearAudioStream(SDL_AudioStream *st) {
     if (!st->voice) { api_unlock(); return false; }
     sync_played(st);
     state_lock();
-    for (UwpPending *p = st->active_head; p; p = p->anext) {
+    for (UwpPending *p = st->active_head; p; ) {
+        UwpPending *next = p->anext;
         p->active = 0;
         p->aprev = p->anext = NULL;
+        p = next;
     }
     st->active_head = st->active_tail = NULL;
     st->active_bytes = 0;

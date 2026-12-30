@@ -9403,12 +9403,12 @@ static void load_module(unsigned i) {
     m->entry = m->desc->entry;
     char path[512];
     const char *exe_image = !strcmp(m->desc->name, "Mad2.exe") ? getenv("MAD2_EXE_IMAGE") : NULL;
-    const char *moddir = getenv("MAD2_RECOMP_DIR");
     if (exe_image && *exe_image) snprintf(path, sizeof path, "%s", exe_image);
-    else if (moddir && *moddir) snprintf(path, sizeof path, "%s/%s", moddir, m->desc->name);
+#ifdef MAD2_UWP
+    else if (getenv("MAD2_RECOMP_DIR")) snprintf(path, sizeof path, "%s/%s", getenv("MAD2_RECOMP_DIR"), m->desc->name);
+#endif
     else snprintf(path, sizeof path, "%s/%s", getenv("MAD2_RETAIL") ? "input/recomp-retail" : "input/recomp", m->desc->name);
     FILE *f = fopen(path, "rb");
-    if (!f && moddir && *moddir) { snprintf(path, sizeof path, "%s/input/recomp/%s", moddir, m->desc->name); f = fopen(path, "rb"); }
     if (!f && getenv("MAD2_RETAIL")) { snprintf(path, sizeof path, "input/recomp/%s", m->desc->name); f = fopen(path, "rb"); }
     if (!f) { fprintf(stderr, "mad2-runtime: cannot open %s\n", path); exit(2); }
     fseek(f, 0, SEEK_END);
@@ -9855,6 +9855,7 @@ static void *uwp_guest_tramp(void *arg) {
     return r;
 }
 int mad2_game_main(void) {
+    mad2_reserve_guest();
 #else
 int main(void) {
 #endif

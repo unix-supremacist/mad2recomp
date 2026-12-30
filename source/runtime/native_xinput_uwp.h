@@ -231,10 +231,15 @@ static u32 mad2_xi_get_state_ex(u32 index, u32 output, int apply_overrides) {
     if (!output) return 160u;
     XINPUT_STATE xs;
     memset(&xs, 0, sizeof xs);
-    if (XInputGetState((DWORD)index, &xs) != ERROR_SUCCESS) {
-        static unsigned polls;
-        if (polls++ < 3 || !(polls % 300)) fprintf(stderr, "mad2-xinput: GetState idx=%u polls=%u (disconnected)\n", index, polls);
-        return 1167u;
+    DWORD result = XInputGetState((DWORD)index, &xs);
+    static volatile LONG last[4];
+    LONG status = result == ERROR_SUCCESS ? 1 : 2;
+    if (InterlockedExchange(&last[index], status) != status)
+        fprintf(stderr, "mad2-xinput: pad %u %s (GetState=%lu)\n", index,
+                status == 1 ? "connected" : "unavailable", (unsigned long)result);
+    if (result != ERROR_SUCCESS) {
+        if (apply_overrides) memset(&mad2_ui_pad[index], 0, sizeof mad2_ui_pad[index]);
+        return result;
     }
     u8 gp[12] = {0};
     mad2_xi_put16(gp, xs.Gamepad.wButtons);

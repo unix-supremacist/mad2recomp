@@ -24,9 +24,20 @@ static inline void *mad2_g2h(u32 a) {
 #define H2G(p) mad2_h2g((const void *)(p))
 #define G2H(a) mad2_g2h((u32)(a))
 /* the whole block is reserved at once; native32_map makes the used parts of it accessible. First thing in the process, before other threads. */
-__attribute__((constructor(101))) static void mad2_reserve_guest(void) {
+#ifndef MAD2_UWP
+__attribute__((constructor(101)))
+#endif
+static void mad2_reserve_guest(void) {
     void *p = mmap(NULL, (4ull << 30) + 0x10000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (p == MAP_FAILED) { perror("mad2-runtime: 4 GB of address space"); _exit(2); }
+    if (p == MAP_FAILED) {
+#ifdef MAD2_UWP
+        fprintf(stderr, "mad2-runtime: cannot reserve 4 GiB of guest address space (error %lu)\n", (unsigned long)GetLastError());
+        fflush(stderr);
+#else
+        perror("mad2-runtime: 4 GB of address space");
+#endif
+        _exit(2);
+    }
     xrc_mem = p;
 }
 #else

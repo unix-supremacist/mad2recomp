@@ -282,12 +282,15 @@ HRESULT Device::start(D3DPRESENT_PARAMETERS *p) {
     defaults(); forget(); SAY("picture %ux%u, format %x, %u samples", p->BackBufferWidth, p->BackBufferHeight, unsigned(p->BackBufferFormat), back->img->samples); return D3D_OK;
 }
 HRESULT Device::present(HWND) {
+#ifdef MAD2_UWP
+    if (InterlockedCompareExchange(&g_uwp_suspended, 0, 0)) return D3D_OK;
+#endif
     ID3D11Texture2D *t = nullptr; if (!swap || FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&t)))) return D3D_OK; ID3D11RenderTargetView *v = nullptr; D3D11_TEXTURE2D_DESC d; t->GetDesc(&d); ID3D11ShaderResourceView *s = nullptr; ID3D11Texture2D *one = nullptr; Image &b = *back->img; ctx->OMSetRenderTargets(0, nullptr, nullptr); dirty |= D_TARGET;
     if (b.samples > 1) { D3D11_TEXTURE2D_DESC c = { b.w, b.h, 1, 1, b.f->tex, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 }; if (SUCCEEDED(dev->CreateTexture2D(&c, nullptr, &one))) { ctx->ResolveSubresource(one, 0, b.res, 0, b.f->view); dev->CreateShaderResourceView(one, nullptr, &s); } } else { s = b.view(); if (s) s->AddRef(); }
     if (s && SUCCEEDED(dev->CreateRenderTargetView(t, nullptr, &v))) { Pass p = { { -1, 1, 1, -1 }, { 0, 0, 1, 1 }, {} }; blit(v, nullptr, s, p, true, d.Width, d.Height); ctx->OMSetRenderTargets(0, nullptr, nullptr); } drop(v); drop(s); drop(one); t->Release();
     const bool now = pp.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE; UINT n = now ? 0 : pp.PresentationInterval >= 2 && pp.PresentationInterval <= 8 ? (pp.PresentationInterval == 2 ? 2 : pp.PresentationInterval == 4 ? 3 : 4) : 1; HRESULT hr = swap->Present(n, now && (swap_flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) ? DXGI_PRESENT_ALLOW_TEARING : 0); if (FAILED(hr)) { static int said; if (said++ < 5) SAY("Present: %08x%s", unsigned(hr), hr == DXGI_ERROR_DEVICE_REMOVED ? " (the graphics driver stopped)" : ""); }
 #ifdef MAD2_UWP
-    { static int said_present; if (!said_present && SUCCEEDED(hr)) { said_present = 1; SAY("first picture presented"); } }
+    { static int said_present; if (!said_present && hr == S_OK) { said_present = 1; SAY("first swap chain Present accepted"); } }
 #endif
     if (++frames == 600) SAY("%u programs compiled in %.0f ms", compile_n, compile_ms); return D3D_OK;
 }
@@ -317,7 +320,7 @@ EXPORT IDirect3D9 *WINAPI Direct3DCreate9(UINT) { LOCK; return start11() ? new D
 /* Called by the UWP host on the UI thread before the game starts: create the
  * device and the CoreWindow swap chain there (CoreWindow belongs to the UI
  * thread), and keep the swap chain for Device::start on the game thread. */
-EXPORT int __cdecl mad2_uwp_d3d_init(void *coreWindow) {
+EXPORT int __cdecl mad2_uwp_d3d_init(void *coreWindow, int logFailed) {
     LOCK;
     if (!start11()) return 1;
     if (!coreWindow) { SAY("no CoreWindow"); return 2; }
@@ -342,7 +345,25 @@ EXPORT int __cdecl mad2_uwp_d3d_init(void *coreWindow) {
     f2->Release();
     if (FAILED(hr) || !g_uwp_swap) { SAY("CreateSwapChainForCoreWindow: %08x", unsigned(hr)); g_uwp_swap = nullptr; return 4; }
     SAY("CoreWindow swap chain created");
+    if (logFailed) {
+        ID3D11Texture2D *back = nullptr;
+        hr = g_uwp_swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&back));
+        ID3D11RenderTargetView *target = nullptr;
+        if (SUCCEEDED(hr)) hr = dev->CreateRenderTargetView(back, nullptr, &target);
+        if (SUCCEEDED(hr)) {
+            const float red[] = {0.8f, 0.0f, 0.0f, 1.0f};
+            ctx->ClearRenderTargetView(target, red);
+            hr = g_uwp_swap->Present(1, 0);
+        }
+        drop(target);
+        drop(back);
+        if (FAILED(hr)) return 5;
+    }
     return 0;
+}
+EXPORT void __cdecl mad2_uwp_d3d_suspend(int suspended) {
+    // Do not wait for the render thread here: Present can need the UI pump.
+    InterlockedExchange(&g_uwp_suspended, suspended != 0);
 }
 #elif defined(_WIN64)
 #include "upscale.h"

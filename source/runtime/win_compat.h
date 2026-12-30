@@ -463,15 +463,18 @@ static int mad2_win_d3d_works(const char *lib) {
  * recomp root (the folder above bin\\) the working directory so input/ and override/ resolve. Layout:
  *   <root>\\bin\\mad2.exe | mad2-retail.exe, SDL3.dll, libvkd3d-shader-1.dll   <root>\\input\\  <root>\\override[-retail]\\
  *   <root>\\Mad2Demo.exe   game files: MAD2_GAME_DIR, else <root>\\game */
-__attribute__((constructor)) static void mad2_win_env_defaults(void) {
 #ifdef MAD2_UWP
+int mad2_uwp_env_defaults(void) {
     extern int mad2_uwp_local_folder(char *out, size_t n);
     extern int mad2_uwp_package_dir(char *out, size_t n);
     extern int mad2_uwp_file_exists(const char *path);
     extern int mad2_uwp_ensure_local_dirs(void);
     char pkg[1024], local[1024], game[1200], exe[1200], b[1600];
-    if (!mad2_uwp_package_dir(pkg, sizeof pkg) || !pkg[0]) snprintf(pkg, sizeof pkg, ".");
-    if (!mad2_uwp_local_folder(local, sizeof local) || !local[0]) snprintf(local, sizeof local, "%s", pkg);
+    if (!mad2_uwp_package_dir(pkg, sizeof pkg) || !mad2_uwp_local_folder(local, sizeof local)) {
+        fprintf(stderr, "mad2-uwp: cannot locate the package or LocalState\n");
+        return 0;
+    }
+    if (!mad2_uwp_ensure_local_dirs()) return 0;
     for (char *q = local; *q; q++) if (*q == '\\') *q = '/';
     snprintf(game, sizeof game, "%s/game", pkg);
     if (!mad2_uwp_file_exists(game)) snprintf(game, sizeof game, "%s/game", local);
@@ -479,7 +482,10 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     int demo = mad2_uwp_file_exists(exe);
     if (!demo) {
         snprintf(exe, sizeof exe, "%s/Mad2.exe", game);
-        if (!mad2_uwp_file_exists(exe)) { demo = 1; snprintf(exe, sizeof exe, "%s/Mad2Demo.exe", game); }
+        if (!mad2_uwp_file_exists(exe)) {
+            fprintf(stderr, "mad2-uwp: no game executable image in %s\n", game);
+            return 0;
+        }
     }
     setenv("MAD2_GAME_DIR", game, 0);
     setenv("MAD2_EXE_IMAGE", exe, 0);
@@ -491,7 +497,6 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     snprintf(b, sizeof b, "%s/my-settings.txt", local); setenv("MAD2_SETTINGS_FILE", b, 0);
     snprintf(b, sizeof b, "%s/icons/icons.bin", pkg); setenv("MAD2_ICONS_FILE", b, 0);
     snprintf(b, sizeof b, "%s/d3d11cache", local); setenv("MAD2_D3D11_CACHE", b, 0);
-    mad2_uwp_ensure_local_dirs();
     setenv("MAD2_DXVK_LIB", "d3d9on11.dll", 0);
     setenv("MAD2_WINDOW_SIZE", "1920x1080", 0);
     setenv("MAD2_RETAIL", "1", 0); setenv("MAD2_ANY_LEVEL", "1", 0);
@@ -502,8 +507,10 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     setenv("MAD2_MOUSE_CAPTURE", "off", 0);
     setenv("MAD2_BOOT_EVENT2", "0xB0", 0); setenv("MAD2_BOOT_EVENT3", "0xB0", 0); setenv("MAD2_ARK_FORCE", "0", 0);
     setenv("MAD2_BOOT_EVENT3_AT", "150", 0); setenv("MAD2_BOOT_EVENT3_EVERY", "120", 0);
-    (void)b;
+    return 1;
+}
 #else
+__attribute__((constructor)) static void mad2_win_env_defaults(void) {
     wchar_t wexe[MAX_PATH];
     if (!GetModuleFileNameW(NULL, wexe, MAX_PATH)) return;
     char *wx = mad2_wide_to_u8(wexe);
@@ -542,8 +549,8 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     D("MAD2_BOOT_EVENT3_AT", "150"); D("MAD2_BOOT_EVENT3_EVERY", "120");
     if (retail) { D("MAD2_RETAIL", "1"); D("MAD2_ANY_LEVEL", "1"); }
 #undef D
-#endif
 }
+#endif
 static void mad2_win_atexit(void) { fprintf(stderr, "mad2-runtime: process exiting (atexit) tid=%lu\n", GetCurrentThreadId()); fflush(stderr); }
 __attribute__((constructor)) static void mad2_win_hang_init(void) {
     atexit(mad2_win_atexit);

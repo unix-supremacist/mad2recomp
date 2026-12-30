@@ -165,7 +165,9 @@ int pthread_create(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(void *
     g_th[idx].used = 1; g_th[idx].done = 0; g_th[idx].detached = 0;
     g_th[idx].fn = fn; g_th[idx].arg = arg; g_th[idx].ret = NULL; g_th[idx].h = NULL;
     SIZE_T stack = (attr && attr->s_size) ? attr->s_size : 0;
-    HANDLE h = CreateThread(NULL, stack, th_tramp, (LPVOID)(intptr_t)idx, 0, &g_th[idx].tid);
+    /* pthread's stack size is a limit, not a request to commit it all up front. */
+    DWORD flags = stack ? STACK_SIZE_PARAM_IS_A_RESERVATION : 0;
+    HANDLE h = CreateThread(NULL, stack, th_tramp, (LPVOID)(intptr_t)idx, flags, &g_th[idx].tid);
     if (!h) { g_th[idx].used = 0; LeaveCriticalSection(&g_th_cs); return EAGAIN; }
     g_th[idx].h = h;
     *th = (pthread_t)g_th[idx].tid;

@@ -14,11 +14,7 @@
 #include <fcntl.h>
 #include <wchar.h>
 
-/* These *FromApp calls are in WindowsApp.lib but not in mingw-w64's headers
- * of this version (same declarations as source/uwp/uwp_test.cpp). */
-extern HANDLE WINAPI CreateFileFromAppW(LPCWSTR, DWORD, DWORD,
-                                        LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
-extern BOOL WINAPI DeleteFileFromAppW(LPCWSTR);
+/* In WindowsApp.lib but missing from some mingw-w64 headers. */
 extern BOOL WINAPI CreateDirectoryFromAppW(LPCWSTR, LPSECURITY_ATTRIBUTES);
 
 /* ---- a small environment table (the CRT's getenv/putenv are not UWP) ---- */
@@ -26,7 +22,6 @@ extern BOOL WINAPI CreateDirectoryFromAppW(LPCWSTR, LPSECURITY_ATTRIBUTES);
 #define ENV_KEY 64
 #define ENV_VAL 2048
 static struct { int used; char k[ENV_KEY]; char v[ENV_VAL]; } g_env[ENV_MAX];
-static int g_ro_inited;
 
 static int env_find(const char *k) {
     if (!k) return -1;
@@ -126,7 +121,6 @@ static void **vt(void *o) { return o ? *(void ***)o : NULL; }
 int mad2_uwp_local_folder_w(wchar_t *out, size_t n) {
     if (!out || n == 0) return 0;
     out[0] = 0;
-    if (!g_ro_inited) { RoInitialize(RO_INIT_MULTITHREADED); g_ro_inited = 1; }
     static const wchar_t cls[] = L"Windows.Storage.ApplicationData";
     HSTRING h = NULL;
     if (FAILED(WindowsCreateString(cls, (UINT32)wcslen(cls), &h))) return 0;
@@ -163,7 +157,7 @@ int mad2_uwp_local_folder(char *out, size_t n) {
     out[0] = 0;
     wchar_t w[MAX_PATH * 4];
     if (!mad2_uwp_local_folder_w(w, sizeof w / sizeof w[0])) return 0;
-    int got = WideCharToMultiByte(CP_ACP, 0, w, -1, out, (int)n - 1, NULL, NULL);
+    int got = WideCharToMultiByte(CP_UTF8, 0, w, -1, out, (int)n, NULL, NULL);
     if (got <= 0) { out[0] = 0; return 0; }
     out[n - 1] = 0;
     size_t l = strlen(out);
@@ -173,15 +167,15 @@ int mad2_uwp_local_folder(char *out, size_t n) {
 /* The installed package folder (the exe's folder), with forward slashes. */
 int mad2_uwp_package_dir(char *out, size_t n) {
     if (!out || n < 4) return 0;
-    char b[MAX_PATH * 4];
-    DWORD got = GetModuleFileNameA(NULL, b, sizeof b);
-    if (!got || got >= sizeof b) { out[0] = 0; return 0; }
-    for (char *q = b; *q; q++) if (*q == '\\') *q = '/';
-    char *sl = strrchr(b, '/');
-    if (sl) *sl = 0; else b[0] = 0;
-    if (strlen(b) >= n) b[n - 1] = 0;
-    strcpy(out, b);
-    return out[0] != 0;
+    out[0] = 0;
+    wchar_t b[MAX_PATH * 4];
+    DWORD got = GetModuleFileNameW(NULL, b, sizeof b / sizeof b[0]);
+    if (!got || got >= sizeof b / sizeof b[0]) return 0;
+    for (wchar_t *q = b; *q; q++) if (*q == L'\\') *q = L'/';
+    wchar_t *sl = wcsrchr(b, L'/');
+    if (!sl) return 0;
+    *sl = 0;
+    return WideCharToMultiByte(CP_UTF8, 0, b, -1, out, (int)n, NULL, NULL) > 0;
 }
 /* Create the writable folders the runtime uses (saves, mods, cache) inside
  * LocalState before any code calls mkdir/fopen on them.  _mkdir is not a
@@ -195,7 +189,13 @@ int mad2_uwp_ensure_dir_w(const wchar_t *dir, const wchar_t *name) {
     path[dl] = L'\\';
     memcpy(path + dl + 1, name, (nl + 1) * sizeof(wchar_t));
     if (CreateDirectoryFromAppW(path, NULL)) return 1;
-    return GetLastError() == ERROR_ALREADY_EXISTS;
+    DWORD err = GetLastError();
+    if (err == ERROR_ALREADY_EXISTS) {
+        DWORD attrs = GetFileAttributesW(path);
+        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) return 1;
+    }
+    fprintf(stderr, "mad2-uwp: cannot create LocalState/%ls (error %lu)\n", name, (unsigned long)err);
+    return 0;
 }
 int mad2_uwp_ensure_local_dirs(void) {
     wchar_t dir[MAX_PATH * 4];
@@ -205,44 +205,21 @@ int mad2_uwp_ensure_local_dirs(void) {
         if (!mad2_uwp_ensure_dir_w(dir, names[i])) return 0;
     return 1;
 }
-/* Redirect stderr (and stdout) to LocalState\name with CreateFileFromAppW and
- * make the stream unbuffered so every line is in the file at once: the log is
- * what comes back from the Xbox. Returns 1 and the full path in out on success. */
-int mad2_uwp_log_init(const char *name, char *out, size_t n) {
-    if (out && n) out[0] = 0;
-    if (!g_ro_inited) { RoInitialize(RO_INIT_MULTITHREADED); g_ro_inited = 1; }
-    if (!name || !*name) name = "mad2-uwp-log.txt";
+/* Reopen the UCRT stream itself: a GUI app's stderr can start with no
+ * descriptor, in which case duplicating a handle onto fd 2 is not enough. */
+int mad2_uwp_log_init(void) {
     wchar_t dir[MAX_PATH * 4], path[MAX_PATH * 4];
-    const wchar_t *wname = L"mad2-uwp-log.txt";
-    wchar_t wnm[128]; int k = 0;
-    for (; name[k] && k < 127; k++) wnm[k] = (wchar_t)(unsigned char)name[k];
-    wnm[k] = 0; wname = wnm;
-    HANDLE h = INVALID_HANDLE_VALUE;
-    if (mad2_uwp_local_folder_w(dir, sizeof dir / sizeof dir[0])) {
-        size_t dl = wcslen(dir), nl = wcslen(wname);
-        if (dl + 1 + nl < sizeof path / sizeof path[0]) {
-            memcpy(path, dir, dl * sizeof(wchar_t));
-            path[dl] = L'\\';
-            memcpy(path + dl + 1, wname, (nl + 1) * sizeof(wchar_t));
-        } else path[0] = 0;
-        if (path[0]) {
-            h = CreateFileFromAppW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        }
-    } else {
-        path[0] = 0;
-    }
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    if (out && n) WideCharToMultiByte(CP_ACP, 0, path, -1, out, (int)n - 1, NULL, NULL);
-    int fd = _open_osfhandle((intptr_t)h, _O_WRONLY | _O_TEXT);
-    if (fd < 0) { CloseHandle(h); return 0; }
-    fflush(stdout); fflush(stderr);
-    _dup2(fd, 1); _dup2(fd, 2);
-    if (fd > 2) _close(fd);
-    setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0);
+    const size_t cap = sizeof path / sizeof path[0];
+    if (!mad2_uwp_local_folder_w(dir, sizeof dir / sizeof dir[0])) return 0;
+    int len = swprintf(path, cap, L"%ls\\mad2-uwp-log.txt", dir);
+    if (len < 0 || (size_t)len >= cap || !_wfreopen(path, L"w", stderr)) return 0;
+    setvbuf(stderr, NULL, _IONBF, 0);
     return 1;
 }
 int mad2_uwp_file_exists(const char *path) {
     if (!path || !*path) return 0;
-    DWORD a = GetFileAttributesA(path);
+    wchar_t w[MAX_PATH * 4];
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, w, sizeof w / sizeof w[0])) return 0;
+    DWORD a = GetFileAttributesW(w);
     return a != INVALID_FILE_ATTRIBUTES;
 }

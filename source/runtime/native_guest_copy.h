@@ -82,7 +82,8 @@ static inline ngc_result ngc_copy(uintptr_t base, uint32_t guest, void *buffer, 
             void *p = (void *)(addr + done);
             size_t chunk = len - done;
             if (!VirtualQuery((LPCVOID)p, &m, sizeof m) || m.State != MEM_COMMIT ||
-                (m.Protect & (PAGE_NOACCESS | PAGE_GUARD))) { bad = 1; break; }
+                (m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) ||
+                (write && !(m.Protect & (PAGE_READWRITE | PAGE_WRITECOPY)))) { bad = 1; break; }
             size_t avail = (size_t)((char *)m.BaseAddress + m.RegionSize - (char *)p);
             if (avail < chunk) chunk = avail;
             if (write) memcpy((char *)p, (const char *)buffer + done, chunk);

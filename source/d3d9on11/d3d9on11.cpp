@@ -93,6 +93,7 @@ static std::string own_folder() {
 }
 #ifdef MAD2_UWP
 static IDXGISwapChain1 *g_uwp_swap;
+static volatile LONG g_uwp_suspended;
 static bool start11() {
     if (dev) return true;
     /* the same call that worked in the probe app on the Xbox: hardware device, level 11_0 */
