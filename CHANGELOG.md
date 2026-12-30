@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0 beta 2 rc21
+
+- Windows and Xbox: the state of the controller is handed to the game directly. Before, Windows was asked about the game's memory first, about 7 times a picture (`WriteProcessMemory`, on Xbox `VirtualQuery`). The likely cause of about 20 pictures a second on a real Windows PC; not confirmed there yet
+- Slow-PC profile: `last-run.log` also names the places in the program that call into Windows
+
 ## 1.0 beta 2 rc20
 
 - **Xbox: experimental, untested.** Build a private package from your own finished install with `--build --xbox --game INSTALL_DIR`. The launcher generates the signing certificate, reports packages that exceed the size limit, and writes setup instructions. On Xbox the small test app ran; the game package has only been checked on the build computer.
