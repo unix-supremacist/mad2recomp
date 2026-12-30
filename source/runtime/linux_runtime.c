@@ -4413,7 +4413,7 @@ static void imported(XCtx *c, unsigned i) {
             int can_atomic = 1;
             /* Keep the original open failure for a read-only or directory target instead of replacing it. */
 #ifdef _WIN32
-            DWORD fa = GetFileAttributesA(buf);
+            DWORD fa = mad2_win_attrs_u8(buf);
             if (fa != INVALID_FILE_ATTRIBUTES && (fa & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) can_atomic = 0;
 #else
             struct stat sb0;
@@ -5931,7 +5931,7 @@ static void imported(XCtx *c, unsigned i) {
                     g_fh[idx] = NULL;
                     if (ok) {
 #ifdef _WIN32
-                        if (!MoveFileExA(g_fh_atomic_tmp[idx], g_fh_atomic_final[idx], MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                        if (!mad2_win_move_replace_u8(g_fh_atomic_tmp[idx], g_fh_atomic_final[idx])) {
                             ok = 0; g_tl_last_error = (u32)GetLastError();
                         }
 #else

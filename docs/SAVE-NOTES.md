@@ -39,6 +39,15 @@ request set, and a failed load never brings up the menu.
   0-byte `save_gameN` opened for reading is reported as `ERROR_FILE_NOT_FOUND`
   and left untouched, so the game skips that slot and continues its save scan.
 
+- **Non-ASCII save folders on Windows.** The launcher passes folder settings as
+  Unicode, but Windows' narrow C environment turns letters outside the system
+  code page into `?`. The Windows runtime now reads every `MAD2_*` setting from
+  the wide environment as UTF-8 and converts paths back to UTF-16 for its file
+  calls (`fopen`, `stat`, `mkdir`, `rename`, `remove`, `access`,
+  `GetFileAttributesW`, `MoveFileExW`). It also finds its program folder with
+  `GetModuleFileNameW` and sets the working folder with `SetCurrentDirectoryW`,
+  so a Cyrillic user folder no longer breaks module loading or saves.
+
 ## Switches and tests
 
 - `MAD2_SAVE_FIX=0` turns both hooks off (bits: 1 = update error status,
@@ -62,4 +71,10 @@ with the same sha256 as before and no `.tmp` file left, and a second run read it
 (profile `save_game0` active); a temporary file pointing to `/dev/full` failed
 with 112, kept the old save and the savefix retry saved normally; `save_game0` as
 a symlink to `/dev/full` still failed and recovered through the savefix. Windows
-32/64 runtime syntax checks pass. Not tried on real Windows, the phone or Xbox.
+32/64 runtime syntax checks pass. In headless Proton with the Windows 64-bit
+runtime and `MAD2_SAVE_DIR=Z:/home/.../Иван/saves`: the path kept its Cyrillic
+letters, a fresh save folder was created with `mkdir`, New Game wrote
+`save_game0.tmp` and renamed it to a 13568-byte `save_game0` with the same
+sha256 as Linux, and the next scan read it back; the build before this fix
+logged `????` and every save open failed. Not tried on real Windows, the phone
+or Xbox.

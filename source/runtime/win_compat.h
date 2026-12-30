@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <malloc.h>
 #include <dirent.h>
+#include <wchar.h>
 
 /* the 32-bit program: the game's addresses are its own (the 64-bit one has a block of 4 GB for them: native_host64.h) */
 #if __SIZEOF_POINTER__ == 4
@@ -63,8 +64,180 @@ typedef struct { struct { unsigned long gregs[32]; } uc_mcontext; } ucontext_t;
 /* ---- misc POSIX ---- */
 #define SYS_gettid 0
 #define syscall(...) ((long)GetCurrentThreadId())
-#define mkdir(p, m) _mkdir(p)
 #define _exit(c) (fprintf(stderr, "mad2-runtime: _exit(%d)\n", (int)(c)), fflush(stderr), ExitProcess((UINT)(c)))
+
+/* ---- UTF-8 environment and paths ----
+ * The launcher passes folders as Unicode; the CRT's narrow environment replaces letters outside the
+ * system code page with '?'. Keep the MAD2_* environment in UTF-8 from the wide block, and convert
+ * paths back to UTF-16 for file calls so a save folder with Cyrillic or Polish letters works.
+ * Adapted from setLore's mad2patch v1.1 saves research (MIT, licenses/mad2patch.txt). */
+static char *mad2_mbdup(const char *s) {
+    size_t n = strlen(s) + 1; char *d = malloc(n);
+    if (d) memcpy(d, s, n);
+    return d;
+}
+static char *mad2_wide_to_u8(const wchar_t *w) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+    if (n <= 0) return NULL;
+    char *s = malloc((size_t)n);
+    if (!s || !WideCharToMultiByte(CP_UTF8, 0, w, -1, s, n, NULL, NULL)) { free(s); return NULL; }
+    return s;
+}
+static wchar_t *mad2_u8_to_wide(const char *s) {
+    if (!s) return NULL;
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
+    UINT cp = CP_UTF8; DWORD fl = MB_ERR_INVALID_CHARS;
+    if (n <= 0) { cp = CP_ACP; fl = 0; n = MultiByteToWideChar(cp, fl, s, -1, NULL, 0); }
+    if (n <= 0) return NULL;
+    wchar_t *w = malloc((size_t)n * sizeof *w);
+    if (!w || MultiByteToWideChar(cp, fl, s, -1, w, n) <= 0) { free(w); return NULL; }
+    return w;
+}
+static int mad2_win_to_errno(DWORD e) {
+    switch (e) {
+    case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: case ERROR_INVALID_NAME: return ENOENT;
+    case ERROR_ACCESS_DENIED: case ERROR_WRITE_PROTECT: case ERROR_SHARING_VIOLATION: case ERROR_LOCK_VIOLATION: return EACCES;
+    case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: return ENOSPC;
+    case ERROR_ALREADY_EXISTS: case ERROR_FILE_EXISTS: return EEXIST;
+    case ERROR_DIRECTORY: return EISDIR;
+    case ERROR_FILENAME_EXCED_RANGE: return ENAMETOOLONG;
+    case ERROR_NOT_ENOUGH_MEMORY: case ERROR_OUTOFMEMORY: return ENOMEM;
+    case ERROR_TOO_MANY_OPEN_FILES: return EMFILE;
+    default: return EIO;
+    }
+}
+static struct { char *name, *val; } mad2_env_u8[256];
+static int mad2_env_u8_n;
+static void mad2_env_u8_load(void) {
+    LPWCH env = GetEnvironmentStringsW();
+    if (!env) return;
+    for (const wchar_t *p = env; *p; p += wcslen(p) + 1) {
+        if (wcsncmp(p, L"MAD2_", 5)) continue;
+        const wchar_t *q = wcschr(p, L'=');
+        if (!q || q == p || q - p >= 60) continue;
+        char name[64]; int k = 0; for (; p + k < q; k++) name[k] = (char)p[k]; name[k] = 0;
+        char *val = mad2_wide_to_u8(q + 1);
+        if (!val) continue;
+        if (val[1] == ':' && strchr(val, '\\')) {
+            for (char *c = val; *c; c++) if (*c == '\\') *c = '/';
+            size_t l = strlen(val); while (l > 3 && val[l - 1] == '/') val[--l] = 0;
+        }
+        int i; for (i = 0; i < mad2_env_u8_n; i++) if (!strcmp(mad2_env_u8[i].name, name)) {
+            free(mad2_env_u8[i].val); mad2_env_u8[i].val = val; break;
+        }
+        if (i == mad2_env_u8_n) {
+            if (mad2_env_u8_n < 256 && (mad2_env_u8[mad2_env_u8_n].name = mad2_mbdup(name))) {
+                mad2_env_u8[mad2_env_u8_n].val = val; mad2_env_u8_n++;
+            } else free(val);
+        }
+    }
+    FreeEnvironmentStringsW(env);
+}
+static const char *mad2_getenv_u8(const char *name) {
+    for (int i = 0; i < mad2_env_u8_n; i++) if (!strcmp(mad2_env_u8[i].name, name)) return mad2_env_u8[i].val;
+    return getenv(name);
+}
+#define getenv(name) mad2_getenv_u8(name)
+static int mad2_env_u8_put(const char *k, const char *v) {
+    int at = -1;
+    for (int i = 0; i < mad2_env_u8_n; i++) if (!strcmp(mad2_env_u8[i].name, k)) { at = i; break; }
+    if (at >= 0) {
+        char *nv = mad2_mbdup(v);
+        if (!nv) return -1;
+        free(mad2_env_u8[at].val); mad2_env_u8[at].val = nv;
+    } else if (mad2_env_u8_n < 256) {
+        char *nm = mad2_mbdup(k), *nv = mad2_mbdup(v);
+        if (nm && nv) { mad2_env_u8[mad2_env_u8_n].name = nm; mad2_env_u8[mad2_env_u8_n].val = nv; mad2_env_u8_n++; }
+        else { free(nm); free(nv); }
+    }
+    return _putenv_s(k, v);
+}
+
+static wchar_t *mad2_mode_wide(const char *mode) {
+    size_t n = strlen(mode) + 1; wchar_t *w = malloc(n * sizeof *w);
+    if (!w) return NULL;
+    for (size_t i = 0; i < n; i++) w[i] = (wchar_t)(unsigned char)mode[i];
+    return w;
+}
+static FILE *mad2_fopen_u8(const char *path, const char *mode) {
+    wchar_t *wp = mad2_u8_to_wide(path), *wm = mad2_mode_wide(mode);
+    if (!wp || !wm) { free(wp); free(wm); errno = EINVAL; return NULL; }
+    SetLastError(0); errno = 0;
+    FILE *f = _wfopen(wp, wm);
+    if (!f && !errno) { DWORD e = GetLastError(); errno = e ? mad2_win_to_errno(e) : EIO; }
+    free(wp); free(wm); return f;
+}
+static FILE *mad2_freopen_u8(const char *path, const char *mode, FILE *stream) {
+    wchar_t *wp = mad2_u8_to_wide(path), *wm = mad2_mode_wide(mode);
+    if (!wp || !wm) { free(wp); free(wm); errno = EINVAL; return NULL; }
+    SetLastError(0); errno = 0;
+    FILE *f = _wfreopen(wp, wm, stream);
+    if (!f && !errno) { DWORD e = GetLastError(); errno = e ? mad2_win_to_errno(e) : EIO; }
+    free(wp); free(wm); return f;
+}
+static int mad2_stat_u8(const char *path, struct stat *st) {
+    wchar_t *wp = mad2_u8_to_wide(path);
+    if (!wp) { errno = EINVAL; return -1; }
+    SetLastError(0); errno = 0;
+    int r = wstat(wp, st);
+    if (r && !errno) { DWORD e = GetLastError(); errno = e ? mad2_win_to_errno(e) : EIO; }
+    free(wp); return r;
+}
+static int mad2_mkdir_u8(const char *path, int mode) {
+    (void)mode;
+    wchar_t *wp = mad2_u8_to_wide(path);
+    if (!wp) { errno = EINVAL; return -1; }
+    SetLastError(0); errno = 0;
+    int r = _wmkdir(wp);
+    if (r && !errno) { DWORD e = GetLastError(); errno = e ? mad2_win_to_errno(e) : EIO; }
+    free(wp); return r;
+}
+static int mad2_rename_u8(const char *from, const char *to) {
+    wchar_t *wf = mad2_u8_to_wide(from), *wt = mad2_u8_to_wide(to);
+    if (!wf || !wt) { free(wf); free(wt); errno = EINVAL; return -1; }
+    SetLastError(0); errno = 0;
+    int r = _wrename(wf, wt);
+    if (r && !errno) { DWORD e = GetLastError(); errno = e ? mad2_win_to_errno(e) : EIO; }
+    free(wf); free(wt); return r;
+}
+static int mad2_remove_u8(const char *path) {
+    wchar_t *wp = mad2_u8_to_wide(path);
+    if (!wp) { errno = EINVAL; return -1; }
+    SetLastError(0); errno = 0;
+    int r = _wremove(wp);
+    if (r && !errno) { DWORD e = GetLastError(); errno = e ? mad2_win_to_errno(e) : EIO; }
+    free(wp); return r;
+}
+static int mad2_access_u8(const char *path, int mode) {
+    wchar_t *wp = mad2_u8_to_wide(path);
+    if (!wp) { errno = EINVAL; return -1; }
+    SetLastError(0); errno = 0;
+    int r = _waccess(wp, mode);
+    if (r && !errno) { DWORD e = GetLastError(); errno = e ? mad2_win_to_errno(e) : EIO; }
+    free(wp); return r;
+}
+static DWORD mad2_win_attrs_u8(const char *path) {
+    wchar_t *wp = mad2_u8_to_wide(path);
+    if (!wp) { SetLastError(ERROR_INVALID_PARAMETER); return INVALID_FILE_ATTRIBUTES; }
+    DWORD a = GetFileAttributesW(wp);
+    if (a == INVALID_FILE_ATTRIBUTES) { DWORD e = GetLastError(); free(wp); SetLastError(e); return INVALID_FILE_ATTRIBUTES; }
+    free(wp); return a;
+}
+static BOOL mad2_win_move_replace_u8(const char *from, const char *to) {
+    wchar_t *wf = mad2_u8_to_wide(from), *wt = mad2_u8_to_wide(to);
+    if (!wf || !wt) { free(wf); free(wt); SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    BOOL r = MoveFileExW(wf, wt, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (!r) { DWORD e = GetLastError(); free(wf); free(wt); SetLastError(e); return FALSE; }
+    free(wf); free(wt); return TRUE;
+}
+#define mkdir(p, m) mad2_mkdir_u8(p, m)
+#define fopen(p, m) mad2_fopen_u8(p, m)
+#define freopen(p, m, s) mad2_freopen_u8(p, m, s)
+#define stat(p, s) mad2_stat_u8(p, s)
+#define lstat(p, s) mad2_stat_u8(p, s)
+#define rename(a, b) mad2_rename_u8(a, b)
+#define remove(p) mad2_remove_u8(p)
+#define access(p, m) mad2_access_u8(p, m)
 
 /* ---- mmap family: only the fixed-address anonymous mapping is used (native32_map); VirtualAlloc reserves+commits it ---- */
 #define PROT_NONE 0
@@ -133,6 +306,7 @@ __asm__(".section .gx,\"bw\"\n.p2align 12\n.globl _mad2_gx\n_mad2_gx:\n.space 0x
 
 /* GUI-launched Windows processes (and Wine's explorer) have no usable stderr: MAD2_STDERR_FILE redirects it. */
 __attribute__((constructor)) static void mad2_win_stderr_init(void) {
+    mad2_env_u8_load();                  /* before any getenv()/path use in constructors or main */
     const char *f = getenv("MAD2_STDERR_FILE");
     if (f && *f) { freopen(f, "w", stderr); setvbuf(stderr, NULL, _IONBF, 0); }
 }
@@ -218,7 +392,7 @@ static DWORD WINAPI mad2_win_hang_thread(LPVOID arg) {
     return 0;
 }
 #ifndef setenv
-static int setenv(const char *k, const char *v, int overwrite) { if (!overwrite && getenv(k)) return 0; return _putenv_s(k, v); }
+static int setenv(const char *k, const char *v, int overwrite) { if (!overwrite && getenv(k)) return 0; return mad2_env_u8_put(k, v); }
 #endif
 /* Does this d3d9.dll work here? DXVK ends the whole program when no graphics card has what it needs (an exception nobody catches), so a second
  * process of this program tries it first: with MAD2_D3D_PROBE set it only makes the object, asks how many cards it knows, and ends. */
@@ -259,8 +433,12 @@ static int mad2_win_d3d_works(const char *lib) {
  *   <root>\\bin\\mad2.exe | mad2-retail.exe, SDL3.dll, libvkd3d-shader-1.dll   <root>\\input\\  <root>\\override[-retail]\\
  *   <root>\\Mad2Demo.exe   game files: MAD2_GAME_DIR, else <root>\\game */
 __attribute__((constructor)) static void mad2_win_env_defaults(void) {
-    char exe[MAX_PATH], root[MAX_PATH], b[MAX_PATH + 32];
-    if (!GetModuleFileNameA(NULL, exe, sizeof exe)) return;
+    wchar_t wexe[MAX_PATH];
+    if (!GetModuleFileNameW(NULL, wexe, MAX_PATH)) return;
+    char *wx = mad2_wide_to_u8(wexe);
+    if (!wx) return;
+    char exe[MAX_PATH * 4], root[MAX_PATH * 4], b[MAX_PATH * 4 + 32];
+    snprintf(exe, sizeof exe, "%s", wx); free(wx);
     for (char *q = exe; *q; q++) if (*q == '\\') *q = '/';
     char *sl = strrchr(exe, '/');
     if (!sl) return;
@@ -269,7 +447,7 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     snprintf(root, sizeof root, "%s", exe);
     char *up = strrchr(root, '/');
     if (up && (!strcasecmp(up, "/bin") || !strcasecmp(up, "/bin64"))) *up = 0; else snprintf(root, sizeof root, "%s", exe);
-    if (!getenv("MAD2_ROOT_KEEPCWD")) SetCurrentDirectoryA(root);
+    if (!getenv("MAD2_ROOT_KEEPCWD")) { wchar_t *wr = mad2_u8_to_wide(root); if (wr) { SetCurrentDirectoryW(wr); free(wr); } }
     /* The launcher passes folders as Windows writes them (C:\\Games\\..). The path code compares them with '/': a '\\' kept the game
      * from finding its own folder, so nothing of the override (alchemy.xml first) was used: level "TEST", black picture. */
     for (int i = 0; _environ && _environ[i]; i++) {
@@ -279,7 +457,7 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
         memcpy(k, e, v - e); k[v - e] = 0; memcpy(n, v + 1, l + 1);
         for (char *q = n; *q; q++) if (*q == '\\') *q = '/';
         while (l > 3 && n[l - 1] == '/') n[--l] = 0;
-        _putenv_s(k, n); i = -1;                               /* (the list may have moved; what is changed has no '\\' left) */
+        setenv(k, n, 1); i = -1;                               /* (the list may have moved; what is changed has no '\\' left) */
     }
 #define D(k, v) setenv(k, v, 0)
     snprintf(b, sizeof b, "%s/game", root);                 D("MAD2_GAME_DIR", b);
