@@ -288,6 +288,12 @@ func toPhone(root, abi string, cfg Config, progress func(int, string), cancel fu
 		} else {
 			progress(0, "button pictures not converted: "+err.Error())
 		}
+		progress(0, "converting first-game textures for the phone")
+		if env, err = rewriteFirstGameEnvETC2(env, 0, func(msg string) { progress(0, msg) }, cancel); errors.Is(err, iga.ErrCancelled) {
+			return iga.ErrCancelled
+		} else if err != nil {
+			return fmt.Errorf("converting first-game textures: %w", err)
+		}
 	}
 	text, push := phoneSettings(env)
 	if etc2 {
