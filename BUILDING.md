@@ -20,7 +20,7 @@ From this tree: install Go and what the README lists, run `./launcher/build.sh`,
 Options: `--jobs N`, `--windows` (cross-compile `bin/mad2-retail.exe`; also needs `i686-w64-mingw32-gcc`; on Windows the compiler in `toolchain/` is used), `--windows --x64` (`bin64/mad2-retail.exe`; needs `x86_64-w64-mingw32-gcc`), `CLANG=` another compiler,
 `toolchain/` in this folder (as in the AppImage) is used before the compiler of the system on Linux, too,
 `--android` (`bin/mad2.apk`; the packages have all it needs, from the source tree also with the Android SDK and NDK; see `docs/ANDROID-NOTES.md`),
-`--xbox` (`bin/uwp/Mad2Recomp.appx`; experimental, untested; builds from a finished install in `--game DIR`; see [Xbox toolchain, signing and setup](launcher/README.md#xbox-uwp)).
+`--xbox` (`bin/uwp/Mad2Recomp.appx`; experimental, untested; builds from a finished install in `--game DIR`; `--xbox-backend sdl3` selects the optional SDL3-UWP backend instead of the built-in one; see [Xbox toolchain, signing and setup](launcher/README.md#xbox-uwp)).
 Runtime options are environment variables; `run-retail.sh` shows the common ones. `MAD2_VERBOSE=1` logs a lot more.
 
 | Folder | |

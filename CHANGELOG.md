@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0 beta 2 rc23
+
+- **Xbox: optional SDL3-UWP backend.** Build the package with `--build --xbox --xbox-backend sdl3`; the default remains our own CoreWindow/XInput/XAudio2 code. Both downloads include `lib/uwp/SDL3.dll` and the Xbox package includes `SDL3.dll` (SDL3-UWP 3.4.22, zlib). `--xbox-backend sdl3` adds a package marker, or put a marker file named `mad2-uwp-backend-sdl3.txt` in `LocalState` to try SDL3 with a default package. SDL3 handles the WinRT window, gamepads and WASAPI audio; it needs Microsoft's UWP C++ runtime DLLs, and if `SDL3.dll` cannot be loaded, the log says so and the game falls back to the built-in backend. The game package and SDL3 backend are still untested on an Xbox; only the separate probe has run on one
+- The Xbox Ubuntu build fix and the other rc22 changes are included
+
 ## 1.0 beta 2 rc22
 
 - **Xbox build on Linux fixed:** on Ubuntu/Debian, `clang` and `g++-mingw-w64-x86-64` are enough for `--build --xbox`. The launcher now uses its own copies of the Store import libraries (`libwindowsapp.a` and `libxinputuap.a`), works with the older mingw-w64 headers, links the UWP C runtime (UCRT) instead of msvcrt, and the Windows launcher's toolchain compiles the Xbox package with Windows 10 headers (also when stdout is redirected, without a blocking dialog). The game package is still experimental and has not been installed or played on an Xbox

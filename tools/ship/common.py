@@ -12,6 +12,7 @@ WINDOWS_LIBRARIES = {
     "source/third_party/wine/msvcr80.dll",
     "lib/uwp/d3d9on11.dll",
     "lib/uwp/libvkd3d-shader-1.dll",
+    "lib/uwp/SDL3.dll",
 }
 
 

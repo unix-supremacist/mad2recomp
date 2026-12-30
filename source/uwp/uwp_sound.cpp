@@ -1,8 +1,10 @@
-// Mad2 recomp UWP audio: the small SDL3 audio-stream API the runtime's FMOD
-// sink and movie player (native_audio_sink.h, native_bink.h) call, backed by
-// XAudio2 directly (SDL3 has no UWP backend).  Only the functions those two
-// headers load are provided; streams map one-to-one to XAudio2 source voices
-// on a shared mastering voice.  Built with -DMAD2_UWP; not used elsewhere.
+// Mad2 recomp UWP audio: the small SDL3-shaped audio-stream API the runtime's
+// FMOD sink and movie player (native_audio_sink.h, native_bink.h) call, backed
+// by XAudio2 directly for the built-in Xbox backend.  When the optional SDL3-UWP
+// backend is active, native_audio_sink.h resolves the real SDL3.dll audio
+// functions instead and these wrappers are unused.  Only the functions those
+// two headers load are provided; streams map one-to-one to XAudio2 source
+// voices on a shared mastering voice.  Built with -DMAD2_UWP; not used elsewhere.
 
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
@@ -144,7 +146,10 @@ static int ensure_engine_locked(void) {
     return 1;
 }
 
+extern "C" int mad2_uwp_sdl_active(void);
+
 extern "C" void mad2_uwp_sound_suspend(bool suspended) {
+    if (mad2_uwp_sdl_active()) return;
     api_lock();
     g_suspended = suspended;
     if (g_xa) {
@@ -158,6 +163,7 @@ extern "C" void mad2_uwp_sound_suspend(bool suspended) {
 }
 
 extern "C" void mad2_uwp_sound_init(void) {
+    if (mad2_uwp_sdl_active()) return;
     api_lock();
     ensure_engine_locked();
     api_unlock();
@@ -181,14 +187,14 @@ static void sync_played(SDL_AudioStream *st) {
     state_unlock();
 }
 
-extern "C" bool SDLCALL SDL_InitSubSystem(SDL_InitFlags flags) {
+extern "C" bool SDLCALL mad2_uwp_xa_InitSubSystem(SDL_InitFlags flags) {
     (void)flags;
     return true;
 }
-extern "C" const char *SDLCALL SDL_GetCurrentAudioDriver(void) { return "xaudio2"; }
-extern "C" const char *SDLCALL SDL_GetError(void) { return g_last_error; }
+extern "C" const char *SDLCALL mad2_uwp_xa_GetCurrentAudioDriver(void) { return "xaudio2"; }
+extern "C" const char *SDLCALL mad2_uwp_xa_GetError(void) { return g_last_error; }
 
-extern "C" SDL_AudioStream *SDLCALL SDL_OpenAudioDeviceStream(SDL_AudioDeviceID devid,
+extern "C" SDL_AudioStream *SDLCALL mad2_uwp_xa_OpenAudioDeviceStream(SDL_AudioDeviceID devid,
         const SDL_AudioSpec *spec, SDL_AudioStreamCallback callback, void *userdata) {
     (void)devid; (void)callback; (void)userdata;
     if (!spec) { set_error("no audio spec"); return NULL; }
@@ -230,7 +236,7 @@ extern "C" SDL_AudioStream *SDLCALL SDL_OpenAudioDeviceStream(SDL_AudioDeviceID 
     return st;
 }
 
-extern "C" bool SDLCALL SDL_PutAudioStreamData(SDL_AudioStream *st, const void *buf, int len) {
+extern "C" bool SDLCALL mad2_uwp_xa_PutAudioStreamData(SDL_AudioStream *st, const void *buf, int len) {
     if (!st || len < 0 || (!buf && len)) return false;
     if (len == 0) return true;
     if ((unsigned)len % (st->fmt.nBlockAlign ? st->fmt.nBlockAlign : 1)) {
@@ -292,7 +298,7 @@ extern "C" bool SDLCALL SDL_PutAudioStreamData(SDL_AudioStream *st, const void *
     return ok != 0;
 }
 
-extern "C" int SDLCALL SDL_GetAudioStreamQueued(SDL_AudioStream *st) {
+extern "C" int SDLCALL mad2_uwp_xa_GetAudioStreamQueued(SDL_AudioStream *st) {
     if (!st) return 0;
     api_lock();
     if (!st->voice) { api_unlock(); return 0; }
@@ -310,7 +316,7 @@ extern "C" int SDLCALL SDL_GetAudioStreamQueued(SDL_AudioStream *st) {
     return q;
 }
 
-extern "C" bool SDLCALL SDL_ResumeAudioStreamDevice(SDL_AudioStream *st) {
+extern "C" bool SDLCALL mad2_uwp_xa_ResumeAudioStreamDevice(SDL_AudioStream *st) {
     if (!st) return false;
     api_lock();
     if (!st->voice) { api_unlock(); return false; }
@@ -326,7 +332,7 @@ extern "C" bool SDLCALL SDL_ResumeAudioStreamDevice(SDL_AudioStream *st) {
     return SUCCEEDED(hr);
 }
 
-extern "C" bool SDLCALL SDL_PauseAudioStreamDevice(SDL_AudioStream *st) {
+extern "C" bool SDLCALL mad2_uwp_xa_PauseAudioStreamDevice(SDL_AudioStream *st) {
     if (!st) return false;
     api_lock();
     if (!st->voice) { api_unlock(); return false; }
@@ -342,7 +348,7 @@ extern "C" bool SDLCALL SDL_PauseAudioStreamDevice(SDL_AudioStream *st) {
     return SUCCEEDED(hr);
 }
 
-extern "C" bool SDLCALL SDL_ClearAudioStream(SDL_AudioStream *st) {
+extern "C" bool SDLCALL mad2_uwp_xa_ClearAudioStream(SDL_AudioStream *st) {
     if (!st) return false;
     api_lock();
     if (!st->voice) { api_unlock(); return false; }
@@ -380,7 +386,7 @@ extern "C" bool SDLCALL SDL_ClearAudioStream(SDL_AudioStream *st) {
     return SUCCEEDED(hrs) && SUCCEEDED(hrf);
 }
 
-extern "C" bool SDLCALL SDL_SetAudioStreamFrequencyRatio(SDL_AudioStream *st, float ratio) {
+extern "C" bool SDLCALL mad2_uwp_xa_SetAudioStreamFrequencyRatio(SDL_AudioStream *st, float ratio) {
     if (!st || !(ratio > 0.01f)) return false;
     api_lock();
     if (!st->voice) { api_unlock(); return false; }
@@ -390,7 +396,7 @@ extern "C" bool SDLCALL SDL_SetAudioStreamFrequencyRatio(SDL_AudioStream *st, fl
     return SUCCEEDED(hr);
 }
 
-extern "C" bool SDLCALL SDL_SetAudioStreamGain(SDL_AudioStream *st, float gain) {
+extern "C" bool SDLCALL mad2_uwp_xa_SetAudioStreamGain(SDL_AudioStream *st, float gain) {
     if (!st || gain < 0.0f) return false;
     api_lock();
     if (!st->voice) { api_unlock(); return false; }
@@ -400,7 +406,7 @@ extern "C" bool SDLCALL SDL_SetAudioStreamGain(SDL_AudioStream *st, float gain) 
     return SUCCEEDED(hr);
 }
 
-extern "C" void SDLCALL SDL_DestroyAudioStream(SDL_AudioStream *st) {
+extern "C" void SDLCALL mad2_uwp_xa_DestroyAudioStream(SDL_AudioStream *st) {
     if (!st) return;
     api_lock();
     IXAudio2SourceVoice *v = st->voice;

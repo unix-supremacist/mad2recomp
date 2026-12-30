@@ -66,19 +66,61 @@ static u64 mad2_sink_now_ns(void) {
  * MAD2_SINK_RETRY_NS instead of the old behaviour of going silent for the rest of the session. */
 #define MAD2_SINK_RETRY_NS 2000000000ull
 static int g_sink_libs;
+#ifdef MAD2_UWP
+#ifdef __cplusplus
+extern "C" {
+#endif
+int mad2_uwp_sdl_active(void);
+void *mad2_uwp_sdl_sym(const char *name);
+bool SDLCALL mad2_uwp_xa_InitSubSystem(SDL_InitFlags flags);
+const char *SDLCALL mad2_uwp_xa_GetCurrentAudioDriver(void);
+const char *SDLCALL mad2_uwp_xa_GetError(void);
+SDL_AudioStream *SDLCALL mad2_uwp_xa_OpenAudioDeviceStream(SDL_AudioDeviceID devid,
+        const SDL_AudioSpec *spec, SDL_AudioStreamCallback callback, void *userdata);
+bool SDLCALL mad2_uwp_xa_PutAudioStreamData(SDL_AudioStream *stream, const void *buf, int len);
+int SDLCALL mad2_uwp_xa_GetAudioStreamQueued(SDL_AudioStream *stream);
+bool SDLCALL mad2_uwp_xa_ResumeAudioStreamDevice(SDL_AudioStream *stream);
+bool SDLCALL mad2_uwp_xa_PauseAudioStreamDevice(SDL_AudioStream *stream);
+bool SDLCALL mad2_uwp_xa_ClearAudioStream(SDL_AudioStream *stream);
+bool SDLCALL mad2_uwp_xa_SetAudioStreamFrequencyRatio(SDL_AudioStream *stream, float ratio);
+bool SDLCALL mad2_uwp_xa_SetAudioStreamGain(SDL_AudioStream *stream, float gain);
+void SDLCALL mad2_uwp_xa_DestroyAudioStream(SDL_AudioStream *stream);
+#ifdef __cplusplus
+}
+#endif
+#endif
+
 /* the library and its sound part; 0 = no sound (now) */
 static int mad2_sink_ready(void) {
     if (g_sink_failed || getenv("MAD2_SND_OFF")) { g_sink_failed = 1; return 0; }
 #ifdef MAD2_UWP
-    /* SDL3 has no UWP backend: source/uwp/uwp_sound.cpp provides these
-     * functions over XAudio2 and is linked into the UWP executable. */
+    /* Built-in Xbox backend: source/uwp/uwp_sound.cpp provides these functions
+     * over XAudio2.  SDL3 backend: resolve SDL3.dll's own WASAPI audio API. */
     if (!g_sink_libs) {
-        snk_init = SDL_InitSubSystem; snk_open = SDL_OpenAudioDeviceStream;
-        snk_resume = SDL_ResumeAudioStreamDevice; snk_put = SDL_PutAudioStreamData;
-        snk_queued = SDL_GetAudioStreamQueued; snk_destroy = SDL_DestroyAudioStream;
-        snk_ratio = SDL_SetAudioStreamFrequencyRatio; snk_gain = SDL_SetAudioStreamGain;
-        snk_pause = SDL_PauseAudioStreamDevice; snk_clear = SDL_ClearAudioStream;
-        snk_driver = SDL_GetCurrentAudioDriver; snk_err = SDL_GetError;
+        if (mad2_uwp_sdl_active()) {
+            const char *missing = NULL;
+#define SNK_UWP(dst, name) do { *(void **)(&(dst)) = mad2_uwp_sdl_sym(name); \
+            if (!(dst) && !missing) missing = name; } while (0)
+            SNK_UWP(snk_init, "SDL_InitSubSystem"); SNK_UWP(snk_open, "SDL_OpenAudioDeviceStream");
+            SNK_UWP(snk_resume, "SDL_ResumeAudioStreamDevice"); SNK_UWP(snk_put, "SDL_PutAudioStreamData");
+            SNK_UWP(snk_queued, "SDL_GetAudioStreamQueued"); SNK_UWP(snk_destroy, "SDL_DestroyAudioStream");
+            SNK_UWP(snk_ratio, "SDL_SetAudioStreamFrequencyRatio"); SNK_UWP(snk_gain, "SDL_SetAudioStreamGain");
+            SNK_UWP(snk_pause, "SDL_PauseAudioStreamDevice"); SNK_UWP(snk_clear, "SDL_ClearAudioStream");
+            SNK_UWP(snk_driver, "SDL_GetCurrentAudioDriver"); SNK_UWP(snk_err, "SDL_GetError");
+#undef SNK_UWP
+            if (missing) {
+                fprintf(stderr, "mad2-snd: SDL3 backend is missing audio symbol %s\n", missing);
+                g_sink_failed = 1;
+                return 0;
+            }
+        } else {
+            snk_init = mad2_uwp_xa_InitSubSystem; snk_open = mad2_uwp_xa_OpenAudioDeviceStream;
+            snk_resume = mad2_uwp_xa_ResumeAudioStreamDevice; snk_put = mad2_uwp_xa_PutAudioStreamData;
+            snk_queued = mad2_uwp_xa_GetAudioStreamQueued; snk_destroy = mad2_uwp_xa_DestroyAudioStream;
+            snk_ratio = mad2_uwp_xa_SetAudioStreamFrequencyRatio; snk_gain = mad2_uwp_xa_SetAudioStreamGain;
+            snk_pause = mad2_uwp_xa_PauseAudioStreamDevice; snk_clear = mad2_uwp_xa_ClearAudioStream;
+            snk_driver = mad2_uwp_xa_GetCurrentAudioDriver; snk_err = mad2_uwp_xa_GetError;
+        }
         g_sink_libs = 1;
     }
     static int init_ok;

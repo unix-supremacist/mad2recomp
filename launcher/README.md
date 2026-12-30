@@ -62,7 +62,11 @@ Tested in Wine (Proton GE, 2026-12-24: game, launcher, `go test`, `--prepare`; `
 
 The launcher makes its own signing certificate and keeps the private key (`uwp-key.pem`) in its settings folder. It puts the public `mad2recomp-uwp.cer`, `XBOX-SETUP.md` and `Mad2Recomp.appx` in `bin/uwp/` (override with `MAD2_UWP_OUT`). Only the public certificate is needed on the Xbox. Keep the key for updates and do not share the game package, which contains your own game's files. The finished package has to be smaller than 4 GiB.
 
-Only the separate probe has run on a console. For game package feedback, follow `XBOX-SETUP.md` and send `LocalState/mad2-uwp-log.txt` or the Device Portal's error if the package does not start. For developers: see `source/uwp/` and `tools/uwp/`; `python3 tools/uwp/check_imports.py FILE` checks the UWP imports.
+Only the separate probe has run on a console. For game package feedback, follow `XBOX-SETUP.md` and send `LocalState/mad2-uwp-log.txt` or the Device Portal's error if the package does not start.
+
+`--xbox-backend own` (the default) uses our CoreWindow, XInput and XAudio2 code. `--xbox-backend sdl3` packages the optional SDL3-UWP 3.4.22 backend: it lets `SDL3.dll` own the WinRT window and use SDL3's gamepads and WASAPI audio, and writes the marker `uwp-backend-sdl3.txt` into the package. `d3d9on11.dll`, `libvkd3d-shader-1.dll` and `lib/uwp/SDL3.dll` are always packaged; with a default package you can try SDL3 without rebuilding by putting a file named `mad2-uwp-backend-sdl3.txt` in LocalState. SDL3-UWP is a prebuilt Microsoft-compiler DLL (`XboxEmulationHub/SDL3-UWP`, zlib) and needs the UWP C++ runtime DLLs (`MSVCP140_APP.dll`, `VCRUNTIME140_APP.dll`, `VCRUNTIME140_1_APP.dll`, `vccorlib140_app.DLL`). If `SDL3.dll` cannot be loaded, the log says so and the game falls back to the built-in backend. The SDL3 backend has not been run on an Xbox.
+
+For developers: see `source/uwp/` and `tools/uwp/`; `python3 tools/uwp/check_imports.py FILE` checks the UWP imports.
 
 ## Install
 

@@ -22,6 +22,7 @@ func uwpTestRoot(t *testing.T) string {
 	put(t, filepath.Join(root, "source", "uwp", "Assets", "StoreLogo.png"), []byte("logo"))
 	put(t, filepath.Join(root, "lib", "uwp", "d3d9on11.dll"), []byte("renderer"))
 	put(t, filepath.Join(root, "lib", "uwp", "libvkd3d-shader-1.dll"), []byte("vkd3d"))
+	put(t, filepath.Join(root, "lib", "uwp", "SDL3.dll"), []byte("sdl3"))
 	put(t, filepath.Join(root, "override-retail", "alchemy.xml"), []byte("<root/>"))
 	put(t, filepath.Join(root, "source", "metadata", "dlls.json"), []byte(`{"modules":{
 		"fmod":{"file":"fmod.dll"},
@@ -68,7 +69,7 @@ func TestPlanUwpGamePackage(t *testing.T) {
 	root := uwpTestRoot(t)
 	game := uwpTestInstall(t)
 	exe := filepath.Join(root, "build", "obj-uwp", "Mad2Uwp.exe")
-	files, err := planUwpGamePackage(root, game, exe)
+	files, err := planUwpGamePackage(root, game, exe, uwpBackendOwn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestPlanUwpGamePackage(t *testing.T) {
 	}
 	want := []string{
 		"AppxManifest.xml", "Assets/StoreLogo.png", "Mad2Uwp.exe",
-		"d3d9on11.dll", "libvkd3d-shader-1.dll",
+		"d3d9on11.dll", "libvkd3d-shader-1.dll", "SDL3.dll",
 		"game/Mad2Demo.exe", "game/Content/Streams/win/Waterhole.bld", "game/Content/Streams/win/Waterhole.arc",
 		"input/recomp-retail/fmod.dll", "input/recomp-retail/igCore.dll",
 		"override-retail/alchemy.xml", "override-retail/redirects.txt",
@@ -116,6 +117,12 @@ func TestPlanUwpGamePackage(t *testing.T) {
 	if got := string(uwpReadInput(t, byName["Assets/StoreLogo.png"])); got != "logo" {
 		t.Errorf("logo payload %q", got)
 	}
+	if got := string(uwpReadInput(t, byName["SDL3.dll"])); got != "sdl3" {
+		t.Errorf("SDL3 payload %q", got)
+	}
+	if _, ok := byName[uwpBackendSdl3Marker]; ok {
+		t.Error("default package has the SDL3 backend marker")
+	}
 	// The runtime image is the rebased copy in input/recomp-retail, not the
 	// build/images copy patched only for translation (fmod.txt).
 	if got := string(uwpReadInput(t, byName["input/recomp-retail/fmod.dll"])); got != "runtime module image" {
@@ -140,7 +147,7 @@ func TestPlanUwpGameDefaultSettings(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "override-retail", "alchemy.xml")); err != nil {
 		t.Fatal(err)
 	}
-	files, err := planUwpGamePackage(root, uwpTestInstall(t), filepath.Join(root, "build", "obj-uwp", "Mad2Uwp.exe"))
+	files, err := planUwpGamePackage(root, uwpTestInstall(t), filepath.Join(root, "build", "obj-uwp", "Mad2Uwp.exe"), uwpBackendOwn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,38 +165,86 @@ func TestPlanUwpGameDefaultSettings(t *testing.T) {
 	}
 }
 
+func TestPlanUwpGameSdl3Backend(t *testing.T) {
+	root := uwpTestRoot(t)
+	game := uwpTestInstall(t)
+	exe := filepath.Join(root, "build", "obj-uwp", "Mad2Uwp.exe")
+	files, err := planUwpGamePackage(root, game, exe, uwpBackendSdl3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundSDL3, foundMarker := false, false
+	for _, f := range files {
+		switch f.Name {
+		case "SDL3.dll":
+			foundSDL3 = true
+		case uwpBackendSdl3Marker:
+			foundMarker = true
+			if len(uwpReadInput(t, f)) == 0 {
+				t.Error("empty SDL3 backend marker")
+			}
+		}
+	}
+	if !foundSDL3 || !foundMarker {
+		t.Errorf("sdl3 package: SDL3.dll=%v marker=%v", foundSDL3, foundMarker)
+	}
+	if _, err := planUwpGamePackage(root, game, exe, "vulkan"); err == nil || !strings.Contains(err.Error(), "unknown Xbox backend") {
+		t.Errorf("accepted unknown backend: %v", err)
+	}
+	for _, s := range []string{"", "own", "builtin", "default"} {
+		if got, err := normalizeUwpBackend(s); err != nil || got != uwpBackendOwn {
+			t.Errorf("normalize %q = %q, %v", s, got, err)
+		}
+	}
+	for _, s := range []string{"sdl", "SDL3"} {
+		if got, err := normalizeUwpBackend(s); err != nil || got != uwpBackendSdl3 {
+			t.Errorf("normalize %q = %q, %v", s, got, err)
+		}
+	}
+}
+
 func TestPlanUwpGameErrors(t *testing.T) {
 	root := uwpTestRoot(t)
 	exe := filepath.Join(root, "build", "obj-uwp", "Mad2Uwp.exe")
-	if _, err := planUwpGamePackage(root, "", exe); err == nil {
+	if _, err := planUwpGamePackage(root, "", exe, uwpBackendOwn); err == nil {
 		t.Error("accepted empty game folder")
 	}
-	if _, err := planUwpGamePackage(root, t.TempDir(), exe); err == nil || !strings.Contains(err.Error(), "installed game") {
+	if _, err := planUwpGamePackage(root, t.TempDir(), exe, uwpBackendOwn); err == nil || !strings.Contains(err.Error(), "installed game") {
 		t.Errorf("accepted a folder that is not an install: %v", err)
 	}
 	game := uwpTestInstall(t)
 	put(t, filepath.Join(game, "mad2-install.json"), []byte(`{"complete":false}`))
-	if _, err := planUwpGamePackage(root, game, exe); err == nil || !strings.Contains(err.Error(), "not finished") {
+	if _, err := planUwpGamePackage(root, game, exe, uwpBackendOwn); err == nil || !strings.Contains(err.Error(), "not finished") {
 		t.Errorf("accepted an unfinished install: %v", err)
 	}
 	put(t, filepath.Join(game, "mad2-install.json"), []byte(`{"complete":true}`))
 	if err := os.Remove(filepath.Join(game, "Mad2Demo.exe")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := planUwpGamePackage(root, game, exe); err == nil || !strings.Contains(err.Error(), "Mad2Demo.exe") {
+	if _, err := planUwpGamePackage(root, game, exe, uwpBackendOwn); err == nil || !strings.Contains(err.Error(), "Mad2Demo.exe") {
 		t.Errorf("accepted an install without Mad2Demo.exe: %v", err)
 	}
 	// A symlink inside the game folder must be refused, not followed out of it.
 	game = uwpTestInstall(t)
 	if err := os.Symlink("/etc/passwd", filepath.Join(game, "link")); err == nil {
-		if _, err := planUwpGamePackage(root, game, exe); err == nil || !strings.Contains(err.Error(), "symlink") {
+		if _, err := planUwpGamePackage(root, game, exe, uwpBackendOwn); err == nil || !strings.Contains(err.Error(), "symlink") {
 			t.Errorf("accepted a symlink in the installed game: %v", err)
 		}
+	}
+	if err := os.Remove(filepath.Join(root, "lib", "uwp", "SDL3.dll")); err != nil {
+		t.Fatal(err)
+	}
+	game = uwpTestInstall(t)
+	if _, err := planUwpGamePackage(root, game, exe, uwpBackendOwn); err == nil || !strings.Contains(err.Error(), "SDL3.dll") {
+		t.Errorf("accepted a package without SDL3.dll: %v", err)
 	}
 }
 
 func TestBuildUwpGameNeedsFolder(t *testing.T) {
-	if _, err := buildUwpGame(t.TempDir(), "", "", t.TempDir(), 1, nil, nil); err == nil || !strings.Contains(err.Error(), "installed game") {
+	if _, err := buildUwpGame(t.TempDir(), "", "", t.TempDir(), 1, uwpBackendOwn, nil, nil); err == nil || !strings.Contains(err.Error(), "installed game") {
 		t.Errorf("buildUwpGame with no game folder: %v", err)
+	}
+	if _, err := buildUwpGame(t.TempDir(), "", "", t.TempDir(), 1, "vulkan", nil, nil); err == nil || !strings.Contains(err.Error(), "unknown Xbox backend") {
+		t.Errorf("buildUwpGame with unknown backend: %v", err)
 	}
 }

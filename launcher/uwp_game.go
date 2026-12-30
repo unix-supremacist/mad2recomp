@@ -21,6 +21,25 @@ import (
 	"sync"
 )
 
+const (
+	uwpBackendOwn        = "own"
+	uwpBackendSdl3       = "sdl3"
+	uwpBackendSdl3Marker = "uwp-backend-sdl3.txt"
+)
+
+// normalizeUwpBackend maps the --xbox-backend flag to the two supported
+// backend names. The built-in backend stays the default.
+func normalizeUwpBackend(s string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "own", "builtin", "default":
+		return uwpBackendOwn, nil
+	case "sdl3", "sdl":
+		return uwpBackendSdl3, nil
+	default:
+		return "", fmt.Errorf("unknown Xbox backend %q (use own or sdl3)", s)
+	}
+}
+
 func uwpAddPackageFile(list *[]uwpStreamInput, name, path string, compress bool) error {
 	st, err := os.Stat(path)
 	if err != nil {
@@ -59,10 +78,16 @@ func uwpRedirectsText(rs []PatchRedirect) ([]byte, error) {
 }
 
 // planUwpGamePackage collects the package layout: the manifest and logo, the
-// UWP runtime, d3d9on11 and vkd3d-shader DLLs, the installed game folder
+// UWP runtime, d3d9on11/vkd3d-shader/SDL3 DLLs, the installed game folder
 // (without saves or mad2-install.json), the translated module images and the
 // override-retail folder with default engine settings and install redirects.
-func planUwpGamePackage(root, gameDir, runtimeExe string) ([]uwpStreamInput, error) {
+// backend selects the runtime's default Xbox backend and, for sdl3, adds the
+// package marker file that asks the runtime to use the optional SDL3 backend.
+func planUwpGamePackage(root, gameDir, runtimeExe, backend string) ([]uwpStreamInput, error) {
+	backend, err := normalizeUwpBackend(backend)
+	if err != nil {
+		return nil, err
+	}
 	if gameDir == "" {
 		return nil, errors.New("no game folder: press Install first and pass the finished folder with --game")
 	}
@@ -101,11 +126,17 @@ func planUwpGamePackage(root, gameDir, runtimeExe string) ([]uwpStreamInput, err
 	if err := uwpAddPackageFile(&files, "Mad2Uwp.exe", runtimeExe, true); err != nil {
 		return nil, fmt.Errorf("UWP runtime: %w", err)
 	}
-	for _, dll := range []string{"d3d9on11.dll", "libvkd3d-shader-1.dll"} {
+	for _, dll := range []string{"d3d9on11.dll", "libvkd3d-shader-1.dll", "SDL3.dll"} {
 		p := filepath.Join(root, "lib", "uwp", dll)
 		if err := uwpAddPackageFile(&files, dll, p, true); err != nil {
-			return nil, fmt.Errorf("%s (run tools/uwp/build_d3d9on11.sh and build_vkd3d.sh): %w", p, err)
+			return nil, fmt.Errorf("%s (use a complete release download, or rebuild the UWP libraries with tools/uwp/build_*.sh): %w", p, err)
 		}
+	}
+	if backend == uwpBackendSdl3 {
+		files = append(files, uwpStreamInput{
+			Name: uwpBackendSdl3Marker,
+			Data: []byte("SDL3-UWP backend requested.\nDelete this file and rebuild the package for the built-in Xbox backend.\n"),
+		})
 	}
 
 	// The installed copy: every top-level entry except saves* and
@@ -380,7 +411,8 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 	add(filepath.Join(srcRoot, "uwp", "uwp_pthread.c"), filepath.Join(obj, "uwp_pthread.o"), hostFlags)
 	cppFlags := append(append([]string{}, target...), "-std=c++17", "-O2", "-fno-exceptions", "-fno-rtti",
 		"-fno-threadsafe-statics", "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w")
-	add(filepath.Join(srcRoot, "uwp", "uwp_game.cpp"), filepath.Join(obj, "uwp_game.o"), cppFlags)
+	add(filepath.Join(srcRoot, "uwp", "uwp_game.cpp"), filepath.Join(obj, "uwp_game.o"),
+		append(append([]string{}, cppFlags...), "-I", filepath.Join(srcRoot, "third_party", "include")))
 	add(filepath.Join(srcRoot, "uwp", "uwp_sound.cpp"), filepath.Join(obj, "uwp_sound.o"),
 		append(append([]string{}, cppFlags...), "-I", filepath.Join(srcRoot, "third_party", "include")))
 
@@ -501,12 +533,16 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 }
 
 // buildUwpGame builds the runtime and then the signed game package.
-func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, progress func(int, string), cancel func() bool) (string, error) {
+func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, backend string, progress func(int, string), cancel func() bool) (string, error) {
 	if progress == nil {
 		progress = func(int, string) {}
 	}
 	if cancel == nil {
 		cancel = func() bool { return false }
+	}
+	backend, err := normalizeUwpBackend(backend)
+	if err != nil {
+		return "", err
 	}
 	if gameDir == "" {
 		return "", errors.New("pass the installed game folder with --game FOLDER (press Install first)")
@@ -514,7 +550,7 @@ func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, progress f
 	if in := readInstall(gameDir); in == nil || !in.Complete {
 		return "", errors.New("the Xbox builder needs a finished install: press Install in the launcher and pass the finished folder with --game")
 	}
-	gameDir, err := filepath.Abs(gameDir)
+	gameDir, err = filepath.Abs(gameDir)
 	if err != nil {
 		return "", err
 	}
@@ -525,9 +561,9 @@ func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, progress f
 	if inside(outDir, gameDir) {
 		return "", errors.New("choose an Xbox output folder outside the installed game (set MAD2_UWP_OUT)")
 	}
-	for _, dll := range []string{"d3d9on11.dll", "libvkd3d-shader-1.dll"} {
+	for _, dll := range []string{"d3d9on11.dll", "libvkd3d-shader-1.dll", "SDL3.dll"} {
 		if !exists(filepath.Join(root, "lib", "uwp", dll)) {
-			return "", fmt.Errorf("the Xbox renderer file lib/uwp/%s is missing. Use a complete release download, or rebuild the UWP libraries with tools/uwp/build_*.sh", dll)
+			return "", fmt.Errorf("the Xbox runtime file lib/uwp/%s is missing. Use a complete release download, or restore the UWP files from the release", dll)
 		}
 	}
 	exe, err := buildUwpRuntime(root, sourceGame, jobs, func(p int, msg string) { progress(p*80/100, msg) }, cancel)
@@ -538,7 +574,7 @@ func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, progress f
 		return "", errors.New("stopped")
 	}
 	progress(82, "collecting the game files")
-	files, err := planUwpGamePackage(root, gameDir, exe)
+	files, err := planUwpGamePackage(root, gameDir, exe, backend)
 	if err != nil {
 		return "", err
 	}

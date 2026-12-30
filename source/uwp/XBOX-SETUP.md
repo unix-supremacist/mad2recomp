@@ -31,6 +31,17 @@ The private key is not in any of these files or in git.
 6. Start **Madagascar 2 Recomp** from Dev Home (Games & apps). First goal is the title screen with
    sound. If the screen stays black or the app stops, the log tells how far it got.
 
+## Optional SDL3 backend
+
+The package includes `SDL3.dll` from SDL3-UWP (XboxEmulationHub fork, 3.4.22). By default the game uses its
+own window, XInput and XAudio2 code. To try the SDL3 backend without rebuilding the package, create an empty
+file named `mad2-uwp-backend-sdl3.txt` in LocalState (the same folder as `mad2-uwp-log.txt`). To make it the
+package default, build with `--xbox-backend sdl3` (adds `uwp-backend-sdl3.txt` to the package).
+
+SDL3 needs Microsoft's UWP C++ runtime DLLs (`MSVCP140_APP.dll`, `VCRUNTIME140_APP.dll`,
+`VCRUNTIME140_1_APP.dll`, `vccorlib140_app.DLL`). If they or `SDL3.dll` cannot be loaded, the log says so and
+the game falls back to the built-in backend. The SDL3 backend has not been run on an Xbox.
+
 ## What to send back
 
 In the Xbox Device Portal open **File Explorer** (left side) → **LocalAppData** →
@@ -41,7 +52,7 @@ for about ten seconds means the app could not open its log in LocalState. If the
 showed (error text/code) and, if possible, take a screenshot on the Device Portal **Media capture**
 page. The log already contains:
 
-- CoreWindow size, `d3d9on11.dll` load result and `mad2_uwp_d3d_init` result
+- the chosen Xbox backend (built-in or SDL3, and any fallback message), CoreWindow size, `d3d9on11.dll` load result and `mad2_uwp_d3d_init` result
 - the renderer device/feature level, first shader compile through `libvkd3d-shader-1.dll`, and the first `Present`
 - audio setup (XAudio2 master voice / first stream) and XInput polling
 - the game's own boot progress and any crash or stop line

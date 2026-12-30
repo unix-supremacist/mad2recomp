@@ -1,10 +1,19 @@
-/* UWP/Xbox gamepad input: XInputGetState directly (xinputuap), no SDL3.
+/* UWP/Xbox gamepad input: the built-in backend uses XInputGetState directly
+ * (xinputuap); the optional SDL3 backend uses a cached SDL3 gamepad state.
  * Same game-facing state layout and Lua input overrides as native_xinput.h,
  * but without the SDL worker thread, virtual pad or touchpad support. */
 #ifndef MAD2_NATIVE_XINPUT_UWP_H
 #define MAD2_NATIVE_XINPUT_UWP_H
 #ifdef MAD2_UWP
 #include <xinput.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+DWORD __cdecl mad2_uwp_xinput_get_state(DWORD index, XINPUT_STATE *state);
+DWORD __cdecl mad2_uwp_xinput_set_state(DWORD index, XINPUT_VIBRATION *vib);
+#ifdef __cplusplus
+}
+#endif
 int mad2_tp_index, mad2_tp_pads, mad2_tp_keys;
 static s16 mad2_xi_invert_y(s16 v) {
     return v == (s16)-32768 ? (s16)32767 : (s16)-v;
@@ -231,7 +240,7 @@ static u32 mad2_xi_get_state_ex(u32 index, u32 output, int apply_overrides) {
     if (!output) return 160u;
     XINPUT_STATE xs;
     memset(&xs, 0, sizeof xs);
-    DWORD result = XInputGetState((DWORD)index, &xs);
+    DWORD result = mad2_uwp_xinput_get_state((DWORD)index, &xs);
     static volatile LONG last[4];
     LONG status = result == ERROR_SUCCESS ? 1 : 2;
     if (InterlockedExchange(&last[index], status) != status)
@@ -272,7 +281,7 @@ static u32 mad2_xi_set_state(u32 index, u32 motors) {
     if (index >= 4) return 1167u;
     XINPUT_VIBRATION v; v.wLeftMotorSpeed = (WORD)(motors & 0xffffu); v.wRightMotorSpeed = (WORD)(motors >> 16);
     if (mad2_env_on("MAD2_NO_RUMBLE")) v.wLeftMotorSpeed = v.wRightMotorSpeed = 0;
-    return XInputSetState((DWORD)index, &v) == ERROR_SUCCESS ? 0u : 1167u;
+    return mad2_uwp_xinput_set_state((DWORD)index, &v) == ERROR_SUCCESS ? 0u : 1167u;
 }
 static u32 mad2_xi_get_state(u32 index, u32 output) { return mad2_xi_get_state_ex(index, output, 1); }
 static u32 mad2_xi_get_state_raw(u32 index, u32 output) { return mad2_xi_get_state_ex(index, output, 0); }
