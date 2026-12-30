@@ -294,6 +294,7 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     extern int mad2_uwp_local_folder(char *out, size_t n);
     extern int mad2_uwp_package_dir(char *out, size_t n);
     extern int mad2_uwp_file_exists(const char *path);
+    extern int mad2_uwp_ensure_local_dirs(void);
     char pkg[1024], local[1024], game[1200], exe[1200], b[1600];
     if (!mad2_uwp_package_dir(pkg, sizeof pkg) || !pkg[0]) snprintf(pkg, sizeof pkg, ".");
     if (!mad2_uwp_local_folder(local, sizeof local) || !local[0]) snprintf(local, sizeof local, "%s", pkg);
@@ -316,6 +317,7 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     snprintf(b, sizeof b, "%s/my-settings.txt", local); setenv("MAD2_SETTINGS_FILE", b, 0);
     snprintf(b, sizeof b, "%s/icons/icons.bin", pkg); setenv("MAD2_ICONS_FILE", b, 0);
     snprintf(b, sizeof b, "%s/d3d11cache", local); setenv("MAD2_D3D11_CACHE", b, 0);
+    mad2_uwp_ensure_local_dirs();
     setenv("MAD2_DXVK_LIB", "d3d9on11.dll", 0);
     setenv("MAD2_WINDOW_SIZE", "1920x1080", 0);
     setenv("MAD2_RETAIL", "1", 0); setenv("MAD2_ANY_LEVEL", "1", 0);

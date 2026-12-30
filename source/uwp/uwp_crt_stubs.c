@@ -19,6 +19,7 @@
 extern HANDLE WINAPI CreateFileFromAppW(LPCWSTR, DWORD, DWORD,
                                         LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 extern BOOL WINAPI DeleteFileFromAppW(LPCWSTR);
+extern BOOL WINAPI CreateDirectoryFromAppW(LPCWSTR, LPSECURITY_ATTRIBUTES);
 
 /* ---- a small environment table (the CRT's getenv/putenv are not UWP) ---- */
 #define ENV_MAX 512
@@ -181,6 +182,28 @@ int mad2_uwp_package_dir(char *out, size_t n) {
     if (strlen(b) >= n) b[n - 1] = 0;
     strcpy(out, b);
     return out[0] != 0;
+}
+/* Create the writable folders the runtime uses (saves, mods, cache) inside
+ * LocalState before any code calls mkdir/fopen on them.  _mkdir is not a
+ * reliable UWP path and CreateDirectoryW is not allowed in an AppContainer;
+ * CreateDirectoryFromAppW is in WindowsApp.lib. */
+int mad2_uwp_ensure_dir_w(const wchar_t *dir, const wchar_t *name) {
+    wchar_t path[MAX_PATH * 4];
+    size_t dl = wcslen(dir), nl = wcslen(name);
+    if (dl + 1 + nl >= sizeof path / sizeof path[0]) return 0;
+    memcpy(path, dir, dl * sizeof(wchar_t));
+    path[dl] = L'\\';
+    memcpy(path + dl + 1, name, (nl + 1) * sizeof(wchar_t));
+    if (CreateDirectoryFromAppW(path, NULL)) return 1;
+    return GetLastError() == ERROR_ALREADY_EXISTS;
+}
+int mad2_uwp_ensure_local_dirs(void) {
+    wchar_t dir[MAX_PATH * 4];
+    if (!mad2_uwp_local_folder_w(dir, sizeof dir / sizeof dir[0])) return 0;
+    static const wchar_t *names[] = { L"saves", L"mods", L"d3d11cache" };
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (!mad2_uwp_ensure_dir_w(dir, names[i])) return 0;
+    return 1;
 }
 /* Redirect stderr (and stdout) to LocalState\name with CreateFileFromAppW and
  * make the stream unbuffered so every line is in the file at once: the log is

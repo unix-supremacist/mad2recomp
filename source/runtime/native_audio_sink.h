@@ -69,6 +69,26 @@ static int g_sink_libs;
 /* the library and its sound part; 0 = no sound (now) */
 static int mad2_sink_ready(void) {
     if (g_sink_failed || getenv("MAD2_SND_OFF")) { g_sink_failed = 1; return 0; }
+#ifdef MAD2_UWP
+    /* SDL3 has no UWP backend: source/uwp/uwp_sound.cpp provides these
+     * functions over XAudio2 and is linked into the UWP executable. */
+    if (!g_sink_libs) {
+        snk_init = SDL_InitSubSystem; snk_open = SDL_OpenAudioDeviceStream;
+        snk_resume = SDL_ResumeAudioStreamDevice; snk_put = SDL_PutAudioStreamData;
+        snk_queued = SDL_GetAudioStreamQueued; snk_destroy = SDL_DestroyAudioStream;
+        snk_ratio = SDL_SetAudioStreamFrequencyRatio; snk_gain = SDL_SetAudioStreamGain;
+        snk_pause = SDL_PauseAudioStreamDevice; snk_clear = SDL_ClearAudioStream;
+        snk_driver = SDL_GetCurrentAudioDriver; snk_err = SDL_GetError;
+        g_sink_libs = 1;
+    }
+    static int init_ok;
+    if (!init_ok && !snk_init(SDL_INIT_AUDIO)) {
+        fprintf(stderr, "mad2-snd: UWP audio init failed: %s\n", snk_err());
+        return 0;
+    }
+    init_ok = 1;
+    return 1;
+#else
     if (!g_sink_libs) {
         const char *path = getenv("MAD2_SDL_LIB");
         if (!path) path = MAD2_SDL_DEFAULT_LIB;
@@ -91,6 +111,7 @@ static int mad2_sink_ready(void) {
     }
     init_ok = 1;
     return 1;
+#endif
 }
 static int mad2_sink_open_device(u32 rate, u32 ch, u32 bits) {
     if (g_sink_stream) return 1;
