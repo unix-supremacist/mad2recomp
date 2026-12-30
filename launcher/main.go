@@ -1121,7 +1121,7 @@ func main() {
 	buildWin := flag.Bool("windows", runtime.GOOS == "windows", "with --build: the Windows program")
 	buildX64 := flag.Bool("x64", false, "with --build --windows: the 64-bit program (bin64)")
 	buildAnd := flag.Bool("android", false, "with --build: the Android app, bin/mad2.apk (needs the Android SDK and NDK)")
-	buildXbox := flag.Bool("xbox", false, "with --build: the UWP/Xbox package (not finished: test app only)")
+	buildXbox := flag.Bool("xbox", false, "with --build: the UWP/Xbox game package (needs an installed game folder; --build --game install_dir)")
 	abi := flag.String("abi", "arm64-v8a", "with --android: the processor; x86_64 is for the emulator")
 	phone := flag.Bool("phone", false, "install bin/mad2.apk on the phone connected by USB and copy the installed game to it")
 	jobs := flag.Int("jobs", 0, "with --build: how many files to compile at once (0 = one per processor)")
@@ -1196,14 +1196,18 @@ func main() {
 	if *build {
 		if *buildXbox {
 			outDir := filepath.Join(root, "bin", "uwp")
+			if v := os.Getenv("MAD2_UWP_OUT"); v != "" {
+				outDir = v
+			}
 			progress := printProgress()
-			appx, err := buildUwpTest(root, outDir, progress, func() bool { return false })
+			gameDir := findGameDir(root, cfg)
+			appx, err := buildUwpGame(root, installSource(root, cfg), gameDir, outDir, *jobs, progress, func() bool { return false })
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "mad2launcher:", err)
 				os.Exit(1)
 			}
 			fmt.Println("made", appx)
-			fmt.Println("not finished: test app only (the game itself is not packed for Xbox yet)")
+			fmt.Println("The game package is built from your own copy: do not share it. Not tried on an Xbox yet: check the log from the console.")
 			return
 		}
 		target, pc := "", thisPC()

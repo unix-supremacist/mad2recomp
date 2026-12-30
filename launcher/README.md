@@ -56,6 +56,10 @@ when it is there; every tool runs without a console window (`hideConsole`). From
 The game sets the defaults of `run-retail.sh` itself and uses the system `d3d9.dll`. Without its `SDL3.dll` the launcher says so in a message box.
 Tested in Wine (Proton GE, 2026-12-24: game, launcher, `go test`, `--prepare`; `tools/test/wine_run.sh`, `wine_game.sh`); 2026-12-25: translation, compiling and install with the release zip in a folder with spaces); never on real Windows. Wine cannot run the compiler from `/dev/shm`.
 
+### Xbox (UWP)
+
+`./mad2launcher --build --xbox --game INSTALL_DIR` makes the x64 UWP game package from a finished installed copy (the player's own game code and data, signed with the local test key; do not share the package). `MAD2_UWP_OUT` chooses the output folder, default `bin/uwp/`. It writes `Mad2Recomp.appx`, `mad2recomp-uwp.cer` and `HAZEL.md`. The runtime is built with `-DMAD2_UWP` against the UWP store import libraries; the renderer and shader compiler are the prebuilt `lib/uwp/d3d9on11.dll` and `lib/uwp/libvkd3d-shader-1.dll` (sources and scripts in `source/uwp/` and `tools/uwp/`). Import checks: `python3 tools/uwp/check_imports.py FILE`. Not tried on an Xbox yet: the test probe ran on the console, but the game package's install, title screen, shaders and sound are pending a console log in `LocalState/mad2-uwp-log.txt`.
+
 ## Install
 
 The button first makes the game program from the game's DLLs when it is missing or older than its sources (`build.go`, BUILDING.md; only this step:
