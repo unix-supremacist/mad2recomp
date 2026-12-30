@@ -7,7 +7,7 @@
  * While the recomp menu is open the fingers work the menu instead: tap = click, up and down = scroll, sideways = drag (sliders).
  *   MAD2_TOUCH=auto|1|0     auto (Android): there until a real controller is used, back with the next touch; 1: always; 0 (PC): never
  *   MAD2_TOUCH_SIZE=100     percent     MAD2_TOUCH_ALPHA=45  how solid it is, percent
- *   MAD2_TOUCH_CAMERA_STICK=0|1  0 (default): right-side trackpad; 1: old right-side camera stick
+ *   MAD2_TOUCH_CAMERA_STICK=0|1  0 (default): right-side trackpad; 1: old right-side camera stick (forced in Volcano Rave)
  *   MAD2_TOUCH_SCRIPT       tests: ms+length=x,y[>x,y];... with x and y from 0 to 1 */
 #ifndef MAD2_NATIVE_TOUCH_H
 #define MAD2_NATIVE_TOUCH_H
@@ -21,7 +21,26 @@ static const struct Mad2TouchKey mad2_touch_keys[] = {      /* the ones the game
 #define MAD2_TOUCH_NKEYS (int)(sizeof mad2_touch_keys / sizeof *mad2_touch_keys)
 #define MAD2_TOUCH_STICK .15f
 struct Mad2Finger { u64 id; int used, what, menu; float x, y, x0, y0; };      /* what: a key + 1, or a stick; menu: 1 not decided, 2 drags, 3 scrolls */
-static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready, screen, mouse, stick; float w, h, mdx, mdy; struct { float x, y; int n; } tap; long long hold[MAD2_TOUCH_NKEYS]; int nudge; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
+static struct { pthread_mutex_t mu; struct Mad2Finger f[10]; int mode, size, alpha, shown, ready, screen, mouse, stick, stick_set, volcano; float w, h, mdx, mdy; struct { float x, y; int n; } tap; long long hold[MAD2_TOUCH_NKEYS]; int nudge; } g_touch = { PTHREAD_MUTEX_INITIALIZER, .size = 100, .alpha = 45, .w = 1280, .h = 720 };
+/* The setting, or Volcano Rave's dance prompts which need the right stick. Call with g_touch.mu held. */
+static void mad2_touch_sync_stick(void) {
+    int want = g_touch.stick_set || g_touch.volcano;
+    if (want == g_touch.stick) return;
+    g_touch.stick = want; g_touch.mdx = g_touch.mdy = 0;
+    for (int i = 0; i < 10; i++) if (g_touch.f[i].used && (g_touch.f[i].what == TC_RSTICK || g_touch.f[i].what == TC_TRACKPAD)) g_touch.f[i].used = 0;
+    fprintf(stderr, "mad2-touch: camera stick %s%s\n", want ? "on" : "off", g_touch.volcano ? " (Volcano Rave)" : "");
+}
+/* Called when the game opens a level .bld: Volcano Rave always gets the right stick on the touch screen. */
+static void mad2_touch_level(const char *base) {
+    if (!base) return;
+    const char *s = strrchr(base, '/'); if (s) base = s + 1;
+    s = strrchr(base, '\\'); if (s) base = s + 1;
+    const char *dot = strrchr(base, '.');
+    int v = dot && (size_t)(dot - base) == 11 && !strcasecmp(dot, ".bld") && !strncasecmp(base, "volcanorave", 11);
+    pthread_mutex_lock(&g_touch.mu);
+    if (v != g_touch.volcano) { g_touch.volcano = v; mad2_touch_sync_stick(); }
+    pthread_mutex_unlock(&g_touch.mu);
+}
 
 static long long mad2_touch_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000LL + t.tv_nsec / 1000000; }
 static float mad2_touch_unit(void) { float u = g_touch.w * .5625f < g_touch.h ? g_touch.w * .5625f : g_touch.h; return u * g_touch.size / 100.f; }
@@ -38,10 +57,8 @@ static void mad2_touch_settings(void) {      /* also when the settings page chan
     e = (getenv)("MAD2_TOUCH_CAMERA_STICK");
     int stick = e && *e && atoi(e) != 0;
     pthread_mutex_lock(&g_touch.mu);
-    if (stick != g_touch.stick) {
-        g_touch.stick = stick; g_touch.mdx = g_touch.mdy = 0;
-        for (int i = 0; i < 10; i++) if (g_touch.f[i].used && (g_touch.f[i].what == TC_RSTICK || g_touch.f[i].what == TC_TRACKPAD)) g_touch.f[i].used = 0;
-    }
+    g_touch.stick_set = stick;
+    mad2_touch_sync_stick();
     pthread_mutex_unlock(&g_touch.mu);
 }
 static void mad2_touch_init(void) {

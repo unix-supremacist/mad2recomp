@@ -24,7 +24,7 @@ and hosts the Lua mod pages dynamically. The **Mods** page toggles mods live
 | `mods/lib/level.lua` | Shared Lua library: current-level tracking from generic `file_open` events (loaded with `require("level")`) |
 | `mods/lib/effects.lua` | Shared Lua library: reusable effect registry/timer used by the Chaos Mode (`require("effects").new()`) |
 | `source/runtime/native_settings.h` | The phone's **Settings** page (`MAD2_SETTINGS_FILE`, writes `my-settings.txt`): game quality Low/Medium/High, live picture height, upscaling, anti-aliasing, shaders, shadows, distances, frame cap, touch controls |
-| `source/runtime/native_touch.h` | Touch screen controls: left walking stick, whole free screen as a mouse trackpad for the camera (or the old right camera stick with `MAD2_TOUCH_CAMERA_STICK=1`), buttons; fingers in the menu |
+| `source/runtime/native_touch.h` | Touch screen controls: left walking stick, whole free screen as a mouse trackpad for the camera (or the old right camera stick with `MAD2_TOUCH_CAMERA_STICK=1`; forced on in Volcano Rave), buttons; fingers in the menu |
 | `source/runtime/native_d3d9.h` | Calls the overlay from the D3D9 dispatcher (`CreateDevice`, `Reset`, `EndScene`); exposes `mad2_d3d_dedupe_reset()` for the state cache |
 | `source/runtime/linux_runtime.c` | Includes `native_menu.h`; blocks game input while the menu is open |
 | `source/runtime/native_widescreen.h` | Hooks stay installed even with `MAD2_WIDESCREEN=0` so the menu can toggle widescreen live |
