@@ -61,6 +61,10 @@ static void mad2_ws_vptrace(int kind, unsigned slot, const u32 *args);   /* nati
 static unsigned mad2_native_slot_count[128];
 static void *mad2_native_sdl, *mad2_native_dxvk;
 static void (*mad2_sdl_pump)(void);
+#ifdef MAD2_UWP
+extern void *mad2_uwp_core_window(void);
+extern int mad2_uwp_window_bounds(int *w, int *h);
+#endif
 /* The guest polls keyboard/mouse/pad many times per frame and every poll pumped SDL (a poll(2) syscall each time).
  * Input state only needs to be fresh to ~2ms. MAD2_SDL_PUMP_US=0 restores pump-on-every-poll. */
 static void mad2_sdl_pump_throttled(void) {
@@ -240,6 +244,17 @@ static void mad2_view_window(int w, int h) {
 
 static u32 mad2_native_ensure_window(void) {
     if (mad2_native_window) return mad2_native_window;
+#ifdef MAD2_UWP
+    /* UWP: no SDL3. The host app (source/uwp/uwp_game.cpp) owns the CoreWindow
+     * and pumps its dispatcher; the window handle given to d3d9on11 is the
+     * ICoreWindow pointer itself (native_d3d9_64.h: mad2_native_wnd). */
+    mad2_native_wnd = mad2_uwp_core_window();
+    if (!mad2_native_wnd) { fprintf(stderr, "mad2-native-d3d: no CoreWindow\n"); die("CoreWindow"); }
+    mad2_native_window = 0x00c0de00u;
+    { int ww = 1920, wh = 1080; mad2_uwp_window_bounds(&ww, &wh); fprintf(stderr, "mad2-native-d3d: CoreWindow %p %dx%d\n", mad2_native_wnd, ww, wh); }
+    mad2_boot_stage("window created");
+    return mad2_native_window;
+#endif
     const char *lib = getenv("MAD2_SDL_LIB");
 #ifdef _WIN32
     if (!lib) lib = "SDL3.dll";
@@ -309,6 +324,9 @@ static int mad2_native_set_title(const char *title) {
      * impossible to target for focus/key injection on a headless X server. */
     if (!title || !*title) title = "MAD2 native recomp";
     if (!mad2_native_window) return 1; /* applied when the SDL window is created */
+#ifdef MAD2_UWP
+    return 1;                            /* no window title on an Xbox */
+#endif
     /* SDL routes this to Xlib (XSetTextProperty) over the SAME non-blocking
      * XCB socket SDL presents on. Under render load the write returns EAGAIN
      * and Xlib tears down the connection ("X connection broken", XIO 11/14).
@@ -335,14 +353,16 @@ static int mad2_native_set_title(const char *title) {
 static u32 mad2_native_create9(u32 sdk) {
     mad2_native_ensure_window();
     const char *lib = getenv("MAD2_DXVK_LIB");
-#ifdef _WIN32
+#ifdef MAD2_UWP
+    if (!lib) lib = "d3d9on11.dll";      /* our Direct3D 11 backend, packaged */
+#elif defined(_WIN32)
     if (!lib) lib = "d3d9.dll";   /* the system/Wine d3d9: real Windows D3D9, no DXVK Native */
 #else
     if (!lib) lib = "tools/dxvk-native/usr/lib32/libdxvk_d3d9.so.0";
 #endif
     /* DXVK Native's exported Linux entry points use cdecl, unlike Win32. */
     u32 obj = 0;
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(MAD2_UWP)
     char own[MAX_PATH + 16]; UINT sl = GetSystemDirectoryA(own, MAX_PATH); snprintf(own + sl, sizeof own - sl, "\\d3d9.dll");
     if (getenv("MAD2_DXVK_LIB") && !mad2_win_d3d_works(lib)) { fprintf(stderr, "mad2-native-d3d: %s does not work on this PC (no graphics driver with what it needs?), taking Windows' own Direct3D 9\n", lib); lib = own; }
 #endif

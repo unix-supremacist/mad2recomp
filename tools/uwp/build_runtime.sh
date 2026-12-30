@@ -20,6 +20,7 @@ fi
 J+=("clang $G -O2 -g1 -Wno-return-mismatch -c $S/runtime/linux_runtime64.c -o $O/runtime.o")
 J+=("clang --target=x86_64-w64-mingw32 -O2 -DMAD2_UWP -w -c $S/uwp/uwp_crt_stubs.c -o $O/uwp_crt_stubs.o")
 J+=("clang --target=x86_64-w64-mingw32 -O2 -DMAD2_UWP -w -c $S/uwp/uwp_pthread.c -o $O/uwp_pthread.o")
+J+=("clang --target=x86_64-w64-mingw32 -std=c++17 -O2 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-stack-protector -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -w -c $S/uwp/uwp_game.cpp -o $O/uwp_game.o")
 printf '%s\n' "${J[@]}" | nice xargs -P ${JOBS:-$(nproc)} -d '\n' -I{} sh -c '{}' || exit 1
 find $O -name '*.o' > $O/link.txt
 L=/usr/x86_64-w64-mingw32/lib; G=$(x86_64-w64-mingw32-gcc -print-libgcc-file-name); G=$(dirname "$G")

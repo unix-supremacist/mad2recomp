@@ -290,6 +290,44 @@ static int mad2_win_d3d_works(const char *lib) {
  *   <root>\\bin\\mad2.exe | mad2-retail.exe, SDL3.dll, libvkd3d-shader-1.dll   <root>\\input\\  <root>\\override[-retail]\\
  *   <root>\\Mad2Demo.exe   game files: MAD2_GAME_DIR, else <root>\\game */
 __attribute__((constructor)) static void mad2_win_env_defaults(void) {
+#ifdef MAD2_UWP
+    extern int mad2_uwp_local_folder(char *out, size_t n);
+    extern int mad2_uwp_package_dir(char *out, size_t n);
+    extern int mad2_uwp_file_exists(const char *path);
+    char pkg[1024], local[1024], game[1200], exe[1200], b[1600];
+    if (!mad2_uwp_package_dir(pkg, sizeof pkg) || !pkg[0]) snprintf(pkg, sizeof pkg, ".");
+    if (!mad2_uwp_local_folder(local, sizeof local) || !local[0]) snprintf(local, sizeof local, "%s", pkg);
+    for (char *q = local; *q; q++) if (*q == '\\') *q = '/';
+    snprintf(game, sizeof game, "%s/game", pkg);
+    if (!mad2_uwp_file_exists(game)) snprintf(game, sizeof game, "%s/game", local);
+    snprintf(exe, sizeof exe, "%s/Mad2Demo.exe", game);
+    int demo = mad2_uwp_file_exists(exe);
+    if (!demo) {
+        snprintf(exe, sizeof exe, "%s/Mad2.exe", game);
+        if (!mad2_uwp_file_exists(exe)) { demo = 1; snprintf(exe, sizeof exe, "%s/Mad2Demo.exe", game); }
+    }
+    setenv("MAD2_GAME_DIR", game, 0);
+    setenv("MAD2_EXE_IMAGE", exe, 0);
+    _putenv_s("MAD2_DEMO", demo ? "1" : "");
+    snprintf(b, sizeof b, "%s/override-retail", pkg); setenv("MAD2_OVERRIDE_DIR", b, 0);
+    snprintf(b, sizeof b, "%s/input/recomp-retail", pkg); setenv("MAD2_RECOMP_DIR", b, 0);
+    snprintf(b, sizeof b, "%s/saves", local); setenv("MAD2_SAVE_DIR", b, 0);
+    snprintf(b, sizeof b, "%s/mods", local); setenv("MAD2_MODS_DIR", b, 0);
+    snprintf(b, sizeof b, "%s/my-settings.txt", local); setenv("MAD2_SETTINGS_FILE", b, 0);
+    snprintf(b, sizeof b, "%s/icons/icons.bin", pkg); setenv("MAD2_ICONS_FILE", b, 0);
+    snprintf(b, sizeof b, "%s/d3d11cache", local); setenv("MAD2_D3D11_CACHE", b, 0);
+    setenv("MAD2_DXVK_LIB", "d3d9on11.dll", 0);
+    setenv("MAD2_WINDOW_SIZE", "1920x1080", 0);
+    setenv("MAD2_RETAIL", "1", 0); setenv("MAD2_ANY_LEVEL", "1", 0);
+    setenv("MAD2_HAVOK_REAL", "1", 0); setenv("MAD2_AWL_INIT_FORCEC", "1", 0);
+    setenv("MAD2_NATIVE_D3DX_CTAB", "1", 0); setenv("MAD2_NATIVE_D3DX_SEMANTICS", "1", 0);
+    setenv("MAD2_NATIVE_D3DX_COMPILER", "libvkd3d-shader-1.dll", 0);
+    setenv("MAD2_NATIVE_XINPUT", "1", 0); setenv("MAD2_KEYBOARD_PAD", "0", 0);
+    setenv("MAD2_MOUSE_CAPTURE", "off", 0);
+    setenv("MAD2_BOOT_EVENT2", "0xB0", 0); setenv("MAD2_BOOT_EVENT3", "0xB0", 0); setenv("MAD2_ARK_FORCE", "0", 0);
+    setenv("MAD2_BOOT_EVENT3_AT", "150", 0); setenv("MAD2_BOOT_EVENT3_EVERY", "120", 0);
+    (void)b;
+#else
     char exe[MAX_PATH], root[MAX_PATH], b[MAX_PATH + 32];
     if (!GetModuleFileNameA(NULL, exe, sizeof exe)) return;
     for (char *q = exe; *q; q++) if (*q == '\\') *q = '/';
@@ -297,11 +335,6 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     if (!sl) return;
     int retail = strstr(sl, "retail") != NULL;
     *sl = 0;
-#ifdef MAD2_UWP
-    if (!mad2_uwp_local_folder(root, sizeof root) || !root[0]) snprintf(root, sizeof root, ".");
-    for (char *q = root; *q; q++) if (*q == '\\') *q = '/';
-    (void)b;
-#else
     snprintf(root, sizeof root, "%s", exe);
     char *up = strrchr(root, '/');
     if (up && (!strcasecmp(up, "/bin") || !strcasecmp(up, "/bin64"))) *up = 0; else snprintf(root, sizeof root, "%s", exe);
@@ -317,7 +350,6 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
         while (l > 3 && n[l - 1] == '/') n[--l] = 0;
         _putenv_s(k, n); i = -1;                               /* (the list may have moved; what is changed has no '\\' left) */
     }
-#endif
 #define D(k, v) setenv(k, v, 0)
     snprintf(b, sizeof b, "%s/game", root);                 D("MAD2_GAME_DIR", b);
     snprintf(b, sizeof b, "%s/Mad2Demo.exe", root);         D("MAD2_EXE_IMAGE", b);
@@ -330,6 +362,7 @@ __attribute__((constructor)) static void mad2_win_env_defaults(void) {
     D("MAD2_BOOT_EVENT3_AT", "150"); D("MAD2_BOOT_EVENT3_EVERY", "120");
     if (retail) { D("MAD2_RETAIL", "1"); D("MAD2_ANY_LEVEL", "1"); }
 #undef D
+#endif
 }
 static void mad2_win_atexit(void) { fprintf(stderr, "mad2-runtime: process exiting (atexit) tid=%lu\n", GetCurrentThreadId()); fflush(stderr); }
 __attribute__((constructor)) static void mad2_win_hang_init(void) {

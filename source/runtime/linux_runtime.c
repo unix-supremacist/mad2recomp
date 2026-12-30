@@ -796,7 +796,11 @@ static void mad2_mouse_sample(int *cx, int *cy, unsigned *btn);
 /* A switch that is on when set to anything but "0" or "". */
 static int mad2_mirror_in_play(void);
 static int mad2_env_on(const char *name) { const char *e = getenv(name); return e && *e && strcmp(e, "0"); }
+#ifdef MAD2_UWP
+#include "native_xinput_uwp.h"
+#else
 #include "native_xinput.h"
+#endif
 #endif
 
 #ifdef MAD2_NATIVE32
@@ -9245,9 +9249,12 @@ static void load_module(unsigned i) {
     m->entry = m->desc->entry;
     char path[512];
     const char *exe_image = !strcmp(m->desc->name, "Mad2.exe") ? getenv("MAD2_EXE_IMAGE") : NULL;
+    const char *moddir = getenv("MAD2_RECOMP_DIR");
     if (exe_image && *exe_image) snprintf(path, sizeof path, "%s", exe_image);
+    else if (moddir && *moddir) snprintf(path, sizeof path, "%s/%s", moddir, m->desc->name);
     else snprintf(path, sizeof path, "%s/%s", getenv("MAD2_RETAIL") ? "input/recomp-retail" : "input/recomp", m->desc->name);
     FILE *f = fopen(path, "rb");
+    if (!f && moddir && *moddir) { snprintf(path, sizeof path, "%s/input/recomp/%s", moddir, m->desc->name); f = fopen(path, "rb"); }
     if (!f && getenv("MAD2_RETAIL")) { snprintf(path, sizeof path, "input/recomp/%s", m->desc->name); f = fopen(path, "rb"); }
     if (!f) { fprintf(stderr, "mad2-runtime: cannot open %s\n", path); exit(2); }
     fseek(f, 0, SEEK_END);
@@ -9681,7 +9688,17 @@ static void on_crash_signal(int sig, siginfo_t *si, void *ctx) {
     raise(sig);
 }
 
+#ifdef MAD2_UWP
+static volatile int g_uwp_guest_done;
+static void *uwp_guest_tramp(void *arg) {
+    void *r = guest_main_thread(arg);
+    __atomic_store_n(&g_uwp_guest_done, 1, __ATOMIC_RELEASE);
+    return r;
+}
+int mad2_game_main(void) {
+#else
 int main(void) {
+#endif
     /* XInitThreads() MUST be the first Xlib call in the process. SDL3's X11
      * backend uses Xlib (XSetTextProperty on title changes) from guest/worker
      * threads; without early XInitThreads the mixed use corrupts the request
@@ -9702,8 +9719,17 @@ int main(void) {
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, (size_t)64 * 1024 * 1024);
     pthread_t t;
+#ifdef MAD2_UWP
+    if (pthread_create(&t, &attr, uwp_guest_tramp, NULL) != 0) die("cannot start guest thread");
+    pthread_attr_destroy(&attr);
+    {
+        extern void mad2_uwp_pump_events(void);
+        while (!__atomic_load_n(&g_uwp_guest_done, __ATOMIC_ACQUIRE)) { mad2_uwp_pump_events(); usleep(2000); }
+    }
+#else
     if (pthread_create(&t, &attr, guest_main_thread, NULL) != 0) die("cannot start guest thread");
     pthread_attr_destroy(&attr);
+#endif
     pthread_join(t, NULL);
     return 0;
 }
