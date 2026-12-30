@@ -54,6 +54,7 @@ static void t60_run(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
     if (boost && !mad2_eng.slide) { h /= g; for (int i = 0; i < 3; i++) n[i] *= h; memcpy(xrc_mem + v, n, 12); }
 }
 static void t60_tick(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
+    mad2_pace_tick();
     double t = mad2_t60_now(), f = t - t60_last; t60_last = t; u32 core = c->ecx;
     if (f > 0 && f < 0.1) t60_avg += (f - t60_avg) * 0.05;
     if (t60_fast ? t60_avg > 0.948 * T60 : t60_avg < 0.888 * T60) { t60_fast = !t60_fast; t60_base = t - T60; }

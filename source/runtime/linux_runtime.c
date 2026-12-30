@@ -732,6 +732,7 @@ static int mad2_gfx_hook(XCtx *c, int kind, unsigned slot, u32 self, u32 *args);
 static void mad2_gfx_presented(void);
 static void mad2_icons_upload(u32 surf, u32 w, u32 h, u32 bits, int pitch);
 static void mad2_icons_presented(void);
+#include "native_pace.h"
 #include "native_framelog.h"
 static void fx_drop(void); static void mad2_fx_run(u32 dev); static void gfx_card(u32 dev);
 #include "native_d3d9.h"

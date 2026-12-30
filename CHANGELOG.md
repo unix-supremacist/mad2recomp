@@ -10,6 +10,7 @@
 - **Phone Settings**: **Game quality** Low/Medium/High (`MAD2_QUALITY`; saves and starts the level again for its shaders, on the title the next level uses it) and **Lines of the picture** now updates live (engine picture resize and device reset, like a window resize on a PC)
 - **Phone deploys**: **Send** in the launcher now copies the recomp's Lua mods (`mods/` scripts, libraries and assets; `mods/data` stays the device's own enabled list and settings)
 - **Loading crash fix adapted from setLore's mad2patch (MIT)**: `igObjectList::append` now writes its entry before raising the count (with a barrier for ARM), so another thread walking the list cannot see a counted but empty slot while a level loads (`source/patches/igCore.object-append.edit`)
+- **Loading screen pacing adapted from setLore's mad2patch (MIT)**: while the old level is cleared away the frame cap is lifted, and while the next level loads the engine runs at up to 60 pictures a second when the cap is 60 or lower, else 240; normal gameplay pacing returns when the level is there (`source/runtime/native_pace.h`; `MAD2_LOAD_PACE=0` turns it off, `MAD2_LOAD_TRACE=1` logs the phases)
 - New cheat **Unlimited Mangoes**: while it is on, Alex's mangoes are not used up when he throws one, and he can still throw with 0. Works with Fast Mangoes, Super Mangoes, Penguin Projectiles and Mort Projectiles. Collecting mangoes and the Dodgeball game are unchanged. Code: Lion, Lion, Zebra, Zebra, Monkey, Monkey, Lady, Lady; also in Duty Free and the pause menu
 
 ## 1.0 beta 2 rc18
