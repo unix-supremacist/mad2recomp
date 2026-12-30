@@ -15,6 +15,7 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | `source/third_party/include/vkd3d`, `lib/libvkd3d-shader.so.1`; Windows: `bin/libvkd3d-shader-1.dll`, `bin64/libvkd3d-shader-1.dll` | vkd3d 2.0, unchanged | LGPL 2.1 or later |
 | `source/patches/igCore.object-append.edit` | igObjectList::append race fix, adapted from setLore's mad2patch v1.1 (`https://github.com/setLore/mad2patch`) | MIT, `licenses/mad2patch.txt` |
 | `source/runtime/native_pace.h` | loading-screen pacing (no wait while clearing, 60/240 pictures a second while loading), adapted from setLore's mad2patch v1.1 (`https://github.com/setLore/mad2patch`) | MIT, `licenses/mad2patch.txt` |
+| `source/runtime/native_loadfast.h`, `source/patches/igCore.loadfast.edit` | parallel reading/unpacking of packed level `.bld` files, adapted from setLore's mad2patch v1.1 (`https://github.com/setLore/mad2patch`) | MIT, `licenses/mad2patch.txt` |
 | `source/third_party/wine/msvcr80.dll` | C runtime of Wine 11.23 (`dlls/msvcr80`, `dlls/msvcrt`), as built by Kron4ek/Wine-Builds, moved to address 0x60000000 with `source/scripts/rebase_pe.py` | LGPL 2.1 or later |
 | `lib/libdxvk_{d3d9,d3d11,dxgi}.so.0` (3.1.1, unchanged); Windows: `dxvk/*/{d3d9,d3d11,dxgi}.dll` (3.2.1, unchanged) | DXVK | zlib, `licenses/DXVK.txt` |
 | `android/lib/*/libdxvk_d3d9.so` | DXVK 2.5.3, changed (`tools/android/dxvk-2.5.3-android.patch`) | zlib |

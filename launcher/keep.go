@@ -1312,6 +1312,9 @@ func readKeep(dir string, not map[uint32]bool) (*keepModule, error) {
 						f.bad = "the runtime knows a call"
 					}
 				}
+				if not[f.addr] && f.bad == "" { // a target the runtime hooks must stay on the dispatcher (launcher/bind.go)
+					f.bad = "the runtime hooks this function"
+				}
 				i = f.end
 				m.fs = append(m.fs, f)
 			}

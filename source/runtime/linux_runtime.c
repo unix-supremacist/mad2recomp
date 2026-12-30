@@ -1988,6 +1988,7 @@ static u32 guest_free(u32 p) {
 #include "native_claws.h"
 #include "native_achievements.h"
 #include "native_doors.h"
+#include "native_loadfast.h"
 #include "native_quiet.h"         /* which device calls the hooks above want to see */
 
 /* ---- native D3DX constant-table bridge (opt-in) ----------------------
@@ -6468,7 +6469,7 @@ static inline XFn mad2_fast_lookup(u32 t) {
     return (u32)e == t && (u32)(e >> 32) ? XRC_FN_OF(e >> 32) : (XFn)0;
 }
 static int mad2_fast_never(u32 t) {
-    if (mad2_eng_hooked(t) || t == MAD2_STEP_FN || mad2_oob_target(t)) return 1;      /* whether their hooks are on or not: the menu and the cheats switch some while the game runs */
+    if (mad2_eng_hooked(t) || t == MAD2_STEP_FN || mad2_oob_target(t) || t == mad2_lf.addwork) return 1;      /* whether their hooks are on or not: the menu and the cheats switch some while the game runs */
     switch (t) {   /* targets with unconditional host hooks or race guards: always take the full path */
     case 0x10055c70u: case 0x10001710u: case 0x10055d10u: case 0x10001770u:
     case 0x20071420u: case 0x20071bbdu: case 0x32002270u: case 0x2a001140u: case 0x20076970u:
@@ -6551,6 +6552,7 @@ static void xrc_dispatch_slow(XCtx *c, u32 target);
  * made every indirect call pay the prologue). Anything not on the learned table, and the demo attract-playback patch
  * site, takes the full path unchanged. */
 void xrc_dispatch(XCtx *c, u32 target) {
+    if (__builtin_expect(target == mad2_lf.addwork, 0) && c->esp > 0x10000u && mad2_lf_hook(c)) return;   /* level archive fast read */
     if (__builtin_expect(mad2_oob.on, 0) && mad2_oob_hooked(target) && c->esp > 0x10000u && mad2_oob_dispatch(c, target)) return;   /* PS2 upwarp */
     if (__builtin_expect(g_ws_span != 0, 0) && c->esp > 0x10000u && mad2_ws_ra(rd32(c->esp))) mad2_ws_dispatch(c);   /* widescreen: side effects only */
     if (__builtin_expect(target == MAD2_STEP_FN, 0) && c->esp > 0x10000u && mad2_step_hook(c, target, xrc_dispatch)) return;
@@ -9297,6 +9299,7 @@ static void *guest_main_thread(void *arg) {
     mad2_ws_init();
     mad2_step_init();
     mad2_oob_init();
+    mad2_lf_init();
     mad2_eng_init();
     mad2_cv_init();
     mad2_lua_init();
