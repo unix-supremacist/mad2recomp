@@ -1,0 +1,26 @@
+# igObjectList::append (igCore 0x5fd57): the loading thread appends work to the archives' list without a lock while the main
+# thread walks the same list every picture and step. The function first raised the count, then wrote the entry; in between the
+# main thread could read the new count and visit an empty slot (crash at igCore 0x40923 reading 0x14). Write the entry first and
+# the count last, with a barrier so the order holds on ARM too. Adapted from setLore's mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+file page_2005.c
+<<<<
+    /* 2005fd57 mov mov.d [esi + 0x8], edx */
+    { XEA_T _ea = (XEA_T)(r_esi) + 0x8u;
+    MX32(_ea) = (r_edx);
+    }
+    /* 2005fd5a mov mov.d [eax + edi*4], ebx */
+    { u32 _ea = (r_eax + r_edi * 4);
+    M32(_ea) = (r_ebx);
+    }
+====
+    /* MAD2 fix (source/patches), adapted from setLore's mad2patch (MIT): publish the entry before the count */
+    /* 2005fd5a mov mov.d [eax + edi*4], ebx */
+    { u32 _ea = (r_eax + r_edi * 4);
+    M32(_ea) = (r_ebx);
+    __sync_synchronize();
+    }
+    /* 2005fd57 mov mov.d [esi + 0x8], edx */
+    { XEA_T _ea = (XEA_T)(r_esi) + 0x8u;
+    MX32(_ea) = (r_edx);
+    }
+>>>>
