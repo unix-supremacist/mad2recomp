@@ -260,8 +260,7 @@ static void wr16(u32 a, u32 v) { *(volatile u16 *)(xrc_mem + a) = (u16)v; }
 static u16 rd16(u32 a) { return *(volatile u16 *)(xrc_mem + a); }
 /* guest file handles (0x70020000+idx*4) -> host FILE* */
 #define MAD2_MAX_FH 1024
-static __thread u32 g_tl_last_error;
-static __thread u32 g_tl_open_err;   /* GetLastError after a failed CreateFile (ERROR_FILE_NOT_FOUND); the engine reads it to tell 'no save yet' from 'corrupt' */
+static __thread u32 g_tl_last_error;   /* GetLastError: set by failed host file calls, read by the engine (e.g. save open/read/write errors) */
 static FILE *g_fh[MAD2_MAX_FH];
 static char g_fh_name[MAD2_MAX_FH][256];
 #include "native_pool.h"
@@ -2238,6 +2237,7 @@ static u32 guest_free(u32 p) {
 #include "native_screencopy.h"
 #include "native_bones.h"
 #include "native_names.h"
+#include "native_savefix.h"
 #include "native_quiet.h"         /* which device calls the hooks above want to see */
 
 /* ---- native D3DX constant-table bridge (opt-in) ----------------------
@@ -2696,6 +2696,39 @@ static FILE *fopen_ci(const char *path, const char *mode) {
         if (*p == '/') p++;
     }
     return fopen(cur[0] ? cur : "/", mode);
+}
+
+/* Windows error code for a failed host file call (errno), so the engine's getOSError sees access
+ * denied or a full disk as such, not as a missing file. */
+static u32 mad2_winerr(int e) {
+    switch (e) {
+    case ENOENT: return 2u;                 /* ERROR_FILE_NOT_FOUND */
+    case ENOTDIR: return 3u;                /* ERROR_PATH_NOT_FOUND */
+    case EACCES: case EPERM: case EISDIR: return 5u;   /* ERROR_ACCESS_DENIED */
+    case EMFILE: return 4u;                 /* ERROR_TOO_MANY_OPEN_FILES */
+    case EEXIST: return 80u;                /* ERROR_FILE_EXISTS */
+    case ENOSPC: return 112u;               /* ERROR_DISK_FULL */
+    case EROFS: return 19u;                 /* ERROR_WRITE_PROTECT */
+    case EBUSY: return 32u;                 /* ERROR_SHARING_VIOLATION */
+    case ENAMETOOLONG: return 206u;         /* ERROR_FILENAME_EXCED_RANGE */
+    case ENOMEM: return 8u;                 /* ERROR_NOT_ENOUGH_MEMORY */
+    case EIO: default: return 1117u;        /* ERROR_IO_DEVICE */
+    }
+}
+/* Try one candidate path like fopen_ci, remembering the first error that is not just "no such file"
+ * (a read-only folder's EACCES must not be replaced by a later fallback's ENOENT). */
+static FILE *mad2_try_fopen(FILE *fp, const char *path, const char *mode, int *err) {
+    if (fp) return fp;
+    errno = 0;
+    FILE *f = fopen_ci(path, mode);
+    if (!f) {
+        int e = errno;
+        if (e) {
+            u32 w = (u32)mad2_winerr(e);
+            if (!*err || (*err == 2 && w != 2u)) *err = (int)w;
+        }
+    }
+    return f;
 }
 
 /* Directory enumeration needs the same component-wise case semantics as files. */
@@ -4388,9 +4421,10 @@ static void imported(XCtx *c, unsigned i) {
         const char *gd = getenv("MAD2_GAME_DIR");
         FILE *fp = NULL;
         char full[768];
+        int open_err = 0;
         mad2_mg_open(buf);      /* forgets the last level's teleporters */
-        if (mad2_ml_open(buf, full, sizeof full)) fp = fopen(full, mode);      /* sees every level, to forget the last one's gates */
-        if (!fp && mad2_mg_swap(buf, full, sizeof full)) { fp = fopen_ci(full, mode); if (fp) mad2_mg_open(full); }
+        if (mad2_ml_open(buf, full, sizeof full)) fp = mad2_try_fopen(NULL, full, mode, &open_err);      /* sees every level, to forget the last one's gates */
+        if (!fp && mad2_mg_swap(buf, full, sizeof full)) { fp = mad2_try_fopen(NULL, full, mode, &open_err); if (fp) mad2_mg_open(full); }
         /* Optional writable overlay for config/data files (the retail install
          * is read-only): MAD2_OVERRIDE_DIR/<rel> wins when it exists. */
         const char *ov = getenv("MAD2_OVERRIDE_DIR");
@@ -4409,41 +4443,41 @@ static void imported(XCtx *c, unsigned i) {
                 rel2 = t;
             }
             snprintf(full, sizeof full, "%s/%s", ov, rel2);
-            fp = fopen_ci(full, mode);
+            fp = mad2_try_fopen(fp, full, mode, &open_err);
             mad2_mg_open(full);
         }
         /* "C:" maps to the host root here: a stripped absolute guest path IS
          * the host path. Relative paths resolve under the game directory. */
 #ifdef _WIN32
-        if (!fp && (abs_path[0] == '/' || abs_path[1] == ':')) fp = fopen_ci(abs_path, mode);
+        if (!fp && (abs_path[0] == '/' || abs_path[1] == ':')) fp = mad2_try_fopen(fp, abs_path, mode, &open_err);
 #else
-        if (!fp && abs_path[0] == '/') fp = fopen_ci(abs_path, mode);
+        if (!fp && abs_path[0] == '/') fp = mad2_try_fopen(fp, abs_path, mode, &open_err);
 #endif
         if (!fp && gd && *gd) {
             snprintf(full, sizeof full, "%s/%s", gd, rel);
-            fp = fopen_ci(full, mode);
+            fp = mad2_try_fopen(fp, full, mode, &open_err);
         }
-        if (!fp) fp = fopen_ci(rel, mode);
+        if (!fp) fp = mad2_try_fopen(fp, rel, mode, &open_err);
         if (!fp) {
             snprintf(full, sizeof full, "./%s", rel);
-            fp = fopen_ci(full, mode);
+            fp = mad2_try_fopen(fp, full, mode, &open_err);
         }
         Mad2Pk *pk = NULL;
         size_t reln = strlen(rel);
         if (!fp && reln > 4 && (!strcasecmp(rel + reln - 4, ".bld") || !strcasecmp(rel + reln - 4, ".arc")) && !strcmp(mode, "rb")) {   /* last: a plain file, wherever it is, comes first */
             snprintf(full, sizeof full, "%s.pieces", abs_path);
 #ifdef _WIN32
-            if (abs_path[0] == '/' || abs_path[1] == ':') fp = fopen_ci(full, "rb");
+            if (abs_path[0] == '/' || abs_path[1] == ':') fp = mad2_try_fopen(fp, full, "rb", &open_err);
 #else
-            if (abs_path[0] == '/') fp = fopen_ci(full, "rb");
+            if (abs_path[0] == '/') fp = mad2_try_fopen(fp, full, "rb", &open_err);
 #endif
-            if (!fp && gd && *gd) { snprintf(full, sizeof full, "%s/%s.pieces", gd, rel); fp = fopen_ci(full, "rb"); }
+            if (!fp && gd && *gd) { snprintf(full, sizeof full, "%s/%s.pieces", gd, rel); fp = mad2_try_fopen(fp, full, "rb", &open_err); }
             if (fp && !(pk = mad2_pk_open(fp, full))) { fclose(fp); fp = NULL; }
         }
         static FILE *fh[64];
         static u32 nfh;
         if (!fp) { c->eax = 0xffffffffu;   /* INVALID_HANDLE_VALUE */
-            g_tl_open_err = 2;
+            g_tl_last_error = (u32)(open_err ? open_err : 2);
             fprintf(stderr, "mad2-runtime: CreateFileA(\"%s\") FAILED (guest %s)\n",
                     buf, stack_arg(c, 0) ? gstr(stack_arg(c, 0)) : "?");
             if (strstr(buf, "save_game")) { static int sg_; if (sg_++ < 2) { u32 pa = stack_arg(c, 0);
@@ -4456,9 +4490,9 @@ static void imported(XCtx *c, unsigned i) {
                 FILE *none = NULL;
                 if (__atomic_compare_exchange_n(&g_fh[k], &none, fp, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) { idx = k; break; }
             }
-            if (idx == 0xffffffffu) { fclose(fp); mad2_pk_close(pk); c->eax = 0xffffffffu; }
+            if (idx == 0xffffffffu) { fclose(fp); mad2_pk_close(pk); g_tl_last_error = 4; c->eax = 0xffffffffu; }
             else {
-                g_tl_open_err = 0;
+                g_tl_last_error = 0;
                 g_pk[idx] = pk;   /* the game has no handle to it yet */
                 snprintf(g_fh_name[idx], sizeof g_fh_name[idx], "%s", buf);
                 (void)fh; (void)nfh;
@@ -4546,6 +4580,7 @@ static void imported(XCtx *c, unsigned i) {
         FILE *fp = mad2_fh(h);
         Mad2Pk *pk = fp ? g_pk[(h - 0x70020000u) / 4] : NULL;
         u32 done = 0;
+        int rerr = 0;
         long trace_offset = -1;
         int trace_io = getenv("MAD2_TRACE_IO") != NULL;
         if (fp && buf) {
@@ -4599,13 +4634,17 @@ static void imported(XCtx *c, unsigned i) {
              * level loads ~8x slower). */
             mad2_gil_release();
             if (pk) done = mad2_pk_read(pk, &xrc_mem[buf], want);
-            else while (done < want) {
-                u32 chunk = want - done > sizeof tmp ? sizeof tmp : want - done;
-                size_t got = fread(tmp, 1, chunk, fp);
-                if (!got) break;
-                memcpy(&xrc_mem[buf + done], tmp, got);
-                done += got;
-                if (got < chunk) break;
+            else {
+                errno = 0;
+                while (done < want) {
+                    u32 chunk = want - done > sizeof tmp ? sizeof tmp : want - done;
+                    size_t got = fread(tmp, 1, chunk, fp);
+                    if (!got) break;
+                    memcpy(&xrc_mem[buf + done], tmp, got);
+                    done += got;
+                    if (got < chunk) break;
+                }
+                if (ferror(fp)) rerr = (int)mad2_winerr(errno ? errno : EIO);
             }
             mad2_gil_acquire();
         }
@@ -4621,8 +4660,9 @@ static void imported(XCtx *c, unsigned i) {
               u32 bi_ = (h - 0x70020000u) / 4;
               fprintf(stderr, "mad2-io: [%5.1fs] ReadFile %s h=%08x want=%u got=%u file='%s' ra=%08x\n", mad2_boot_elapsed(), fp ? "SHORT" : "BADHANDLE", h, want, done,
                       (fp && bi_ < MAD2_MAX_FH) ? g_fh_name[bi_] : "?", rd32(c->esp)); } }
-        if (ovl) { wr32(ovl + 0, 0); wr32(ovl + 4, done); }  /* Internal, InternalHigh */
+        if (ovl) { wr32(ovl + 0, (u32)rerr); wr32(ovl + 4, done); }  /* Internal (error), InternalHigh (transferred) */
         if (pread) wr32(pread, done);
+        if (rerr) { g_tl_last_error = (u32)rerr; c->eax = 0; pop_args(c, 20); return; }
         if (ovl && fp && getenv("MAD2_OVL_PENDING")) {
             /* Real Windows (and Wine, verified by relay trace) completes an
              * overlapped ReadFile on a FILE_FLAG_OVERLAPPED handle as pending:
@@ -4640,10 +4680,13 @@ static void imported(XCtx *c, unsigned i) {
         return;
     }
     if (!strcasecmp(s->name, "GetOverlappedResult")) {
-        /* (hFile, lpOverlapped, *transferred, bWait): stdcall 4 */
+        /* (hFile, lpOverlapped, *transferred, bWait): stdcall 4. Our operations complete at once:
+         * ovl+0 is the Windows error code when one failed (set by ReadFile/WriteFile), else 0. */
         u32 ovl = stack_arg(c, 1), ptr = stack_arg(c, 2);
-        if (ptr) wr32(ptr, ovl ? rd32(ovl + 4) : 0);
-        c->eax = 1;
+        u32 err = ovl ? rd32(ovl + 0) : 0, done = ovl ? rd32(ovl + 4) : 0;
+        if (ptr) wr32(ptr, done);
+        if (err) { g_tl_last_error = err; c->eax = 0; }
+        else c->eax = 1;
         pop_args(c, 16);
         return;
     }
@@ -5020,12 +5063,12 @@ static void imported(XCtx *c, unsigned i) {
         return;
     }
     if (!strcasecmp(s->name, "GetLastError")) {
-        c->eax = g_tl_open_err ? g_tl_open_err : (getenv("MAD2_OVL_PENDING") ? g_tl_last_error : 0);
+        c->eax = g_tl_last_error;
         pop_args(c, 0);
         return;
     }
     if (!strcasecmp(s->name, "SetLastError")) {
-        if (getenv("MAD2_OVL_PENDING")) g_tl_last_error = stack_arg(c, 0);
+        g_tl_last_error = stack_arg(c, 0);
         c->eax = 0;
         pop_args(c, 4);
         return;
@@ -5647,9 +5690,11 @@ static void imported(XCtx *c, unsigned i) {
                * save directory, and rename instead of unlinking so a mistaken delete is recoverable. */
               char sd[1024], from[1400], to[1500]; mad2_save_dir(sd, sizeof sd);
               snprintf(from, sizeof from, "%s/%s", sd, bn); snprintf(to, sizeof to, "%s.deleted_by_game", from);
+              errno = 0;
               int ok = rename(from, to) == 0;
+              int de = ok ? 0 : mad2_winerr(errno ? errno : ENOENT);
               fprintf(stderr, "mad2-save: DeleteFile %s -> %s (kept as .deleted_by_game)\n", bn, ok ? "ok" : "no such file");
-              g_tl_last_error = ok ? 0 : 2; c->eax = ok ? 1 : 0; pop_args(c, 4); return; }
+              g_tl_last_error = (u32)de; c->eax = ok ? 1 : 0; pop_args(c, 4); return; }
           fprintf(stderr, "mad2-runtime: DeleteFileA(\"%s\") stubbed (not deleted)\n", nb); }
         g_tl_last_error = 2; /* ERROR_FILE_NOT_FOUND */
         c->eax = 0;
@@ -5964,12 +6009,34 @@ static void imported(XCtx *c, unsigned i) {
     }
     if (!strcasecmp(s->name, "WriteFile") && mad2_fh(stack_arg(c, 0))) {
         /* (hFile, buf, n, &written, overlapped): a real file handle from CreateFileA: write to the host file. */
-        FILE *wf = mad2_fh(stack_arg(c, 0)); u32 b = stack_arg(c, 1), n = stack_arg(c, 2), done = stack_arg(c, 3);
-        size_t w = (b && n) ? fwrite(xrc_mem + b, 1, n, wf) : 0;
+        FILE *wf = mad2_fh(stack_arg(c, 0)); u32 b = stack_arg(c, 1), n = stack_arg(c, 2), done = stack_arg(c, 3), ovl = stack_arg(c, 4);
+        size_t w = 0; int werr = 0;
+        errno = 0;
+        if (b && n) {
+            w = fwrite(xrc_mem + b, 1, n, wf);
+            if (w != n) werr = (int)mad2_winerr(errno ? errno : EIO);
+            else if (fflush(wf) != 0) werr = (int)mad2_winerr(errno ? errno : EIO);
+        }
         { u32 k = (stack_arg(c, 0) - 0x70020000u) / 4; if (k < MAD2_MAX_FH && strstr(g_fh_name[k], "save_game")) mad2_save_open = (int)k + 1; }      /* until it is closed: native_close.h */
-        if (n && w == n) mad2_cv_note_write(xrc_mem + b, n);
+        if (n && w == n && !werr) mad2_cv_note_write(xrc_mem + b, n);
+        if (ovl) { wr32(ovl + 0, (u32)werr); wr32(ovl + 4, (u32)w); }
         if (done) wr32(done, (u32)w);
-        c->eax = (w == n) ? 1 : 0;
+        if (werr) {
+            g_tl_last_error = (u32)werr;
+            c->eax = 0;
+            { static unsigned nl; if (nl++ < 12) fprintf(stderr, "mad2-save: WriteFile h=%08x %u bytes FAILED error=%d\n", stack_arg(c, 0), n, werr); }
+            pop_args(c, 20);
+            return;
+        }
+        if (ovl && getenv("MAD2_OVL_PENDING")) {
+            u32 hev = rd32(ovl + 16);
+            if (hev) mad2_event_set(hev, 1);
+            g_tl_last_error = 997;   /* ERROR_IO_PENDING */
+            c->eax = 0;
+            pop_args(c, 20);
+            return;
+        }
+        c->eax = 1;
         { static unsigned nl; if (nl++ < 12) fprintf(stderr, "mad2-save: WriteFile h=%08x %u bytes -> %zu\n", stack_arg(c, 0), n, w); }
         pop_args(c, 20);
         return;
@@ -9557,6 +9624,7 @@ static void *guest_main_thread(void *arg) {
     mad2_screencopy_init();
     mad2_bones_init();
     mad2_names_init();
+    mad2_savefix_init();
     mad2_eng_init();
     mad2_cv_init();
     mad2_lua_init();

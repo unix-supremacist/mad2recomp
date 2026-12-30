@@ -1,0 +1,20 @@
+# igWin32StorageDevice::update (igCore 0x72e30): a pending save read/write that completes with an
+# error stayed "under way" (+0x23 = 1) and blocked every file behind it. After the original, give it
+# its error status through getOSError (0x6fe90). Adapted from setLore's mad2patch v1.1 (MIT,
+# licenses/mad2patch.txt).
+file page_2007.c
+<<<<
+void XRC_CC xf_20072e30(XCtx *c) {
+====
+extern void mad2_save_late_pre(XCtx *c, u32 dev, u32 item) __attribute__((weak));
+extern void mad2_save_late_after(XCtx *c, u32 dev, u32 item, u32 was) __attribute__((weak));
+static void XRC_CC mad2_upd_body(XCtx *c);
+void XRC_CC xf_20072e30(XCtx *c) {
+    XRC_PROLOGUE_D
+    u32 dev_ = c->ecx, item_ = MX32((u32)c->esp + 8u), was_ = item_ ? MX8(item_ + 0x23u) : 0u;
+    if (item_ && mad2_save_late_pre) mad2_save_late_pre(c, dev_, item_);
+    mad2_upd_body(c);
+    if (item_ && mad2_save_late_after) mad2_save_late_after(c, dev_, item_, was_);
+}
+static void XRC_CC mad2_upd_body(XCtx *c) {
+>>>>
