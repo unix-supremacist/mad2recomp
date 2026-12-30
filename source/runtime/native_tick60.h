@@ -117,7 +117,7 @@ static void t60_fades(int fresh) {
 u32 mad2_t60_again;
 static void t60_draw(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
     static u32 put[T60N], faded; static float keep[T60N][16]; int n = 0; u32 fovat = 0; float fov = 0;
-    if (!mad2_eng.on) { t60_seen_tick = 0; call(c, target); t60_drawn = 1; return; }
+    if (!mad2_eng.on) { t60_seen_tick = 0; mad2_names_enter(); call(c, target); mad2_names_leave(); t60_drawn = 1; return; }
     int fresh = t60_seen_tick != t60_ticks, next = t60_seen_tick + 1 == t60_ticks; float a = (float)((mad2_t60_now() - t60_base) / T60);
     if (a < 0) a = 0; if (a > 1 || !t60_fast || !mad2_eng.smooth) a = 1;
     t60_fades(faded != t60_ticks); faded = t60_ticks;
@@ -149,7 +149,7 @@ static void t60_draw(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
             }
         }
     }
-    mad2_t60_again = !fresh; call(c, target); mad2_t60_again = 0;
+    mad2_t60_again = !fresh; mad2_names_enter(); call(c, target); mad2_names_leave(); mad2_t60_again = 0;
     if (fovat) GF(fovat) = fov;
     while (n) { n--; memcpy(xrc_mem + put[n], keep[n], 64); }
     t60_drawn = 1;

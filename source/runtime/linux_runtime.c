@@ -749,6 +749,7 @@ static int mad2_env_on(const char *name);
 #include "native_fx.h"
 #include "native_icons.h"
 #include "native_oobwarp.h"
+static void mad2_names_enter(void); static void mad2_names_leave(void);
 #include "native_tick60.h"
 #include "native_soundclock.h"
 #include "native_sceneblend.h"
@@ -2236,6 +2237,7 @@ static u32 guest_free(u32 p) {
 #include "native_sliders.h"
 #include "native_screencopy.h"
 #include "native_bones.h"
+#include "native_names.h"
 #include "native_quiet.h"         /* which device calls the hooks above want to see */
 
 /* ---- native D3DX constant-table bridge (opt-in) ----------------------
@@ -9554,6 +9556,7 @@ static void *guest_main_thread(void *arg) {
     mad2_sliders_init();
     mad2_screencopy_init();
     mad2_bones_init();
+    mad2_names_init();
     mad2_eng_init();
     mad2_cv_init();
     mad2_lua_init();

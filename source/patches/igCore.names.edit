@@ -1,0 +1,11 @@
+# igInternalStringPool lookup (igCore 0x6d970, the target of setString 0x42eb0 and its inlined copies):
+# while drawing on the main thread remember the canonical string by its text address, compare the text
+# again and hold a reference. Adapted from setLore's mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+file page_2006.c
+<<<<
+    XRC_FN_ENTER(0x2006d970u)
+====
+    XRC_FN_ENTER(0x2006d970u)
+    { extern int mad2_names_call(XCtx *c, u32 pool, XEA_T esp, u32 *out);
+      if (mad2_names_call(c, r_ecx, r_esp, &r_eax)) XRC_RETURN(4); }
+>>>>
