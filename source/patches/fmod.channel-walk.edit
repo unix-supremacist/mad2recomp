@@ -1,14 +1,15 @@
 # Dialogue freeze: FMOD's System::update (0x1004e390) walks the playing-channel list (system+0x150) and saves the next channel before it
-# stops the current one. The stop runs the game's "sound ended" callback, which can stop that next channel too; it then sits in the free
-# list, whose end marker the walk never compares against, so it loops for ever. The walk now checks that the saved channel is still
-# playing and otherwise ends for this frame (the rest is updated in the next one).
+# stops the current one. SoundRTLib's own thread (0x624016e0) can stop that next channel at the same moment; it then sits in the free
+# list, whose end marker the walk never compares against, so it loops for ever. The walk checks that the saved channel is still playing
+# and otherwise ends for this frame (the rest is updated in the next one). Since B1 the sound thread is also kept out by the gate in
+# source/patches/fmod.{update,events,play,silence,double-stop}.edit; this check stays as a last guard.
 file page_1004.c
 <<<<
 L_1004e400:
     /* 1004e400 cmp cmp edi, ebp */
 ====
 L_1004e400:
-    /* MAD2 fix (source/patches): the saved next channel may have been freed by the end callback */
+    /* MAD2 fix (source/patches): the saved next channel may have been freed by the sound thread */
     if (r_edi != (u32)r_ebp) {
         u32 _n = M32((u32)r_ebp), _k = 0;
         while (_n != r_edi && _n != (u32)r_ebp && ++_k < 8192u) _n = M32(_n);

@@ -924,7 +924,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
         }
     }
     if (kind == 1 && slot == 77) { static u32 was; static int n; if (args[1] != was && n++ < 6) fprintf(stderr, "mad2-native-d3d: vertex work by the %s\n", args[1] ? "PROCESSOR (slow)" : "graphics card"); was = args[1]; }       /* SetSoftwareVertexProcessing */
-    if (kind == 1 && slot == 17) { if (mad2_native_presents == 1500) mad2_check_bind(); mad2_framelog(0); mad2_postrace(); mad2_cm_frame(); mad2_mad1_moves(); mad2_mad1_golf(); mad2_mad1_level(); mad2_cost_step(0, self); mad2_fps_limit(); mad2_cost_step(1, self); }      /* the wait counts as "present" in the log */
+    if (kind == 1 && slot == 17) { if (mad2_native_presents == 1500) mad2_check_bind(); mad2_framelog(0); mad2_postrace(); mad2_cm_frame(); mad2_mad1_moves(); mad2_mad1_golf(); mad2_mad1_level(); mad2_winprof_present(); mad2_cost_step(0, self); mad2_fps_limit(); mad2_cost_step(1, self); }      /* the wait counts as "present" in the log */
     if (kind == 1 && slot == 17) {
         mad2_view_poll();
         if (args[3]) args[3] = mad2_native_hwnd;

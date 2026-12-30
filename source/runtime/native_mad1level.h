@@ -83,6 +83,7 @@ static char mad2_level_file[40];           /* the last level file that was opene
 static void mad2_level_opened(const char *base) {
     size_t n = strcspn(base, "."); if (!n || n >= sizeof mad2_level_file || strncasecmp(base + n, ".bld", 4) || !strncasecmp(base, "global.", 7)) return;
     memcpy(mad2_level_file, base, n); mad2_level_file[n] = 0;
+    mad2_load_trace("bld %s", base);
     mad2_touch_level(base);
 }
 static u32 mad2_filename_of(const char *level) {      /* global.bld's "filename_..." string with that text */

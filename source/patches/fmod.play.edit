@@ -1,0 +1,17 @@
+# System::playSound (fmod 0x1005c1c0): hold the FMOD channel-list gate against SoundRTLib's thread (B1, adapted from
+# setLore's mad2patch v1.1, MIT, licenses/mad2patch.txt). Runs after a timeout, as shipped.
+file page_1005.c
+<<<<
+void XRC_CC xf_1005c1c0(XCtx *c) {
+====
+extern int mad2_fmod_play_enter(void) __attribute__((weak));
+extern void mad2_fmod_play_leave(int) __attribute__((weak));
+static void XRC_CC mad2_play_body(XCtx *c);
+void XRC_CC xf_1005c1c0(XCtx *c) {
+    if (!mad2_fmod_play_enter) { mad2_play_body(c); return; }
+    int g_ = mad2_fmod_play_enter();
+    mad2_play_body(c);
+    if (mad2_fmod_play_leave) mad2_fmod_play_leave(g_);
+}
+static void XRC_CC mad2_play_body(XCtx *c) {
+>>>>

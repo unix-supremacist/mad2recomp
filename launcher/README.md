@@ -30,6 +30,7 @@ What it sets (saved to `~/.config/mad2recomp-launcher/config.json`):
 | Audio | off sets `MAD2_AUDIO_OFF=1` |
 | Language | `MAD2_LANGUAGE`; the seven of retail, plus the ones an install added (Czech, Polish, Russian) |
 | Mods | opens the list of Lua mods (`mods/*.lua`); all are off until switched on. The list is `mods/data/enabled_mods.txt`, shared with the Mods page of the debug menu in the game (`mods.go`) |
+| Slow-PC profile | Windows only: `MAD2_WINPROF=1` writes up to six 10 s thread samples to `last-run.log` (module shares, top 40 functions/addresses, target CPU vs wall time, exceptions per second). `MAD2_IMPORT_HIST=1` is separate and changes hot import dispatch |
 | Keyboard | *Game's own keys* (default): the PC keyboard and mouse controls, `MAD2_KEYBOARD_PAD=0` and `MAD2_MOUSE_CAPTURE=auto` (mouse held during play, free in menus). *As a controller*: `MAD2_KEYBOARD_PAD=1`. Saved as `keys_as_controller`; the old `keyboard_pad` setting is ignored (it was on by default, and off did nothing) |
 | Renderer | Linux: *DX9 + DXVK* (default), *DX11 + DXVK*, *DX9 + DXVK-Sarek* (old Vulkan 1.1 cards) or *Software (slow)*. `MAD2_GPU` (0 = the system's software Vulkan, very slow), `MAD2_D3D11`, `MAD2_DXVK_SAREK`; Windows has its own list of programs |
 | Game folder | `MAD2_GAME_DIR`; the folder with `Mad2.exe`. Set to the original retail copy before installing; a finished install puts itself here |

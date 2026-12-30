@@ -162,9 +162,17 @@ __attribute__((constructor)) static void mad2_win_stderr_init(void) {
 #define MAD2_SP_OF(c) ((c)->Rsp)
 #define MAD2_FP_OF(c) ((c)->Rbp)
 #endif
+/* Counters for the Windows profiler (native_winprof.h): VEH calls and guest RaiseException calls. */
+static unsigned mad2_winprof_veh_calls, mad2_winprof_veh_faults, mad2_winprof_veh_debug, mad2_winprof_raise_calls;
 static LONG CALLBACK mad2_win_veh(PEXCEPTION_POINTERS ep) {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
-    if (code == 0x406D1388 /* SetThreadName */ || code == DBG_PRINTEXCEPTION_C || code == 0x4001000A || (code & 0xF0000000) == 0x40000000) return EXCEPTION_CONTINUE_SEARCH;
+    if (code == 0x406D1388 /* SetThreadName */ || code == DBG_PRINTEXCEPTION_C || code == 0x4001000A || (code & 0xF0000000) == 0x40000000) {
+        __atomic_fetch_add(&mad2_winprof_veh_debug, 1, __ATOMIC_RELAXED);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    __atomic_fetch_add(&mad2_winprof_veh_calls, 1, __ATOMIC_RELAXED);
+    if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_STACK_OVERFLOW ||
+        code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_PRIV_INSTRUCTION) __atomic_fetch_add(&mad2_winprof_veh_faults, 1, __ATOMIC_RELAXED);
     if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_STACK_OVERFLOW &&
         code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_PRIV_INSTRUCTION) return EXCEPTION_CONTINUE_SEARCH;
     CONTEXT *c = ep->ContextRecord;

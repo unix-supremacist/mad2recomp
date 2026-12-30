@@ -156,6 +156,6 @@ static void mad2_door_place(XCtx *c, u32 mgr) {      /* the engine is about to g
     watch = 0; loads = (unsigned)mad2_cv_loads;
     if (!dl.cl || !t60_ok(dl.cl, 0x28) || rd32(dl.cl + 8) != dl.cls) dl.cl = mad2_cv_find("Change Level", -1, &dl.cls); if (!dl.ll || !t60_ok(dl.ll, 0x28) || rd32(dl.ll + 8) != dl.lls) dl.ll = mad2_cv_find("loaded level", -1, &dl.lls);
     mad2_door_var = dl.cl ? dl.cl + 0x24 : 0; char n[64] = ""; if (dl.ll) dl_text(rd32(dl.ll + 0x24), n, sizeof n); const char *arg[1] = { n[0] && strncasecmp(mad2_level_file, "title", 5) ? n : mad2_level_file };
-    fprintf(stderr, "mad2-doors: %s begins (%d objects asleep)\n", arg[0], dl_asleep); dl_ask("level_start", arg, 1, NULL, 0);
+    fprintf(stderr, "mad2-doors: %s begins (%d objects asleep)\n", arg[0], dl_asleep); mad2_load_trace("begins %s", arg[0]); dl_ask("level_start", arg, 1, NULL, 0);
 }
 #endif

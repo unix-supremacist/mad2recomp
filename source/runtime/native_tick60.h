@@ -54,6 +54,7 @@ static void t60_run(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
     if (boost && !mad2_eng.slide) { h /= g; for (int i = 0; i < 3; i++) n[i] *= h; memcpy(xrc_mem + v, n, 12); }
 }
 static void t60_tick(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
+    mad2_pace_tick();
     double t = mad2_t60_now(), f = t - t60_last; t60_last = t; u32 core = c->ecx;
     if (f > 0 && f < 0.1) t60_avg += (f - t60_avg) * 0.05;
     if (t60_fast ? t60_avg > 0.948 * T60 : t60_avg < 0.888 * T60) { t60_fast = !t60_fast; t60_base = t - T60; }
@@ -166,7 +167,7 @@ static void mad2_door_place(XCtx *c, u32 mgr), mad2_door_service(XCtx *c);      
 static int mad2_eng_hook(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {      /* 1: the call is done */
     static __thread int in_tick, in_draw, in_place;
     if (target == mad2_eng.place) { if (in_place) return 0; mad2_place_mgr = c->ecx; mad2_door_place(c, c->ecx); in_place = 1; call(c, target); in_place = 0; return 1; }
-    if (target == mad2_eng.tick) { if (in_tick) return 0; mad2_ch_service(c); mad2_tp_service(c); mad2_ob_service(c); mad2_drop_service(c); mad2_cl_service(); mad2_ach_service(c); mad2_door_service(c); mad2_view_service(c); in_tick = 1; if (!bn_tick(c, target, call)) t60_tick(c, target, call); mad2_view_after(c); in_tick = 0; return 1; }
+    if (target == mad2_eng.tick) { if (in_tick) return 0; mad2_ch_service(c); mad2_tp_service(c); mad2_ob_service(c); mad2_drop_service(c); mad2_cl_service(); mad2_ach_service(c); mad2_door_service(c); mad2_view_service(c); in_tick = 1; mad2_fmod_asked((c->esp - 0x800) & ~15u); if (!bn_tick(c, target, call)) t60_tick(c, target, call); mad2_view_after(c); in_tick = 0; return 1; }
     if (in_draw) return 0;
     if (bn_draw(c)) return 1;
     in_draw = 1; t60_draw(c, target, call); in_draw = 0; return 1;

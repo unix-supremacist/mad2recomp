@@ -1,0 +1,11 @@
+# igArchive::addWork (igCore 0x40d10): big blocking reads of a plain packed level file are read and unpacked in parallel
+# by the runtime (source/runtime/native_loadfast.h), adapted from setLore's mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+# The hook itself falls back to this function for everything it does not handle.
+file page_2004.c
+<<<<
+void XRC_CC xf_20040d10(XCtx *c) {
+====
+extern int mad2_lf_guest_hook(XCtx *c);
+void XRC_CC xf_20040d10(XCtx *c) {
+    if (mad2_lf_guest_hook(c)) return;
+>>>>

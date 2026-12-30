@@ -30,10 +30,13 @@ static void mad2_framelog(int after) {
 /* MAD2_FPS_LIMIT=hz (launcher: Frame cap). Waits for fixed points in time, not "one period since the last frame", so a frame that came late does not
  * push all later ones back: the average stays at the cap. Sleeps until 0.6 ms before the point, then spins. DXVK's own limiter lost 5-10 % here. */
 static void mad2_fps_limit(void) {
-    static double period = -1, next;
-    if (period < 0) { const char *e = getenv("MAD2_FPS_LIMIT"); double hz = e ? atof(e) : 0; period = hz >= 5 ? 1e9 / hz : 0; }
-    if (period <= 0) return;
+    static double cap = -1, next, last_hz = -1;
+    if (cap < 0) { const char *e = getenv("MAD2_FPS_LIMIT"); double hz = e ? atof(e) : 0; cap = hz >= 5 ? hz : 0; }
+    double hz = mad2_pace_limit_hz(cap);              /* native_pace.h: clearing has no limit, loading 60/240 */
+    if (hz <= 0) { last_hz = 0; return; }
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); double now = ts.tv_sec * 1e9 + ts.tv_nsec;
+    double period = 1e9 / hz;
+    if (last_hz != hz) { last_hz = hz; next = now; return; }      /* first frame of a phase / start: no wait */
     next += period;
     if (now > next + period || next > now + 2 * period) { next = now; return; }      /* loading, a slow scene: start over from here */
 #ifdef _WIN32
