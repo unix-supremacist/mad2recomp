@@ -58,13 +58,25 @@ static void t60_tick(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
     double t = mad2_t60_now(), f = t - t60_last; t60_last = t; u32 core = c->ecx;
     if (f > 0 && f < 0.1) t60_avg += (f - t60_avg) * 0.05;
     if (t60_fast ? t60_avg > 0.948 * T60 : t60_avg < 0.888 * T60) { t60_fast = !t60_fast; t60_base = t - T60; }
-    if (!mad2_eng.on || !t60_fast || !t60_drawn) { t60_base = t; t60_drawn = 0; t60_ticks++; t60_run(c, target, call); return; }
+    if (!mad2_eng.on || !t60_fast || !t60_drawn) {
+        t60_base = t; t60_drawn = 0; t60_ticks++;
+        mad2_mouse_tick_begin(0, 1.0, !mad2_eng.on && t60_fast);
+        t60_run(c, target, call);
+        mad2_mouse_tick_end();
+        return;
+    }
     double due = t - t60_base;
     if (due < T60) { t60_skipped++; c->eip = rd32(c->esp); c->esp += 4; return; }      /* not yet */
-    if (due < 3 * T60) { t60_base += T60; due = T60; } else t60_base = t;                 /* behind by a little: one tick per picture until even. By a lot: one long step, like the game */
+    double share = 1.0;
+    if (due < 3 * T60) { share = due / T60; t60_base += T60; due = T60; if (share < 1) share = 1; }
+    else t60_base = t;                 /* behind by a little: one tick per picture until even. By a lot: one long step, like the game */
     u32 el = call_guest_ecx(mad2_eng.timer, rd32(core + 0x30), 0, 0, 0, 0, (c->esp - 0x800) & ~15u);
     GF(core + 0x38) = (float)(el * 3.814697265625e-6 - due);                                /* the game takes the time since this as the length of the frame */
-    t60_drawn = 0; t60_ticks++; t60_run(c, target, call);
+    t60_drawn = 0; t60_ticks++;
+    if (mad2_eng.on > 60) mad2_mouse_tick_begin(0, 1.0, 1);      /* more than 60 steps a second: use the 60 Hz mouse allocation */
+    else { mad2_mouse_tick_begin(1, share, 0); }
+    t60_run(c, target, call);
+    mad2_mouse_tick_end();
 }
 
 /* The matrices of the last tick and the one before, by object */
@@ -117,7 +129,7 @@ static void t60_fades(int fresh) {
 u32 mad2_t60_again;
 static void t60_draw(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
     static u32 put[T60N], faded; static float keep[T60N][16]; int n = 0; u32 fovat = 0; float fov = 0;
-    if (!mad2_eng.on) { t60_seen_tick = 0; call(c, target); t60_drawn = 1; return; }
+    if (!mad2_eng.on) { t60_seen_tick = 0; mad2_names_enter(); call(c, target); mad2_names_leave(); t60_drawn = 1; return; }
     int fresh = t60_seen_tick != t60_ticks, next = t60_seen_tick + 1 == t60_ticks; float a = (float)((mad2_t60_now() - t60_base) / T60);
     if (a < 0) a = 0; if (a > 1 || !t60_fast || !mad2_eng.smooth) a = 1;
     t60_fades(faded != t60_ticks); faded = t60_ticks;
@@ -149,7 +161,7 @@ static void t60_draw(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
             }
         }
     }
-    mad2_t60_again = !fresh; call(c, target); mad2_t60_again = 0;
+    mad2_t60_again = !fresh; mad2_names_enter(); call(c, target); mad2_names_leave(); mad2_t60_again = 0;
     if (fovat) GF(fovat) = fov;
     while (n) { n--; memcpy(xrc_mem + put[n], keep[n], 64); }
     t60_drawn = 1;
@@ -163,11 +175,12 @@ static void mad2_drop_service(XCtx *c);      /* native_camdrop.h */
 static void mad2_cl_service(void);      /* native_cheatlend.h */
 static void mad2_ach_service(XCtx *c);      /* native_achievements.h */
 static void mad2_door_place(XCtx *c, u32 mgr), mad2_door_service(XCtx *c);      /* native_doors.h */
+static void mad2_clock_before(u32 core), mad2_clock_after(u32 core);      /* native_clockfix.h (test hook) */
 #include "native_bench.h"
 static int mad2_eng_hook(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {      /* 1: the call is done */
     static __thread int in_tick, in_draw, in_place;
     if (target == mad2_eng.place) { if (in_place) return 0; mad2_place_mgr = c->ecx; mad2_door_place(c, c->ecx); in_place = 1; call(c, target); in_place = 0; return 1; }
-    if (target == mad2_eng.tick) { if (in_tick) return 0; mad2_ch_service(c); mad2_tp_service(c); mad2_ob_service(c); mad2_drop_service(c); mad2_cl_service(); mad2_ach_service(c); mad2_door_service(c); mad2_view_service(c); in_tick = 1; mad2_fmod_asked((c->esp - 0x800) & ~15u); if (!bn_tick(c, target, call)) t60_tick(c, target, call); mad2_view_after(c); in_tick = 0; return 1; }
+    if (target == mad2_eng.tick) { if (in_tick) return 0; mad2_ch_service(c); mad2_tp_service(c); mad2_ob_service(c); mad2_drop_service(c); mad2_cl_service(); mad2_ach_service(c); mad2_door_service(c); mad2_view_service(c); in_tick = 1; mad2_fmod_asked((c->esp - 0x800) & ~15u); { u32 core = c->ecx; mad2_clock_before(core); if (!bn_tick(c, target, call)) t60_tick(c, target, call); mad2_clock_after(core); } mad2_view_after(c); in_tick = 0; return 1; }
     if (in_draw) return 0;
     if (bn_draw(c)) return 1;
     in_draw = 1; t60_draw(c, target, call); in_draw = 0; return 1;

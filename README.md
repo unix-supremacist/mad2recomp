@@ -92,6 +92,6 @@ If something goes wrong, the game's messages are in `~/.config/mad2recomp-launch
 
 ## Thanks
 
-- setlore: the mod behind the option "Game logic" (a fixed number of steps a second), and mad2patch (MIT), whose research, crash and loading fixes this project draws on
+- setlore: the mod behind the option "Game logic" (a fixed number of steps a second), and mad2patch (MIT), whose research, crash, loading, drawing and mouse fixes this project draws on
 
 This project is not connected to DreamWorks, Activision or Toys for Bob.

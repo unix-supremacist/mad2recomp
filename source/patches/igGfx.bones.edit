@@ -1,0 +1,17 @@
+# updateMatrixPalette (igGfx 0x5ced0): when softwareBlending (+0x68) is off the
+# inverted bone palette is read by nobody, so keep the count (+0x70) and return
+# without inverting every bone for every part of a figure. Adapted from setLore's
+# mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+file page_2205.c
+<<<<
+    XRC_FN_ENTER(0x2205ced0u)
+====
+    XRC_FN_ENTER(0x2205ced0u)
+    { extern int mad2_bones_off, mad2_bones_trace;
+      extern void mad2_bones_note(u32);
+      if (!mad2_bones_off && !MX8((u32)r_ecx + 0x68u)) {
+          MX32((u32)r_ecx + 0x70u) += 1;
+          if (mad2_bones_trace) mad2_bones_note(r_ecx);
+          XRC_RETURN_S(4);
+      } }
+>>>>

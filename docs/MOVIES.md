@@ -19,4 +19,4 @@ is not part of the recomp: `source/runtime/native_bink.h` has these functions, `
 - **Wide screens**: the engine stretches a movie over the window. It is told that the picture has the window's shape, and gets it with black sides (or above and below).
 - **"Press Start to begin" over the intro**: from the title's own script, the same with untouched files.
 - `MAD2_MOVIES=0`: no movie opens and the game goes on without. Good for scripted runs (the logos take 50 s; with a pad: a button about 1.5 s into each).
-- The credits read every frame back (`GetRenderTargetData`), like a photo: `native_photos.h` leaves such series alone (32 -> 140 fps at 2560x1080).
+- The credits draw through the screen effect copy, which used to read every frame back (`GetRenderTargetData`); `native_screencopy.h` now copies that whole picture on the card with `StretchRect` (partial or other copies stay on the readback). `native_photos.h` still leaves long genuine photo readback series alone.

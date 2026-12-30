@@ -1,0 +1,18 @@
+# System::tickSaveGame (ScriptInfoLib 0x4a01f260): after a failed save or load the scripts waited for
+# a state that never came ("Saving..." for ever). A resting error state is tried twice more, then
+# becomes done (0) or, after loading, the game's own damaged-data question (18). Adapted from setLore's
+# mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+file page_4a01.c
+<<<<
+void XRC_CC xf_4a01f260(XCtx *c) {
+====
+extern void mad2_save_tick_pre(void) __attribute__((weak));
+extern void mad2_save_tick_post(void) __attribute__((weak));
+static void XRC_CC mad2_tick_body(XCtx *c);
+void XRC_CC xf_4a01f260(XCtx *c) {
+    if (mad2_save_tick_pre) mad2_save_tick_pre();
+    mad2_tick_body(c);
+    if (mad2_save_tick_post) mad2_save_tick_post();
+}
+static void XRC_CC mad2_tick_body(XCtx *c) {
+>>>>

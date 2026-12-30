@@ -1,0 +1,17 @@
+# System::set3DListenerAttributes (fmod 0x10056110): refuse non-number (NaN or infinite) position,
+# velocity, forward or up vectors and return FMOD_OK, so FMOD never computes a sound direction from
+# them (0x7d20 divides by zero). Adapted from setLore's mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+file page_1005.c
+<<<<
+void XRC_CC xf_10056110(XCtx *c) XRC_DWRAP(10056110, 0x18u)
+====
+extern int mad2_fall_fmod_ears(XCtx *c, XEA_T esp) __attribute__((weak));
+static void XRC_CC mad2_ears_body(XCtx *c);
+void XRC_CC xf_10056110(XCtx *c) {
+    if (mad2_fall_fmod_ears && mad2_fall_fmod_ears(c, c->esp)) {
+        XRC_LOCALS XEA_T r_esp; XRC_PROLOGUE c->eax = 0; c->eip = MX32(r_esp); c->esp = r_esp + 0x1cu; return;
+    }
+    mad2_ears_body(c);
+}
+static void XRC_CC mad2_ears_body(XCtx *c) XRC_DWRAP(10056110, 0x18u)
+>>>>

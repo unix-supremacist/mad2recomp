@@ -1,0 +1,16 @@
+# Car or golf ball outside the physics box (TfbHavokLibrary 0x2c8d0): the border callback
+# (0x25250) takes a body that leaves the level's physics world out of it, clearing its world
+# pointer (body+8); the body's own step then asks that world and 0x6ebb0 reads address 8.
+# Before the original step, skip it (return 0) when t > 0 and the body has no world while its
+# owner (this+8) is present, as the step already does for a missing body. Adapted from setLore's
+# mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+file page_5a02.c
+<<<<
+    XRC_FN_ENTER(0x5a02c8d0u)
+    /* 5a02c8d0 push push ebp */
+====
+    XRC_FN_ENTER(0x5a02c8d0u)
+    { extern int mad2_bodyworld_skip(XEA_T esp, u32 self);
+      if (mad2_bodyworld_skip(r_esp, r_ecx)) { r_eax = 0; XRC_RETURN_D(8); } }
+    /* 5a02c8d0 push push ebp */
+>>>>
