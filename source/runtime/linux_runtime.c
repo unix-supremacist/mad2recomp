@@ -752,6 +752,7 @@ static int mad2_env_on(const char *name);
 #include "native_oobwarp.h"
 static void mad2_names_enter(void); static void mad2_names_leave(void);
 #include "native_tick60.h"
+#include "native_clockfix.h"
 #include "native_soundclock.h"
 #include "native_sceneblend.h"
 #include "native_charswitch.h"

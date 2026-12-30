@@ -1,0 +1,15 @@
+# igInsight handleEvents/drawFrame clock wrap constant at 38005f77: 16383.0 is one step of
+# -1 s after the 32-bit tick clock wraps at 16384 s; use 16384.0 instead.
+# Adapted from setLore's mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+file page_3800.c
+<<<<
+    /* 38005f77 fsubr fsubr.q [0x38013a68] */
+    { u32 _ea = (0x38013a68u);
+    f1 = XR87(f64_of(0x40cfff8000000000ull) - f1);
+    }
+====
+    /* 38005f77 fsubr fsubr.q [0x38013a68] */
+    { u32 _ea = (0x38013a68u);
+    f1 = XR87(f64_of(0x40d0000000000000ull) - f1);
+    }
+>>>>
