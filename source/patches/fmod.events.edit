@@ -1,0 +1,18 @@
+# System event update (fmod 0x100863a0): hold the FMOD channel-list gate against SoundRTLib's thread (B1, adapted from
+# setLore's mad2patch v1.1, MIT, licenses/mad2patch.txt). On timeout the update is left out (ret 4).
+file page_1008.c
+<<<<
+void XRC_CC xf_100863a0(XCtx *c) {
+====
+extern int mad2_fmod_events_enter(void) __attribute__((weak));
+extern void mad2_fmod_events_leave(int) __attribute__((weak));
+static void XRC_CC mad2_events_body(XCtx *c);
+void XRC_CC xf_100863a0(XCtx *c) {
+    if (!mad2_fmod_events_enter) { mad2_events_body(c); return; }
+    int g_ = mad2_fmod_events_enter();
+    if (!g_) { XRC_LOCALS XEA_T r_esp; XRC_PROLOGUE c->eax = 0; c->eip = MX32(r_esp); c->esp = r_esp + 8; return; }
+    mad2_events_body(c);
+    if (mad2_fmod_events_leave) mad2_fmod_events_leave(g_);
+}
+static void XRC_CC mad2_events_body(XCtx *c) {
+>>>>

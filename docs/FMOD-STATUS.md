@@ -5,11 +5,11 @@
 ## Dialogue freeze (2026-12-22): fixed in `bin/mad2-retail`
 Symptom: picture stops during dialogue (seen at Phil / the slot machine in Fix The Plane while pressing A), music keeps streaming, log repeats
 `dispatch ... ra=1008664b/10063b39/10051fdb`. Probably the old "FMOD mixer spin" from the open items (same log), not proven for every case.
-- **Cause:** `System::update` (fmod.dll 0x1004e390) walks the playing-channel list (system+0x150). It saves the next channel, then stops the finished one; the
-  stop calls the game's "sound ended" callback, which can stop that saved channel too. It is then in the free list (head system+0x308), and the walk
-  only stops at the playing list's head: endless loop on the main thread. Read from two frozen games: playing + free = 32 channels, both lists
-  intact, main thread inside the free list. The end callback as the thing that frees it is read from the disassembly
-  (0x1001bd89), not caught in the act. If that is right it is FMOD's own logic and the retail .exe can hit it too (not tested).
+- **Cause:** `System::update` (fmod.dll 0x1004e390) walks the playing-channel list (system+0x150). It saves the next channel, then stops the finished one.
+  SoundRTLib's own thread (0x624016e0) can stop that saved channel in between (no game DLL sets a channel "sound ended" callback, as setLore's
+  mad2patch checked). The channel is then in the free list (head system+0x308), whose end the walk does not know: endless loop on the main thread.
+  Read from two frozen games: playing + free = 32 channels, both lists intact, main thread inside the free list. The retail .exe can hit it too.
+  The new gate below keeps the two threads apart; this walk check stays as the last guard for a channel taken out in any other way.
 - **Fix:** `tools/fmod/patch_channel_walk.py` on `source/gen/modules/fmod/src/page_1004.c`: check the saved channel is still in the playing list, else end this
   frame's walk. Logs `mad2-fmod: next channel was freed during the update walk`. Regenerating the fmod C loses the patch: run the script again and recompile page_1004 (its cmd.json).
 - **Result:** sound on, Phil dialogue: before, 9 freezes in 121 runs (68 with default locks: 7; 53 with real locks: 2). After: 0 in 44, guard fired in 8, and those
@@ -23,9 +23,32 @@ Symptom: picture stops during dialogue (seen at Phil / the slot machine in Fix T
 ## Two stops at once (2026-12-23)
 The game stops some sounds on a thread of its own (SoundRTLib 0x624016e0), while FMOD's update on the main thread can stop the same channel. FMOD marks a channel as "being stopped" (0x80 at +0x68 of the real channel) and answers a second
 stop with 0, but sets the mark only after a call that can take a while: both threads got past the check and the slower one used the emptied slot (crash, fault address 0x5c), or stopped a new sound that had taken the slot.
-`source/patches/fmod.double-stop.edit` + `mad2_fmod_stop_enter/leave` (linux_runtime.c) claim the channel before the check; whoever comes second gets FMOD's own answer 0, nobody waits. The log then says "channel ... is already being stopped by another thread".
+`source/patches/fmod.double-stop.edit` + `mad2_fmod_stop_enter/leave` (linux_runtime.c) claim the channel before the check; whoever comes second gets FMOD's own answer 0. The log then says "channel ... is already being stopped by another thread".
 Proof: with the overlap forced (background stop held for 250 ms, the update stops the same channel meanwhile) 4 of 4 runs crashed the same way without the fix, 0 of 4 with it.
+Since 2026-12-29 the claim is inside the FMOD thread gate below (B1).
 Not handled: if PipeWire is restarted while the game runs, the game stays silent until it is started again (SDL's pipewire output does not come back by itself).
+
+## Sound-thread gate (2026-12-29, B1 adapted from setLore's mad2patch v1.1, MIT, `licenses/mad2patch.txt`)
+Two threads touch FMOD's playing/free channel lists: the main thread in `System::update` (0x10061ca0), its event update (0x100863a0),
+`playSound` (0x1005c1c0) and `Channel::stop` (0x1001ea00), and SoundRTLib's own thread (0x624016e0), which stops finished streams and walks the
+playing list in `Sound::release` (0x10050420). If one takes out the channel the other kept as "next", the walk runs on into the free list for ever
+(`Sound::release`, holding the mixer lock: total freeze when music or speech ends), or the two use a slot just emptied (0x15b78 reading 0x5c,
+0x4e337 reading 0x13c).
+- The main thread holds a gate (`busy`) around those calls; the other thread waits for it (`alone`). A stop from the other thread is handed to the
+  main thread for its next tick (`mad2_fmod_asked`, called from `native_tick60.h`); when the main thread is not ticking (loading) the other thread
+  does it alone, and the channel's id (+0x70) is checked first (else FMOD's 0x24). Every wait has a limit (20 ms update/events, 50 ms play/stop/
+  release on the main thread, 0.5 s alone); a timeout runs as shipped, so nothing can deadlock. Changes: `source/runtime/linux_runtime.c`,
+  `source/patches/fmod.{update,events,play,silence,double-stop}.edit`, `source/runtime/native_tick60.h`. The old walk check in
+  `fmod.channel-walk.edit` stays as a guard.
+- Test switches: `MAD2_FMOD_GATE=0` runs without the gate and hand-over (as before); `MAD2_FMOD_GATE_LOG=1` prints the counters every 10 s of
+  ticks; `MAD2_FMOD_STALL=lo:hi:n` test-only: pauses the main thread that many ms before every nth System::update;
+  `MAD2_FMOD_FORCE_ALONE=1` test-only: the sound thread does not hand stops over (as if the main thread were loading);
+  `MAD2_FMOD_STOP_DELAY=ms` test-only: sleeps that long in a sound-thread stop while it holds the gate.
+- Proof (Proton/Linux headless, installed test copy, sound on, `MAD2_LEVEL_SCRIPT` Waterhole -> IslandFever -> Waterhole): a real level switch
+  handed a stop over (`stops main=1 asked=1 done=1`, `rel=6`, no crash, no hang). Forced `MAD2_FMOD_FORCE_ALONE=1 MAD2_FMOD_STOP_DELAY=300` on
+  the same switch: the sound thread stopped alone (`alone=1`) while the main thread's gate waited 8 times and timed out 8 times (walking on as
+  shipped) instead of entering at the same time, no crash. `MAD2_FMOD_GATE=0` with the same forced switch: alone=1, no waits. The underlying
+  0x15b78/0x4e337 race itself was not reproduced in the recomp in these runs.
 
 ## Crash / audio-server stall audit (2026-12-19)
 Guest threads run truly in parallel (the GIL is opt-in, `MAD2_GUEST_GIL=1`), but several emulated primitives assumed
