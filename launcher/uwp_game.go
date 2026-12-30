@@ -418,13 +418,13 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 		return "", err
 	}
 	link := []string{"-m", "i386pep", "--subsystem", "windows:6.02", "--gc-sections", "-o", exe,
-		filepath.Join(mingwLib, "crt2.o"), "@" + lf, "-L", mingwLib}
+		filepath.Join(mingwLib, "crt2.o"), "@" + lf, "-L", uwpOwnLib(root), "-L", mingwLib}
 	if gccLib != "" {
 		link = append(link, "-L", gccLib)
 	}
 	link = append(link, "--start-group")
 	for _, l := range []string{"windowsapp", "xinputuap", "mingw32", "mingwex", "moldname"} {
-		if uwpHasLib(mingwLib, gccLib, l) {
+		if uwpHasLib(mingwLib, gccLib, l) || uwpHasLib(uwpOwnLib(root), "", l) {
 			link = append(link, "-l"+l)
 		}
 	}

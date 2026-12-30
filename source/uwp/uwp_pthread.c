@@ -275,3 +275,12 @@ int nanosleep32(const struct _timespec32 *req, struct _timespec32 *rem) {
     if (rem) { rem->tv_sec = 0; rem->tv_nsec = o64.tv_nsec; }
     return r;
 }
+
+/* Older mingw-w64 headers (Ubuntu 22.04 and 24.04) call the plain names; newer ones turn them into the ...64 ones above.
+ * Given as assembler names, so that it does not matter what the headers make of them. */
+int mad2_uwp_clock_gettime(clockid_t clk, struct _timespec64 *tp) __asm__("clock_gettime");
+int mad2_uwp_clock_gettime(clockid_t clk, struct _timespec64 *tp) { return clock_gettime64(clk, tp); }
+int mad2_uwp_nanosleep(const struct _timespec64 *req, struct _timespec64 *rem) __asm__("nanosleep");
+int mad2_uwp_nanosleep(const struct _timespec64 *req, struct _timespec64 *rem) { return nanosleep64(req, rem); }
+int mad2_uwp_cond_timedwait(pthread_cond_t *c, pthread_mutex_t *m, const struct _timespec64 *ts) __asm__("pthread_cond_timedwait");
+int mad2_uwp_cond_timedwait(pthread_cond_t *c, pthread_mutex_t *m, const struct _timespec64 *ts) { return pthread_cond_timedwait64(c, m, ts); }

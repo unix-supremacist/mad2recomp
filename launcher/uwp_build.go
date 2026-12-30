@@ -78,13 +78,13 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 		"-m", "i386pep", "--subsystem", "windows:6.02", "--gc-sections", "-o", exe,
 		filepath.Join(mingwLib, "crt2.o"),
 		filepath.Join(obj, "uwp_test.o"), filepath.Join(obj, "uwp_seh.o"), filepath.Join(obj, "uwp_crt.o"),
-		"-L", mingwLib,
+		"-L", uwpOwnLib(root), "-L", mingwLib,
 	}
 	if gccLib != "" {
 		link = append(link, "-L", gccLib)
 	}
 	hasLib := func(l string) bool {
-		return exists(filepath.Join(mingwLib, "lib"+l+".a")) || (gccLib != "" && exists(filepath.Join(gccLib, "lib"+l+".a")))
+		return exists(filepath.Join(mingwLib, "lib"+l+".a")) || exists(filepath.Join(uwpOwnLib(root), "lib"+l+".a")) || (gccLib != "" && exists(filepath.Join(gccLib, "lib"+l+".a")))
 	}
 	link = append(link, "--start-group")
 	for _, l := range []string{"xinputuap", "windowsapp", "mingw32", "moldname", "mingwex"} {
@@ -173,8 +173,11 @@ func findUwpBuiltins(root string) string {
 	return ""
 }
 
+// uwpOwnLib is the folder with our own copies of mingw-w64's libxinputuap.a and libwindowsapp.a: Debian and Ubuntu lack the first, and their second has no XAudio2Create.
+func uwpOwnLib(root string) string { return filepath.Join(root, "lib", "uwp") }
+
 func uwpTargetFlags(root, mingwLib string) []string {
-	flags := []string{"--target=x86_64-w64-mingw32"}
+	flags := []string{"--target=x86_64-w64-mingw32", "-D_WIN32_WINNT=0x0A00"} // the headers of the Windows package say Windows 7 otherwise, without VirtualAllocFromApp
 	bundled := filepath.Join(root, "toolchain")
 	if inside(mingwLib, bundled) {
 		flags = append(flags, "--sysroot="+filepath.Join(bundled, "x86_64-w64-mingw32"), "-isystem", filepath.Join(bundled, "include"))
@@ -234,8 +237,8 @@ func findUwpTools(root string) (clang, ld, mingwLib, gccLib string, err error) {
 		"/usr/x86_64-w64-mingw32/lib",
 	}
 	for _, d := range libDirs {
-		if exists(filepath.Join(d, "crt2.o")) && uwpHasLib(d, "", "windowsapp") &&
-			uwpHasLib(d, "", "xinputuap") && (uwpHasLib(d, "", "msvcrt") || uwpHasLib(d, "", "ucrt")) {
+		if exists(filepath.Join(d, "crt2.o")) && (uwpHasLib(d, "", "windowsapp") || uwpHasLib(uwpOwnLib(root), "", "windowsapp")) &&
+			(uwpHasLib(d, "", "xinputuap") || uwpHasLib(uwpOwnLib(root), "", "xinputuap")) && (uwpHasLib(d, "", "msvcrt") || uwpHasLib(d, "", "ucrt")) {
 			mingwLib = d
 			break
 		}
