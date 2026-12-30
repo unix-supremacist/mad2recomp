@@ -71,6 +71,8 @@ and costs the smoothness and quick answer of a real high frame rate. The fixes a
 (9 m/s become 20) and the player slides on. Seen from outside (`t60_run`): falling faster than 6 m/s before a step, not after it, faster sideways by more than 1 m/s and about as fast in all: then the speed sideways is put back. setlore counted
 11 % of the original's landings at 60 fps and 26 % at 240. `MAD2_LANDING_SLIDE=1` (menu: Graphics) = as in the original, `MAD2_LANDING_LOG=1` lists the landings.
 
+**Mouse look** (`source/runtime/native_mousefix.h`, adapted from setLore's mad2patch v1.1, MIT): the camera reads the DirectInput mouse movement per step from the controller's list (igDisplay 0xa720, fields 6 and 7) and ignores 5 counts or fewer (ViewportRTLib 0x9a5b..0x9e30). With `MAD2_TICK60` each step gets the counts of its own step interval in whole counts and keeps the rest for the next step; at more than 60 steps a second it uses the 60 Hz allocation. In the ordinary one-step-per-picture mode, above 60 pictures a second slow movements use a virtual 60 Hz whole-count allocation so they cross the dead zone, while movements already larger than the dead zone pass every picture untouched; at 60 fps and below nothing is changed. `MAD2_MOUSE_FIX=0` turns it off, `MAD2_MOUSE_TRACE=1` logs allocations. Switches: `MAD2_MOUSE_FIX`, `MAD2_MOUSE_TRACE`.
+
 The **debug camera** moved a fixed amount per frame in every level; `tools/content/build_freecam.py` multiplies it with the frame time.
 
 ## Known, not changed (fixed amounts per frame, found by a search of all levels)

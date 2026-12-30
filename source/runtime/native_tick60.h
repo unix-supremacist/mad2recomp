@@ -58,13 +58,25 @@ static void t60_tick(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {
     double t = mad2_t60_now(), f = t - t60_last; t60_last = t; u32 core = c->ecx;
     if (f > 0 && f < 0.1) t60_avg += (f - t60_avg) * 0.05;
     if (t60_fast ? t60_avg > 0.948 * T60 : t60_avg < 0.888 * T60) { t60_fast = !t60_fast; t60_base = t - T60; }
-    if (!mad2_eng.on || !t60_fast || !t60_drawn) { t60_base = t; t60_drawn = 0; t60_ticks++; t60_run(c, target, call); return; }
+    if (!mad2_eng.on || !t60_fast || !t60_drawn) {
+        t60_base = t; t60_drawn = 0; t60_ticks++;
+        mad2_mouse_tick_begin(0, 1.0, !mad2_eng.on && t60_fast);
+        t60_run(c, target, call);
+        mad2_mouse_tick_end();
+        return;
+    }
     double due = t - t60_base;
     if (due < T60) { t60_skipped++; c->eip = rd32(c->esp); c->esp += 4; return; }      /* not yet */
-    if (due < 3 * T60) { t60_base += T60; due = T60; } else t60_base = t;                 /* behind by a little: one tick per picture until even. By a lot: one long step, like the game */
+    double share = 1.0;
+    if (due < 3 * T60) { share = due / T60; t60_base += T60; due = T60; if (share < 1) share = 1; }
+    else t60_base = t;                 /* behind by a little: one tick per picture until even. By a lot: one long step, like the game */
     u32 el = call_guest_ecx(mad2_eng.timer, rd32(core + 0x30), 0, 0, 0, 0, (c->esp - 0x800) & ~15u);
     GF(core + 0x38) = (float)(el * 3.814697265625e-6 - due);                                /* the game takes the time since this as the length of the frame */
-    t60_drawn = 0; t60_ticks++; t60_run(c, target, call);
+    t60_drawn = 0; t60_ticks++;
+    if (mad2_eng.on > 60) mad2_mouse_tick_begin(0, 1.0, 1);      /* more than 60 steps a second: use the 60 Hz mouse allocation */
+    else { mad2_mouse_tick_begin(1, share, 0); }
+    t60_run(c, target, call);
+    mad2_mouse_tick_end();
 }
 
 /* The matrices of the last tick and the one before, by object */

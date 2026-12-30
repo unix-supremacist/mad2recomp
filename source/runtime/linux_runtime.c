@@ -751,7 +751,10 @@ static int mad2_env_on(const char *name);
 #include "native_icons.h"
 #include "native_oobwarp.h"
 static void mad2_names_enter(void); static void mad2_names_leave(void);
+static void mad2_mouse_tick_begin(int fixed, double share, int highfps);
+static void mad2_mouse_tick_end(void);
 #include "native_tick60.h"
+#include "native_mousefix.h"
 #include "native_clockfix.h"
 #include "native_soundclock.h"
 #include "native_sceneblend.h"
@@ -6865,7 +6868,7 @@ static int mad2_fast_never(u32 t) {
     switch (t) {   /* targets with unconditional host hooks or race guards: always take the full path */
     case 0x10055c70u: case 0x10001710u: case 0x10055d10u: case 0x10001770u:
     case 0x20071420u: case 0x20071bbdu: case 0x32002270u: case 0x2a001140u: case 0x20076970u:
-    case 0x2a00ae40u: case 0x2a00b160u: return 1;   /* mouse+pad patches live in xrc_dispatch */
+    case 0x2a00ae40u: case 0x2a00b160u: case 0x2a00a720u: return 1;   /* mouse+pad patches live in xrc_dispatch */
     case 0x24022140u: return 1;   /* makeOrthographicProjection: the shadow box */
     case 0x10014530u: case 0x1005c1c0u: case 0x100621a0u: case 0x1001e370u: case 0x10020370u: case 0x1001e310u: case 0x1001f930u: case 0x1001b3b0u: return 1;   /* FMOD setVolume / playSound / update: MAD2_FMOD_PEAKS / MAD2_AUDIO_TELEMETRY hook them */
     }
@@ -9084,6 +9087,12 @@ static void xrc_dispatch_slow(XCtx *c, u32 target) {
             f(c);
             fprintf(stderr, "mad2-runtime: [dbg] %08x -> eax=%08x\n",
                     target, c->eax);
+            return;
+        }
+        if (target == 0x2a00a720u) {   /* mouse look: original getEvents, then the mad2patch whole-count allocation */
+            u32 self = c->ecx;
+            f(c);
+            mad2_mouse_after(self);
             return;
         }
         if (mad2_fast_enabled()) mad2_fast_learn(target, f);
