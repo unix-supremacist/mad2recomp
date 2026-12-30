@@ -263,6 +263,8 @@ static u16 rd16(u32 a) { return *(volatile u16 *)(xrc_mem + a); }
 static __thread u32 g_tl_last_error;   /* GetLastError: set by failed host file calls, read by the engine (e.g. save open/read/write errors) */
 static FILE *g_fh[MAD2_MAX_FH];
 static char g_fh_name[MAD2_MAX_FH][256];
+/* Save files are written to <name>.tmp and renamed over the real file when closed (source/runtime/linux_runtime.c CreateFile/CloseHandle). */
+static char g_fh_atomic_tmp[MAD2_MAX_FH][512], g_fh_atomic_final[MAD2_MAX_FH][512];
 #include "native_pool.h"
 static Mad2Pk *g_pk[MAD2_MAX_FH];   /* level and stream files of an install: g_fh is the list of pieces, the contents come from here */
 /* Boot-progress streaming state per file handle (.BLD/.ARC archives). */
@@ -4382,8 +4384,10 @@ static void imported(XCtx *c, unsigned i) {
         /* Saves: the engine builds "<dir>/save_gameN" and "<dir>/banner.bin" from a directory string that is never filled
          * on this host (the original asks the shell for Documents), so the path arrives as stack garbage and every save/load
          * failed. Redirect those two names to the save directory (<game dir>/saves, as the SaveLoader mod does). */
+        int save_redir = 0;
         { const char *bn = strrchr(buf, '/'); bn = bn ? bn + 1 : buf;
           if (!getenv("MAD2_NO_SAVE_REDIRECT") && (!strncmp(bn, "save_game", 9) || !strcmp(bn, "banner.bin"))) {
+              save_redir = 1;
               char sd[1024], nb[512]; mad2_save_dir(sd, sizeof sd);
               snprintf(nb, sizeof nb, "%s/%s", sd, bn); memcpy(buf, nb, sizeof nb); n = (u32)strlen(buf);
               if (disp != 3) {   /* about to (re)write: keep one backup of whatever is there, once per run */
@@ -4398,6 +4402,30 @@ static void imported(XCtx *c, unsigned i) {
         mad2_lua_event_push("file_open", buf);   /* generic engine event for Lua mods */
         mad2_ml_arc(buf, sizeof buf);
         mad2_rd_apply(buf, sizeof buf);   /* patch-pack redirects (native_redirect.h), after the open was reported under its own name */
+        /* Write saves to <name>.tmp and rename it over the real file on CloseHandle, so a cut-off write never
+         * leaves an empty or half save in its place. Read 0-byte save files as missing. Adapted from setLore's
+         * mad2patch v1.1 saves research (MIT, licenses/mad2patch.txt). */
+        int save_atomic = 0;
+        char save_final[512] = "";
+        if (save_redir && !strcmp(mode, "wb")) {
+            const char *bn2 = strrchr(buf, '/'); bn2 = bn2 ? bn2 + 1 : buf;
+            size_t bl = strlen(buf);
+            int can_atomic = 1;
+            /* Keep the original open failure for a read-only or directory target instead of replacing it. */
+#ifdef _WIN32
+            DWORD fa = GetFileAttributesA(buf);
+            if (fa != INVALID_FILE_ATTRIBUTES && (fa & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) can_atomic = 0;
+#else
+            struct stat sb0;
+            if (lstat(buf, &sb0) == 0 && (!S_ISREG(sb0.st_mode) || access(buf, W_OK) != 0)) can_atomic = 0;
+#endif
+            if (can_atomic && !strncmp(bn2, "save_game", 9) && bl + 5u <= sizeof buf) {
+                snprintf(save_final, sizeof save_final, "%s", buf);
+                memcpy(buf + bl, ".tmp", 5);
+                n = (u32)(bl + 4u);
+                save_atomic = 1;
+            }
+        }
         /* Windows absolute paths arrive as C:\... ; normalize to a relative
          * path under the game directory and resolve case-insensitively. */
         char rel[512];
@@ -4474,6 +4502,15 @@ static void imported(XCtx *c, unsigned i) {
             if (!fp && gd && *gd) { snprintf(full, sizeof full, "%s/%s.pieces", gd, rel); fp = mad2_try_fopen(fp, full, "rb", &open_err); }
             if (fp && !(pk = mad2_pk_open(fp, full))) { fclose(fp); fp = NULL; }
         }
+        if (fp && save_redir && !strcmp(mode, "rb")) {
+            const char *bn2 = strrchr(buf, '/'); bn2 = bn2 ? bn2 + 1 : buf;
+            struct stat sb;
+            if (!strncmp(bn2, "save_game", 9) && fstat(fileno(fp), &sb) == 0 && sb.st_size == 0) {
+                fclose(fp); fp = NULL; open_err = 2;
+                mad2_savefix_init();
+                if (mad2_sv.trace) fprintf(stderr, "mad2-save: 0-byte %s treated as missing\n", bn2);
+            }
+        }
         static FILE *fh[64];
         static u32 nfh;
         if (!fp) { c->eax = 0xffffffffu;   /* INVALID_HANDLE_VALUE */
@@ -4490,10 +4527,14 @@ static void imported(XCtx *c, unsigned i) {
                 FILE *none = NULL;
                 if (__atomic_compare_exchange_n(&g_fh[k], &none, fp, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) { idx = k; break; }
             }
-            if (idx == 0xffffffffu) { fclose(fp); mad2_pk_close(pk); g_tl_last_error = 4; c->eax = 0xffffffffu; }
+            if (idx == 0xffffffffu) { fclose(fp); mad2_pk_close(pk); if (save_atomic) remove(buf); g_tl_last_error = 4; c->eax = 0xffffffffu; }
             else {
                 g_tl_last_error = 0;
                 g_pk[idx] = pk;   /* the game has no handle to it yet */
+                if (save_atomic) {
+                    snprintf(g_fh_atomic_tmp[idx], sizeof g_fh_atomic_tmp[idx], "%s", buf);
+                    snprintf(g_fh_atomic_final[idx], sizeof g_fh_atomic_final[idx], "%s", save_final);
+                } else g_fh_atomic_tmp[idx][0] = 0;
                 snprintf(g_fh_name[idx], sizeof g_fh_name[idx], "%s", buf);
                 (void)fh; (void)nfh;
                 c->eax = 0x70020000u + idx * 4;
@@ -5881,12 +5922,41 @@ static void imported(XCtx *c, unsigned i) {
         if (h >= 0x70020000u && (h - 0x70020000u) / 4 < MAD2_MAX_FH && ((h - 0x70020000u) & 3u) == 0) {
             u32 idx = (h - 0x70020000u) / 4;
             if (g_fh[idx]) {
-                fclose(g_fh[idx]); if (mad2_save_open == (int)idx + 1) mad2_save_open = 0;
+                FILE *cf = g_fh[idx];
+                int atomic = g_fh_atomic_tmp[idx][0] != 0, ok = 1, aerr = 0;
+                if (atomic) {
+                    errno = 0; if (fflush(cf) != 0) { ok = 0; aerr = errno; }
+                    if (ok) { int fd = fileno(cf); errno = 0; if (fd >= 0 && fsync(fd) != 0) { ok = 0; aerr = errno; } }
+                    errno = 0; if (fclose(cf) != 0) { ok = 0; if (!aerr) aerr = errno; }
+                    g_fh[idx] = NULL;
+                    if (ok) {
+#ifdef _WIN32
+                        if (!MoveFileExA(g_fh_atomic_tmp[idx], g_fh_atomic_final[idx], MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                            ok = 0; g_tl_last_error = (u32)GetLastError();
+                        }
+#else
+                        errno = 0;
+                        if (rename(g_fh_atomic_tmp[idx], g_fh_atomic_final[idx]) != 0) {
+                            ok = 0; g_tl_last_error = mad2_winerr(errno ? errno : EIO);
+                        }
+#endif
+                    } else g_tl_last_error = mad2_winerr(aerr ? aerr : EIO);
+                    if (!ok) {
+                        remove(g_fh_atomic_tmp[idx]);
+                        fprintf(stderr, "mad2-save: atomic save %s FAILED (error %u); old file kept\n",
+                                g_fh_atomic_final[idx], g_tl_last_error);
+                    } else {
+                        mad2_savefix_init();
+                        if (mad2_sv.trace) fprintf(stderr, "mad2-save: atomic %s -> %s\n", g_fh_atomic_tmp[idx], g_fh_atomic_final[idx]);
+                    }
+                    g_fh_atomic_tmp[idx][0] = 0;
+                } else fclose(cf);
+                if (mad2_save_open == (int)idx + 1) mad2_save_open = 0;
                 mad2_pk_close(g_pk[idx]); g_pk[idx] = NULL;
                 g_fh_name[idx][0] = 0;
                 fh_stream_flag[idx] = 0; fh_stream_done[idx] = 0; fh_stream_size[idx] = 0; fh_stream_pct[idx] = 0;
                 __atomic_store_n(&g_fh[idx], NULL, __ATOMIC_RELEASE);   /* last: another thread may claim the slot now */
-                c->eax = 1;
+                c->eax = ok ? 1 : 0;
                 pop_args(c, 4);
                 return;
             }

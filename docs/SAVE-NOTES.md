@@ -31,6 +31,13 @@ request set, and a failed load never brings up the menu.
   then the state becomes 0 (done after saving or deleting) or, after loading, 18
   (the game's own "Game data is corrupt ... Continue without saving / Delete Save
   Game" question). No new text is added.
+- **Whole saves and empty saves.** A save written with `save_gameN` goes to
+  `save_gameN.tmp`, is flushed and synced, and is renamed over the real file when
+  the game closes the handle. A failed flush, sync or rename keeps the old save,
+  removes the temporary file and returns failure with the Windows error. Read-only
+  files, directories and symlinks keep the original open failure instead. A
+  0-byte `save_gameN` opened for reading is reported as `ERROR_FILE_NOT_FOUND`
+  and left untouched, so the game skips that slot and continues its save scan.
 
 ## Switches and tests
 
@@ -47,8 +54,12 @@ then the menu; `save_game0` -> `/dev/full`: `WriteFile` failed with 112, state 1
 retried twice and then became 0 and the level started; `MAD2_SAVE_LATE=2:70` with
 fix on gave five fixed errors, retries and a final state 0, while `MAD2_SAVE_FIX=0`
 stayed at "Saving..."; normal New Game wrote `save_game0` (13568 bytes) and
-Waterhole started without a crash. Windows 32/64 runtime syntax checks pass. Not
-tried on real Windows, the phone or Xbox.
-
-Not yet done here: treating a 0-byte save file as missing and atomic save writing
-(mad2patch C2).
+Waterhole started without a crash. With whole saves and missing 0-byte saves: a
+0-byte `save_game0` stayed 0 bytes, was logged as missing, slots 1-3 were tried
+and the title slot menu showed New Game/Quit with no damaged-data question; a
+normal New Game wrote `save_game0.tmp`, renamed it to a 13568-byte `save_game0`
+with the same sha256 as before and no `.tmp` file left, and a second run read it
+(profile `save_game0` active); a temporary file pointing to `/dev/full` failed
+with 112, kept the old save and the savefix retry saved normally; `save_game0` as
+a symlink to `/dev/full` still failed and recovered through the savefix. Windows
+32/64 runtime syntax checks pass. Not tried on real Windows, the phone or Xbox.
