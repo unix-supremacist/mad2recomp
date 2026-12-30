@@ -2242,6 +2242,7 @@ static u32 guest_free(u32 p) {
 #include "native_names.h"
 #include "native_savefix.h"
 #include "native_fallfix.h"
+#include "native_bodyworld.h"
 #include "native_quiet.h"         /* which device calls the hooks above want to see */
 
 /* ---- native D3DX constant-table bridge (opt-in) ----------------------
