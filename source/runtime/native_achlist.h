@@ -99,6 +99,11 @@ A("four_of_a_kind", "Four of a Kind", "Find all monkeys and all coins in all 4 s
 A("patients_100", "Doctor of the Century", "Cure 100 patients in Melman's Clinic.", 15, 0, ach_t_count, "100")
 A("mangos_500", "Mango Harvest", "Collect 500 mangoes.", 10, 0, ach_t_count, "500")
 A("mangos_300", "Fruit Stand", "Carry 300 mangoes at once.", 15, 0, ach_t_count, "300")
+A("butterfly_catcher", "Butterfly Catcher", "Catch 30 butterflies with the butterfly net.", 15, 0, ach_t_count, "30")
+A("juicy_durians_100", "Durian Devourer", "Get 100 durians in Juicy Juicy.", 15, 0, ach_t_count, "100")
+A("dives_30", "Diving Veteran", "Complete 30 dives.", 15, 0, ach_t_count, "30")
+A("musical_chairs_30", "Musical Chairs Marathon", "Complete 30 rounds of Musical Chairs.", 15, 0, ach_t_count, "30")
+A("hot_durian_30", "Hot Durian Marathon", "Complete 30 rounds of Hot Durian.", 15, 0, ach_t_count, "30")
 A("monkey_stylist", "Monkey Stylist", "Decorate every monkey in the Monkey Gallery.", 20, 0, ach_t_gallery, 0)
 A("he_cheated", "He Cheated", "Play with a cheat switched on.", 5, 0, ach_t_cheat, ACH_CHEATS " " ACH_CODE_CHEATS)
 A("give_coins", "A Sound Investment", "Buy the Give Coins cheat.", 5, 0, 0, 0)
@@ -115,3 +120,5 @@ A("mango_repulsed", "Mango Tango", "Collect a mango with the Fruit Repulser on."
 /* ---- the first game's minigames: M(id, name, what to do, points, test, argument), listed when the player's copy of it is there */
 M("lemur_rave_songs", "I Like to Move It", "Finish all 10 songs of Lemur Rave on medium or harder, this game's five too.", 30, ach_t_bits, "10")
 M("shuffleboard_hard", "Smooth Slider", "Beat the computer on hard on all three shuffleboards.", 20, ach_t_bits, "3")
+M("first_game_golf", "Mini-Golf (2005) Champion", "Complete the first game's nine-hole Mini-Golf course.", 15, 0, 0)
+M("golf_2plus1", "Best of Both", "Complete a 2+1 Mini-Golf round: this game's course and the first game's nine holes.", 20, 0, 0)

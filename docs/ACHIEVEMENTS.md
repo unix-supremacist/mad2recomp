@@ -1,7 +1,7 @@
 # Achievements
 
-102: the 49 of the Xbox 360 game with their names, texts and points, then 33 from the players' set for the PS2 game on RetroAchievements. That set has 47; the 14 left out are the same thing as one of the 49 (11 finished levels, all
-monkeys, all coins, Sun-Tzu). The PlayStation 3 version has none: there is no trophy data on its disc, and the lists of "PS3 trophies" around are the Xbox list. Then 20 of this version's own; the last two are about the first game's minigames and are only listed when the player's copy of that game is set up.
+114: the 49 of the Xbox 360 game with their names, texts and points, then 33 from the players' set for the PS2 game on RetroAchievements. That set has 47; the 14 left out are the same thing as one of the 49 (11 finished levels, all
+monkeys, all coins, Sun-Tzu). The PlayStation 3 version has none: there is no trophy data on its disc, and the lists of "PS3 trophies" around are the Xbox list. Then 32 of this version's own; the last four are about the first game's minigames and are only listed when the player's copy of that game is set up.
 
 In the game: a notice at the top of the picture, and a window of its own with the list, dates and progress. **Tab** on the keyboard or **Select** (Back / View) on a controller opens and closes it. In it: Up / Down or a stick and
 the D-pad scroll, Left / Right or LB / RB choose all, unlocked or still to get, N or Y switches the notices, Esc or B closes. The game gets no input meanwhile, but it goes on: pause first if that matters. `MAD2_ACH_KEY` names another
@@ -31,7 +31,7 @@ buttons and screen sizes, so the platform cannot simply be changed. When a level
 The rest is looked up while a level is played (`ach_t_*`):
 
 - variables of the saved game (monkeys, coins per level, best results, finished levels). These also find what an old saved game has reached
-- variables of a script in the level, found by the script's name: soccer, Juicy Juicy, the race, diving, golf, the clinic, Monkey Match, peppers, bananas
+- variables of a script in the level, found by the script's name: soccer, Juicy Juicy, the race, diving, golf, the clinic, Monkey Match, peppers, bananas, butterflies, Musical Chairs, Hot Durian
 
 Dambusters is the one level an old saved game does not remember having finished: play its end again. Cheats do not keep anything from being unlocked.
 
@@ -50,6 +50,13 @@ What exactly counts:
 | Monkey Mosh Pit | 3 monkeys caught in songs on hard, over all. A monkey that is caught does not come back in that saved game, a new one has them again |
 | Samba King | one player, every note, normal or hard |
 | Mango Harvest, Fruit Stand, Doctor of the Century | counted over all saved games. The mangoes that the dodgeball game hands back do not count |
+| Butterfly Catcher | 30 real butterfly-net catches in Island Fever, counted over all saved games from the butterfly capture master's own counter (spawns/resets and non-net touches do not count) |
+| Durian Devourer | 100 durians caught by Gloria in Juicy Juicy, counted over all saved games from increases of Gloria's veg total; rival hippos and knocked-off losses do not count |
+| Diving Veteran | 30 scored dives, counted over all saved games when a diving controller marks a dive complete; starting, retrying or aborting a dive does not count. Any board, difficulty or player count |
+| Musical Chairs Marathon | 30 completed Musical Chairs rounds (not games), over all saved games; every finished round counts, won or lost, once per round result |
+| Hot Durian Marathon | 30 completed Hot Durian rounds (not matches), over all saved games; each explosion/elimination round counts once, won or lost. The first game's Shuffleboard reuse does not count |
+| Mini-Golf (2005) Champion | complete all nine holes of the first game's Mini-Golf (2005) course (mode 1), any difficulty or player count; quitting or restarting before the last hole's result does not count |
+| Best of Both | complete the full 2+1 Mini-Golf round: this game's own course and then the first game's nine holes in the same round (mode 5 reaches its last hole's result); either half alone or quitting early does not count |
 | Cheat Sheet, Nothing to Declare | only the shared buyable list (`tools/content/shop_catalog.py`): every buyable cheat and shop good. Codes, purchases and unlock-all count equally; code-only cheats such as Free Camera are excluded from both requirement and progress. Cheats that Chaos Mode lends do not count, here and for He Cheated (which still notices any cheat switched on) |
 | Hard Currency, Not So Fast, Cub Catcher, Stubborn Durian, Hot Pursuit, Carrot Thief, Mango Tango | collect a coin, monkey, cub, durian, pepper, carrot or mango while the matching repulser (Coin, merged Monkey family or merged Fruit family) is switched on and not lent. A repulser merely switched on does not unlock them; the collection events are the game's real pickups/catches |
 | Monkey Stylist | every one of the 101 monkeys has something in its room or something on |
@@ -60,7 +67,7 @@ With the Randomizer a level leads somewhere else, so Out of Africa and the mirro
 
 `MAD2_ACH_VARS="Script.ai:variable=value@step;list:Name/first/every=value@step"` sets values for a test.
 
-The first game's levels run inside this game's and are left alone.
+The first game's levels run inside this game's and are left alone; only their own achievements (I Like to Move It, Smooth Slider, Mini-Golf (2005) Champion, Best of Both) watch them.
 
 ## Adding one
 
