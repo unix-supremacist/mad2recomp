@@ -2235,6 +2235,7 @@ static u32 guest_free(u32 p) {
 #include "native_loadfast.h"
 #include "native_sliders.h"
 #include "native_screencopy.h"
+#include "native_bones.h"
 #include "native_quiet.h"         /* which device calls the hooks above want to see */
 
 /* ---- native D3DX constant-table bridge (opt-in) ----------------------
@@ -9552,6 +9553,7 @@ static void *guest_main_thread(void *arg) {
     mad2_lf_init();
     mad2_sliders_init();
     mad2_screencopy_init();
+    mad2_bones_init();
     mad2_eng_init();
     mad2_cv_init();
     mad2_lua_init();
