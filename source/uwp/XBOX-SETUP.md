@@ -7,7 +7,7 @@ Files you need (all in the same folder as this file):
 
 - `Mad2Recomp.appx` — the game app (about 4.3 GB, signed with the test certificate)
 - `mad2recomp-uwp.cer` — the public certificate for that signature
-- this file (`HAZEL.md`)
+- this file (`XBOX-SETUP.md`)
 
 The private key is not in any of these files or in git.
 
@@ -36,12 +36,12 @@ The private key is not in any of these files or in git.
 In the Xbox Device Portal open **File Explorer** (left side) → **LocalAppData** →
 `Mad2Recomp.Game_...` → **LocalState** and download/select **`mad2-uwp-log.txt`**.
 
-Send that `mad2-uwp-log.txt` back. It is written line by line and flushed after every line, so it
-is complete even if the app is stopped. If the app did not start at all, say what the Device Portal
+Send that `mad2-uwp-log.txt` back. Diagnostics are written without buffering. A solid red screen
+for about ten seconds means the app could not open its log in LocalState. If the app did not start at all, say what the Device Portal
 showed (error text/code) and, if possible, take a screenshot on the Device Portal **Media capture**
 page. The log already contains:
 
-- the package and LocalState paths, CoreWindow size, `d3d9on11.dll` load result and `mad2_uwp_d3d_init` result
+- CoreWindow size, `d3d9on11.dll` load result and `mad2_uwp_d3d_init` result
 - the renderer device/feature level, first shader compile through `libvkd3d-shader-1.dll`, and the first `Present`
 - audio setup (XAudio2 master voice / first stream) and XInput polling
 - the game's own boot progress and any crash or stop line

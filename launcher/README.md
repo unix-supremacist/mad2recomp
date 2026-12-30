@@ -58,7 +58,11 @@ Tested in Wine (Proton GE, 2026-12-24: game, launcher, `go test`, `--prepare`; `
 
 ### Xbox (UWP)
 
-`./mad2launcher --build --xbox --game INSTALL_DIR` makes the x64 UWP game package from a finished installed copy (the player's own game code and data, signed with the local test key; do not share the package). `MAD2_UWP_OUT` chooses the output folder, default `bin/uwp/`. It writes `Mad2Recomp.appx`, `mad2recomp-uwp.cer` and `HAZEL.md`. The runtime is built with `-DMAD2_UWP` against the UWP store import libraries; the renderer and shader compiler are the prebuilt `lib/uwp/d3d9on11.dll` and `lib/uwp/libvkd3d-shader-1.dll` (sources and scripts in `source/uwp/` and `tools/uwp/`). Import checks: `python3 tools/uwp/check_imports.py FILE`. Not tried on an Xbox yet: the test probe ran on the console, but the game package's install, title screen, shaders and sound are pending a console log in `LocalState/mad2-uwp-log.txt`.
+**Xbox: experimental, untested.** Install the game with the launcher first, keep the original PC game folder available, and run `mad2launcher --build --xbox --game INSTALL_DIR` from a terminal. On Windows, use `mad2launcher.exe` and the toolchain included in the ZIP. On Linux, the AppImage's desktop toolchain is for Linux only: install `clang` and the x64 mingw-w64 development toolchain (`g++-mingw-w64-x86-64` on Debian/Ubuntu). The builder needs the mingw-w64 x64 headers, UCRT, and the Store import libraries `libwindowsapp.a` and `libxinputuap.a`. Microsoft's Windows SDK, xwin, MakeAppx and SignTool are unnecessary. The renderer and shader compiler are already in both downloads.
+
+The launcher makes its own signing certificate and keeps the private key (`uwp-key.pem`) in its settings folder. It puts the public `mad2recomp-uwp.cer`, `XBOX-SETUP.md` and `Mad2Recomp.appx` in `bin/uwp/` (override with `MAD2_UWP_OUT`). Only the public certificate is needed on the Xbox. Keep the key for updates and do not share the game package, which contains your own game's files. The finished package has to be smaller than 4 GiB.
+
+Only the separate probe has run on a console. For game package feedback, follow `XBOX-SETUP.md` and send `LocalState/mad2-uwp-log.txt` or the Device Portal's error if the package does not start. For developers: see `source/uwp/` and `tools/uwp/`; `python3 tools/uwp/check_imports.py FILE` checks the UWP imports.
 
 ## Install
 

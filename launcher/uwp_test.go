@@ -32,14 +32,14 @@ func uwpTestManifest() []byte {
 
 func TestUwpKeyAndPackage(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	k, err := loadUwpKey(t.TempDir())
+	k, err := loadUwpKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := k.parsed.Subject.String(); got != uwpPublisher {
 		t.Fatalf("subject %q", got)
 	}
-	again, err := loadUwpKey(t.TempDir())
+	again, err := loadUwpKey()
 	if err != nil || !again.key.Equal(k.key) || !bytes.Equal(again.cert, k.cert) {
 		t.Fatal("key changed between releases:", err)
 	}
@@ -127,7 +127,7 @@ func TestUwpKeyAndPackage(t *testing.T) {
 
 func TestUwpPublisherMismatch(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	k, err := loadUwpKey(t.TempDir())
+	k, err := loadUwpKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestUwpPublisherMismatch(t *testing.T) {
 func TestDamagedUwpKey(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	put(t, uwpKeyPath(), []byte("nonsense"))
-	if _, err := loadUwpKey(t.TempDir()); err == nil {
+	if _, err := loadUwpKey(); err == nil {
 		t.Error("no complaint")
 	}
 	if b, _ := os.ReadFile(uwpKeyPath()); string(b) != "nonsense" {
@@ -151,7 +151,7 @@ func TestDamagedUwpKey(t *testing.T) {
 
 func TestExportUwpCert(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	k, err := loadUwpKey(t.TempDir())
+	k, err := loadUwpKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,8 +197,8 @@ func TestBuildUwpTestApp(t *testing.T) {
 			t.Errorf("%s missing", n)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(out, "HAZEL.md")); err != nil {
-		t.Error("HAZEL.md not written")
+	if _, err := os.Stat(filepath.Join(out, "XBOX-PROBE.md")); err != nil {
+		t.Error("XBOX-PROBE.md not written")
 	}
 	if _, err := os.Stat(filepath.Join(out, "mad2recomp-uwp.cer")); err != nil {
 		t.Error("cer not written")

@@ -11,10 +11,12 @@ import (
 	"strings"
 )
 
+const uwpMingwHelp = "Xbox builds need the x64 mingw-w64 headers, UCRT and Store import libraries (libwindowsapp.a and libxinputuap.a). On Linux, install the x86_64-w64-mingw32 development toolchain (g++-mingw-w64-x86-64 on Debian/Ubuntu). On Windows, use the toolchain in the Windows download. No Microsoft SDK or xwin download is needed."
+
 // buildUwpTest compiles source/uwp (our empty probe app) with clang + the
 // mingw-w64 store import libraries, patches the PE for the app container, and
-// packs and signs Mad2UwpTest.appx with our own Go packer.  The public .cer
-// and HAZEL.md go beside it; the private key stays in the settings folder.
+// packs and signs Mad2UwpTest.appx with our own Go packer. The public .cer
+// and setup notes go beside it; the private key stays in the settings folder.
 func buildUwpTest(root, outDir string, progress func(int, string), cancel func() bool) (string, error) {
 	if progress == nil {
 		progress = func(int, string) {}
@@ -28,6 +30,10 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 		}
 		return nil
 	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
 	clang, ld, mingwLib, gccLib, err := findUwpTools(root)
 	if err != nil {
 		return "", err
@@ -38,12 +44,13 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 		return "", err
 	}
 	progress(5, "compiling the test app")
-	cppFlags := []string{
-		"--target=x86_64-w64-mingw32", "-std=c++17", "-O2", "-fno-exceptions", "-fno-rtti",
+	targetFlags := uwpTargetFlags(root, mingwLib)
+	cppFlags := append(append([]string{}, targetFlags...),
+		"-std=c++17", "-O2", "-fno-exceptions", "-fno-rtti",
 		"-fno-threadsafe-statics", "-fms-extensions", "-fno-stack-protector",
 		"-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w",
-	}
-	cFlags := []string{"--target=x86_64-w64-mingw32", "-O2", "-ffunction-sections", "-fdata-sections", "-w"}
+	)
+	cFlags := append(append([]string{}, targetFlags...), "-O2", "-ffunction-sections", "-fdata-sections", "-w")
 	mustRun := func(name string, args ...string) error {
 		if err := check(); err != nil {
 			return err
@@ -111,7 +118,7 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 		return "", err
 	}
 	progress(70, "packing and signing")
-	k, err := loadUwpKey(root)
+	k, err := loadUwpKey()
 	if err != nil {
 		return "", err
 	}
@@ -144,8 +151,8 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 	if err := exportUwpCert(k, filepath.Join(outDir, "mad2recomp-uwp.cer")); err != nil {
 		return "", err
 	}
-	if b, err := os.ReadFile(filepath.Join(src, "HAZEL.md")); err == nil {
-		if err := os.WriteFile(filepath.Join(outDir, "HAZEL.md"), b, 0o644); err != nil {
+	if b, err := os.ReadFile(filepath.Join(src, "XBOX-PROBE.md")); err == nil {
+		if err := os.WriteFile(filepath.Join(outDir, "XBOX-PROBE.md"), b, 0o644); err != nil {
 			return "", err
 		}
 	}
@@ -154,10 +161,8 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 }
 
 func findUwpBuiltins(root string) string {
-	var pats []string
-	if runtime.GOOS == "windows" {
-		pats = append(pats, filepath.Join(root, "toolchain", "lib", "clang", "*", "lib", "windows", "libclang_rt.builtins-x86_64.a"))
-	} else {
+	pats := []string{filepath.Join(root, "toolchain", "lib", "clang", "*", "lib", "windows", "libclang_rt.builtins-x86_64.a")}
+	if runtime.GOOS != "windows" {
 		pats = append(pats, "/usr/lib/clang/*/lib/windows/libclang_rt.builtins-x86_64.a")
 	}
 	for _, p := range pats {
@@ -168,12 +173,24 @@ func findUwpBuiltins(root string) string {
 	return ""
 }
 
+func uwpTargetFlags(root, mingwLib string) []string {
+	flags := []string{"--target=x86_64-w64-mingw32"}
+	bundled := filepath.Join(root, "toolchain")
+	if inside(mingwLib, bundled) {
+		flags = append(flags, "--sysroot="+filepath.Join(bundled, "x86_64-w64-mingw32"), "-isystem", filepath.Join(bundled, "include"))
+	}
+	return flags
+}
+
 // findUwpTools finds clang, a linker for x86_64-w64-mingw32 (GNU ld or LLD),
 // and the mingw-w64 store import libraries.
 func findUwpTools(root string) (clang, ld, mingwLib, gccLib string, err error) {
 	exe := exeSuffix()
 	if v := os.Getenv("MAD2_UWP_CLANG"); v != "" {
-		clang = v
+		clang = firstTool(v)
+		if clang == "" {
+			return "", "", "", "", fmt.Errorf("MAD2_UWP_CLANG does not point to a runnable clang: %q", v)
+		}
 	} else if runtime.GOOS == "windows" {
 		if p := filepath.Join(root, "toolchain", "bin", "clang"+exe); exists(p) {
 			clang = p
@@ -183,14 +200,17 @@ func findUwpTools(root string) (clang, ld, mingwLib, gccLib string, err error) {
 		clang = firstTool(os.Getenv("CLANG"), "clang")
 	}
 	if clang == "" {
-		return "", "", "", "", errNoTools{"The UWP test app needs clang (for the Windows x64 target)."}
+		return "", "", "", "", errNoTools{"Xbox builds need clang with the Windows x64 target. Install clang or use the compiler in the Windows download."}
 	}
 	if v := os.Getenv("MAD2_UWP_LD"); v != "" {
-		ld = v
+		ld = firstTool(v)
+		if ld == "" {
+			return "", "", "", "", fmt.Errorf("MAD2_UWP_LD does not point to a runnable linker: %q", v)
+		}
 	}
 	if ld == "" {
 		if runtime.GOOS == "windows" {
-			for _, p := range []string{filepath.Join(root, "toolchain", "bin", "ld"+exe), filepath.Join(root, "toolchain", "bin", "ld.lld"+exe)} {
+			for _, p := range []string{filepath.Join(root, "toolchain", "bin", "ld.lld"+exe), filepath.Join(root, "toolchain", "bin", "ld"+exe)} {
 				if exists(p) {
 					ld = p
 					break
@@ -207,22 +227,21 @@ func findUwpTools(root string) (clang, ld, mingwLib, gccLib string, err error) {
 		}
 	}
 	if ld == "" {
-		return "", "", "", "", errNoTools{"The UWP test app needs x86_64-w64-mingw32-ld (mingw-w64 binutils) or ld.lld."}
+		return "", "", "", "", errNoTools{"Xbox builds need a Windows x64 linker. Install x86_64-w64-mingw32-ld or ld.lld."}
 	}
 	libDirs := []string{
-		"/usr/x86_64-w64-mingw32/lib",
 		filepath.Join(root, "toolchain", "x86_64-w64-mingw32", "lib"),
-		filepath.Join(root, "toolchain", "lib"),
-		filepath.Join(root, "toolchain", "usr", "x86_64-w64-mingw32", "lib"),
+		"/usr/x86_64-w64-mingw32/lib",
 	}
 	for _, d := range libDirs {
-		if exists(filepath.Join(d, "libwindowsapp.a")) && exists(filepath.Join(d, "crt2.o")) {
+		if exists(filepath.Join(d, "crt2.o")) && uwpHasLib(d, "", "windowsapp") &&
+			uwpHasLib(d, "", "xinputuap") && (uwpHasLib(d, "", "msvcrt") || uwpHasLib(d, "", "ucrt")) {
 			mingwLib = d
 			break
 		}
 	}
 	if mingwLib == "" {
-		return "", "", "", "", errNoTools{"The UWP test app needs the mingw-w64 store libraries (libwindowsapp.a, libxinputuap.a, crt2.o). On Linux: x86_64-w64-mingw32-gcc."}
+		return "", "", "", "", errNoTools{uwpMingwHelp}
 	}
 	// libgcc.a: ask x86_64-w64-mingw32-gcc, else look in the usual places.
 	if gcc := firstTool("x86_64-w64-mingw32-gcc"); gcc != "" {
@@ -243,6 +262,9 @@ func findUwpTools(root string) (clang, ld, mingwLib, gccLib string, err error) {
 				break
 			}
 		}
+	}
+	if (gccLib == "" || !exists(filepath.Join(gccLib, "libgcc_eh.a"))) && findUwpBuiltins(root) == "" {
+		return "", "", "", "", errNoTools{uwpMingwHelp + " The Windows x64 compiler runtime (libgcc or compiler-rt builtins) is also missing."}
 	}
 	return clang, ld, mingwLib, gccLib, nil
 }

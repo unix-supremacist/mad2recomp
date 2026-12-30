@@ -31,6 +31,8 @@ import (
 // (0x8007000B).  Keep sizes and record offsets strictly below the sentinel.
 const uwpZip32Max = 0xfffffffe
 
+var errUwpSize = errors.New("Xbox package exceeds its size limit")
+
 type uwpStreamInput struct {
 	Name     string
 	Data     []byte // use when Open == nil; nil means an empty file
@@ -69,7 +71,7 @@ func uwpStreamLocalSize(name string) int { return 30 + len(name) }
 // values and the 32-bit ZIP64 sentinel (which would force a forbidden extra).
 func uwpStreamRecord32(v int64, what, name string) (uint32, error) {
 	if v < 0 || v > uwpZip32Max {
-		return 0, fmt.Errorf("%s: %s %d does not fit Appx's 32-bit record field (max %d)", name, what, v, uwpZip32Max)
+		return 0, fmt.Errorf("%w: %s: %s %d does not fit Appx's 32-bit record field (max %d)", errUwpSize, name, what, v, uwpZip32Max)
 	}
 	return uint32(v), nil
 }
@@ -357,7 +359,7 @@ func uwpStreamUnsignedEnd(prepared []*uwpStreamPrepared, contentTypesLen, blockm
 	var pos uint64
 	checkOffset := func(name string) error {
 		if pos > uint64(uwpZip32Max) {
-			return fmt.Errorf("%s: record offset %d does not fit Appx's 32-bit record field (max %d)", name, pos, uwpZip32Max)
+			return fmt.Errorf("%w: %s: record offset %d does not fit Appx's 32-bit record field (max %d)", errUwpSize, name, pos, uwpZip32Max)
 		}
 		_, err := uwpStreamRecord32(int64(pos), "record offset", name)
 		return err
@@ -387,7 +389,7 @@ func uwpStreamUnsignedEnd(prepared []*uwpStreamPrepared, contentTypesLen, blockm
 		pos += uint64(uwpStreamLocalSize(g.name)) + uint64(g.size)
 	}
 	if pos > uint64(uwpZip32Max) {
-		return 0, fmt.Errorf("the package would be %d bytes before signing: Appx cannot address records past %d bytes", pos, uwpZip32Max)
+		return 0, fmt.Errorf("%w: package would be %d bytes before signing", errUwpSize, pos)
 	}
 	return pos, nil
 }
@@ -423,6 +425,7 @@ func writeUwpPackageStream(out string, files []uwpStreamInput, k *uwpKey) (int64
 	}
 	seen := map[string]bool{}
 	var normalized []uwpStreamInput
+	var minSize int64
 	for _, f := range files {
 		n := strings.ReplaceAll(f.Name, "\\", "/")
 		n = strings.TrimPrefix(n, "/")
@@ -438,6 +441,22 @@ func writeUwpPackageStream(out string, files []uwpStreamInput, k *uwpKey) (int64
 			continue
 		}
 		f.Name = n
+		size := f.Size
+		if f.Open == nil {
+			size = int64(len(f.Data))
+		}
+		if size >= 0 {
+			if _, err := uwpStreamRecord32(size, "uncompressed size", n); err != nil {
+				return 0, err
+			}
+			if !f.Compress || size > 64<<20 {
+				minSize += size
+			}
+		}
+		minSize += int64(uwpStreamLocalSize(n))
+		if minSize >= 1<<32 {
+			return 0, fmt.Errorf("%w: stored files and headers alone need %d bytes", errUwpSize, minSize)
+		}
 		normalized = append(normalized, f)
 	}
 	sort.Slice(normalized, func(i, j int) bool {
@@ -497,11 +516,11 @@ func writeUwpPackageStream(out string, files []uwpStreamInput, k *uwpKey) (int64
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return 0, err
 	}
-	tmp := out + ".part"
-	f, err := os.Create(tmp)
+	f, err := os.CreateTemp(filepath.Dir(out), filepath.Base(out)+".*.part")
 	if err != nil {
 		return 0, err
 	}
+	tmp := f.Name()
 	ok := false
 	defer func() {
 		if !ok {
@@ -652,6 +671,9 @@ func writeUwpPackageStream(out string, files []uwpStreamInput, k *uwpKey) (int64
 	entries = append(entries, uwpStreamEntry{name: "AppxSignature.p7x", method: 0, crc: crc32.ChecksumIEEE(p7x),
 		compressed: sigSize32, uncompressed: sigSize32, offset: sigOff32})
 	finalCD := uwpStreamCentralDir(entries, finalCDStart)
+	if pos+int64(len(finalCD)) >= 1<<32 {
+		return 0, fmt.Errorf("%w: signed package would be %d bytes", errUwpSize, pos+int64(len(finalCD)))
+	}
 	if _, err := bw.Write(finalCD); err != nil {
 		return 0, err
 	}

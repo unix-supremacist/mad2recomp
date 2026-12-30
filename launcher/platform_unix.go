@@ -63,3 +63,11 @@ func fatal(msg string) {
 	fmt.Fprintln(os.Stderr, "mad2launcher:", msg)
 	os.Exit(1)
 }
+
+func uwpBuildMessage(msg string, failed bool) {
+	out := os.Stdout
+	if failed {
+		out = os.Stderr
+	}
+	fmt.Fprintln(out, msg)
+}

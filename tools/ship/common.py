@@ -8,6 +8,11 @@ PACKS = ("new-cheats", "demo-levels", "languages")
 PERSONAL = re.compile(rb"/ho(?:)me/[a-z][\w-]*|/tm(?:)p/claude|/dev/sh(?:)m/t\d|/sr(?:)v/files|claude\.a(?:)i/code|~/sr(?:)c/|~/\.ca(?:)che/mad|/tm(?:)p/opencode|[\w.]+@(gmail|outlook|proton)\.\w+")
 # (words from other people's sources, such as a build folder of a library, are not ours)
 OTHERS = ("source/third_party/", "toolchain/", "lib/libdxvk")
+WINDOWS_LIBRARIES = {
+    "source/third_party/wine/msvcr80.dll",
+    "lib/uwp/d3d9on11.dll",
+    "lib/uwp/libvkd3d-shader-1.dll",
+}
 
 
 def tracked():
@@ -55,7 +60,7 @@ if __name__ == "__main__":
     for f, p in files.items():
         if p.stat().st_size > 50 << 20:
             bad.append("%s is too large for a repository" % f)
-        if f != "source/third_party/wine/msvcr80.dll" and p.open("rb").read(2) == b"MZ":
+        if f not in WINDOWS_LIBRARIES and p.open("rb").read(2) == b"MZ":
             bad.append(f + ": a Windows program file")
     print("%d files, %.1f MB" % (len(files), sum(p.stat().st_size for p in files.values()) / 1e6))
     if bad:

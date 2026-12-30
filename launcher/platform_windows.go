@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -63,8 +64,29 @@ func freeSpace(dir string) (int64, error) {
 
 // fatal says why the launcher cannot open its window, and ends it. A windowsgui program has no console, so the reason goes into a message box.
 func fatal(msg string) {
-	text, _ := syscall.UTF16PtrFromString(msg + "\n\nThe launcher needs the 64-bit SDL3.dll next to mad2launcher.exe.")
-	title, _ := syscall.UTF16PtrFromString("Madagascar 2 Recomp Launcher")
-	_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), 0x10)
+	messageBox(msg+"\n\nThe launcher needs the 64-bit SDL3.dll next to mad2launcher.exe.", 0x10)
 	os.Exit(1)
+}
+
+func messageBox(msg string, icon uintptr) {
+	text, _ := syscall.UTF16PtrFromString(msg)
+	title, _ := syscall.UTF16PtrFromString("Madagascar 2 Recomp Launcher")
+	_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), icon)
+}
+
+func uwpBuildMessage(msg string, failed bool) {
+	out, icon := os.Stdout, uintptr(0x40)
+	if failed {
+		out, icon = os.Stderr, 0x10
+	}
+	// A GUI executable may have no console, but honor explicit redirection.
+	handle := syscall.Handle(out.Fd())
+	kind, err := syscall.GetFileType(handle)
+	var mode uint32
+	if err == nil && (kind == syscall.FILE_TYPE_DISK || kind == syscall.FILE_TYPE_PIPE || syscall.GetConsoleMode(handle, &mode) == nil) {
+		if _, err := fmt.Fprintln(out, msg); err == nil {
+			return
+		}
+	}
+	messageBox(msg, icon)
 }

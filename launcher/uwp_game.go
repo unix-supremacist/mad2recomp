@@ -64,7 +64,7 @@ func uwpRedirectsText(rs []PatchRedirect) ([]byte, error) {
 // override-retail folder with default engine settings and install redirects.
 func planUwpGamePackage(root, gameDir, runtimeExe string) ([]uwpStreamInput, error) {
 	if gameDir == "" {
-		return nil, errors.New("no game folder: press Install first and choose the installed copy as Game folder")
+		return nil, errors.New("no game folder: press Install first and pass the finished folder with --game")
 	}
 	in := readInstall(gameDir)
 	if in == nil {
@@ -285,7 +285,8 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 	if err := os.MkdirAll(obj, 0o755); err != nil {
 		return "", err
 	}
-	base := []string{clang, "--target=x86_64-w64-mingw32", "-msse2", "-fno-strict-aliasing", "-fwrapv", "-w", "-ffunction-sections", "-fdata-sections"}
+	target := append([]string{clang}, uwpTargetFlags(root, mingwLib)...)
+	base := append(append([]string{}, target...), "-msse2", "-fno-strict-aliasing", "-fwrapv", "-w", "-ffunction-sections", "-fdata-sections")
 	gameFlags := append(append([]string{}, base...),
 		"-DXRC_NATIVE_TLS=1", "-fno-emulated-tls", "-ffp-contract=off", "-fno-delete-null-pointer-checks",
 		"-DMAD2_NATIVE32=1", "-DXRC_NO_FIXED_BASE", "-DMAD2_UWP")
@@ -343,11 +344,11 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 		flags := append(append([]string{}, base...), "-O2", "-DMAD2_UWP", "-include", filepath.Join(srcRoot, "uwp", "uwp_lua_compat.h"), "-I", luaDir)
 		add(c, filepath.Join(obj, "lua", strings.TrimSuffix(n, ".c")+".o"), flags)
 	}
-	hostFlags := []string{clang, "--target=x86_64-w64-mingw32", "-O2", "-DMAD2_UWP", "-w"}
+	hostFlags := append(append([]string{}, target...), "-O2", "-DMAD2_UWP", "-w")
 	add(filepath.Join(srcRoot, "uwp", "uwp_crt_stubs.c"), filepath.Join(obj, "uwp_crt_stubs.o"), hostFlags)
 	add(filepath.Join(srcRoot, "uwp", "uwp_pthread.c"), filepath.Join(obj, "uwp_pthread.o"), hostFlags)
-	cppFlags := []string{clang, "--target=x86_64-w64-mingw32", "-std=c++17", "-O2", "-fno-exceptions", "-fno-rtti",
-		"-fno-threadsafe-statics", "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"}
+	cppFlags := append(append([]string{}, target...), "-std=c++17", "-O2", "-fno-exceptions", "-fno-rtti",
+		"-fno-threadsafe-statics", "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w")
 	add(filepath.Join(srcRoot, "uwp", "uwp_game.cpp"), filepath.Join(obj, "uwp_game.o"), cppFlags)
 	add(filepath.Join(srcRoot, "uwp", "uwp_sound.cpp"), filepath.Join(obj, "uwp_sound.o"),
 		append(append([]string{}, cppFlags...), "-I", filepath.Join(srcRoot, "third_party", "include")))
@@ -385,6 +386,9 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 		if err != nil {
 			if e := check(); e != nil {
 				return e
+			}
+			if strings.Contains(string(out), "file not found") {
+				return fmt.Errorf("%s\nCompiling %s: %s", uwpMingwHelp, filepath.Base(u.src), tail(out, 1500))
 			}
 			return fmt.Errorf("compiling %s: %v\n%s", filepath.Base(u.src), err, tail(out, 1500))
 		}
@@ -437,7 +441,7 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 	link = append(link, "-lwindowsapp", "--end-group")
 	cmd := toolCommand(context.Background(), ld, link...)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("linking the UWP runtime: %v\n%s", err, tail(out, 2000))
+		return "", fmt.Errorf("could not link the Xbox runtime with the selected toolchain. %s\n%v\n%s", uwpMingwHelp, err, tail(out, 2000))
 	}
 
 	progress(78, "stripping and patching the UWP runtime")
@@ -476,7 +480,26 @@ func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, progress f
 		cancel = func() bool { return false }
 	}
 	if gameDir == "" {
-		return "", errors.New("tell me where the installed game is: --game FOLDER (press Install first)")
+		return "", errors.New("pass the installed game folder with --game FOLDER (press Install first)")
+	}
+	if in := readInstall(gameDir); in == nil || !in.Complete {
+		return "", errors.New("the Xbox builder needs a finished install: press Install in the launcher and pass the finished folder with --game")
+	}
+	gameDir, err := filepath.Abs(gameDir)
+	if err != nil {
+		return "", err
+	}
+	outDir, err = filepath.Abs(outDir)
+	if err != nil {
+		return "", err
+	}
+	if inside(outDir, gameDir) {
+		return "", errors.New("choose an Xbox output folder outside the installed game (set MAD2_UWP_OUT)")
+	}
+	for _, dll := range []string{"d3d9on11.dll", "libvkd3d-shader-1.dll"} {
+		if !exists(filepath.Join(root, "lib", "uwp", dll)) {
+			return "", fmt.Errorf("the Xbox renderer file lib/uwp/%s is missing. Use a complete release download, or rebuild the UWP libraries with tools/uwp/build_*.sh", dll)
+		}
 	}
 	exe, err := buildUwpRuntime(root, sourceGame, jobs, func(p int, msg string) { progress(p*80/100, msg) }, cancel)
 	if err != nil {
@@ -498,9 +521,9 @@ func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, progress f
 			total += f.Size
 		}
 	}
-	k, err := loadUwpKey(root)
+	k, err := loadUwpKey()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("could not open or create the private Xbox signing key in the launcher settings folder: %w", err)
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", err
@@ -508,6 +531,9 @@ func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, progress f
 	appx := filepath.Join(outDir, "Mad2Recomp.appx")
 	progress(85, fmt.Sprintf("packing and signing %.1f GB", float64(total)/1e9))
 	if _, err := writeUwpPackageStream(appx, files, k); err != nil {
+		if errors.Is(err, errUwpSize) {
+			return "", fmt.Errorf("the Xbox package must fit below 4 GiB (4,294,967,296 bytes). Try a smaller game install without optional data: %w", err)
+		}
 		return "", err
 	}
 	progress(96, "checking the finished package")
@@ -517,8 +543,8 @@ func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, progress f
 	if err := exportUwpCert(k, filepath.Join(outDir, "mad2recomp-uwp.cer")); err != nil {
 		return "", err
 	}
-	if b, err := os.ReadFile(filepath.Join(root, "source", "uwp", "HAZEL-Game.md")); err == nil {
-		if err := os.WriteFile(filepath.Join(outDir, "HAZEL.md"), b, 0o644); err != nil {
+	if b, err := os.ReadFile(filepath.Join(root, "source", "uwp", "XBOX-SETUP.md")); err == nil {
+		if err := os.WriteFile(filepath.Join(outDir, "XBOX-SETUP.md"), b, 0o644); err != nil {
 			return "", err
 		}
 	} else {

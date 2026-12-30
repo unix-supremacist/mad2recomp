@@ -8,7 +8,7 @@ Files you need:
 
 - `Mad2UwpTest.appx` — the app (our code, signed with a test certificate)
 - `mad2recomp-uwp.cer` — the public certificate for that signature
-- this file (`HAZEL.md`)
+- this file (`XBOX-PROBE.md`)
 
 The private key is not in any of these files or in git.
 

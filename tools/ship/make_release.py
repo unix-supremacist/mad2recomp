@@ -10,7 +10,7 @@ from pathlib import Path
 from common import ROOT, executable, patches, problems, tracked, zip_file
 
 NOT_SHIPPED = re.compile(r"^\.git")
-NOT_WINDOWS = re.compile(r"^(lib/|run-retail\.sh$|source/XRC/xrc$)")
+NOT_WINDOWS = re.compile(r"^(lib/(?!uwp/)|run-retail\.sh$|source/XRC/xrc$)")
 NOT_LINUX = re.compile(r"^source/XRC/build\.bat$")
 DATE = 1767225600
 
@@ -84,6 +84,10 @@ def main():
         for f in ("lib/launcher/libSDL3.so.0", "source/XRC/xrc", "patches/demo-levels/patch.json", "LICENSE", "toolchain/bin/clang", "toolchain/bin/ld", "toolchain/bin/ld.lld", "toolchain/android/usr/include/jni.h", "android/AndroidManifest.bin"):
             if f not in app:
                 bad.append("linux: no " + f)
+        for f in ("lib/uwp/d3d9on11.dll", "lib/uwp/libvkd3d-shader-1.dll"):
+            for platform, files in (("linux", app), ("windows", win)):
+                if f not in files:
+                    bad.append(platform + ": no " + f)
         if bad:
             sys.exit("%d problems:\n  " % len(bad) + "\n  ".join(bad))
         appimage(app, version, parts, tmp, out / (name + "-x86_64.AppImage"))

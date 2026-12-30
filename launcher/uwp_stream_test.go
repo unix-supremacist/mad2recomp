@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"encoding/binary"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 
 func TestUwpStreamPackage(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	k, err := loadUwpKey(t.TempDir())
+	k, err := loadUwpKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,6 +202,25 @@ func TestUwpStreamUnsignedEndLimit(t *testing.T) {
 	want := uint64(30 + 1000 + 30 + len("[Content_Types].xml") + 100 + 30 + len("AppxBlockMap.xml") + 100)
 	if end != want {
 		t.Fatalf("unsigned end %d, want %d", end, want)
+	}
+}
+
+func TestUwpStreamRejectsOversizedInputsBeforeOpening(t *testing.T) {
+	k, err := newUwpKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doNotOpen := func() (io.ReadCloser, error) {
+		t.Fatal("oversized inputs should be rejected before reading them")
+		return nil, nil
+	}
+	for _, files := range [][]uwpStreamInput{
+		{{Name: "huge.pieces", Open: doNotOpen, Size: 1 << 32}},
+		{{Name: "first.pieces", Open: doNotOpen, Size: 1 << 31}, {Name: "second.pieces", Open: doNotOpen, Size: 1 << 31}},
+	} {
+		if _, err := writeUwpPackageStream(filepath.Join(t.TempDir(), "big.appx"), files, k); !errors.Is(err, errUwpSize) {
+			t.Fatalf("expected a size limit error, got %v", err)
+		}
 	}
 }
 

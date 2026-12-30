@@ -40,7 +40,7 @@ type uwpKey struct {
 
 func uwpKeyPath() string { return filepath.Join(stateDir(), "uwp-key.pem") }
 
-func loadUwpKey(root string) (*uwpKey, error) {
+func loadUwpKey() (*uwpKey, error) {
 	if b, err := os.ReadFile(uwpKeyPath()); err == nil {
 		k := &uwpKey{}
 		for p, rest := pem.Decode(b); p != nil; p, rest = pem.Decode(rest) {
