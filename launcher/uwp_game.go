@@ -220,6 +220,37 @@ func uwpStripTool(root string) string {
 	return firstTool("x86_64-w64-mingw32-strip", "llvm-strip", "strip")
 }
 
+// sourcePathForThisSystem reports whether a recorded source game folder is
+// usable here. The Linux launcher stores absolute POSIX paths such as /games/...;
+// on Windows those start with a slash but have no drive, so the Windows
+// launcher must use the translated game code already in the recomp folder.
+func sourcePathForThisSystem(p string) bool {
+	return sourcePathForSystem(runtime.GOOS, p, exists)
+}
+
+func sourcePathForSystem(goos, p string, exists func(string) bool) bool {
+	if p == "" {
+		return false
+	}
+	if goos == "windows" && strings.HasPrefix(p, "/") {
+		return false
+	}
+	return exists(p)
+}
+
+func translatedModuleNames(root string, man dllManifest) ([]string, error) {
+	names := make([]string, 0, len(man.Modules))
+	for name, mod := range man.Modules {
+		if !exists(filepath.Join(root, "build", "gen", name, "xrc_table.c")) ||
+			!exists(filepath.Join(root, "input", "recomp-retail", mod.File)) {
+			return nil, fmt.Errorf("the translated game code is missing (build the game once, or keep the original retail folder available): %s / %s", name, mod.File)
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
 // buildUwpRuntime compiles the translated game modules, Lua, the runtime and
 // the UWP host/audio/CRT layer with the store import libraries and patches the
 // PE for UWP.  sourceGame is the original retail copy used for DLL translation;
@@ -253,7 +284,7 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 		return "", err
 	}
 	names := make([]string, 0, len(man.Modules))
-	if sourceGame != "" && exists(sourceGame) {
+	if sourcePathForThisSystem(sourceGame) {
 		images, err := prepareImages(root, sourceGame, man)
 		if err != nil {
 			return "", err
@@ -267,14 +298,14 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 			return "", err
 		}
 	} else {
-		for name, mod := range man.Modules {
-			if !exists(filepath.Join(root, "build", "gen", name, "xrc_table.c")) ||
-				!exists(filepath.Join(root, "input", "recomp-retail", mod.File)) {
-				return "", fmt.Errorf("the translated game code is missing (build the game once, or keep the original retail folder available): %s / %s", name, mod.File)
-			}
-			names = append(names, name)
+		if sourceGame != "" {
+			fmt.Fprintf(os.Stderr, "mad2launcher: source game folder %s is not usable on this system; using the translated build already here\n", sourceGame)
 		}
-		sort.Strings(names)
+		var err error
+		names, err = translatedModuleNames(root, man)
+		if err != nil {
+			return "", err
+		}
 	}
 	if len(names) == 0 {
 		return "", errors.New("no game modules found")
@@ -433,10 +464,8 @@ func buildUwpRuntime(root, sourceGame string, jobs int, progress func(int, strin
 	} else if p := findUwpBuiltins(root); p != "" {
 		link = append(link, p)
 	}
-	if uwpHasLib(mingwLib, gccLib, "msvcrt") {
-		link = append(link, "-lmsvcrt")
-	} else if uwpHasLib(mingwLib, gccLib, "ucrt") {
-		link = append(link, "-lucrt")
+	if l := uwpCrtLink(func(l string) bool { return uwpHasLib(mingwLib, gccLib, l) }); l != "" {
+		link = append(link, l)
 	}
 	link = append(link, "-lwindowsapp", "--end-group")
 	cmd := toolCommand(context.Background(), ld, link...)

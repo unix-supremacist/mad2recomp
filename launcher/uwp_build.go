@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const uwpMingwHelp = "Xbox builds need the x64 mingw-w64 headers, UCRT and Store import libraries (libwindowsapp.a and libxinputuap.a). On Linux, install the x86_64-w64-mingw32 development toolchain (g++-mingw-w64-x86-64 on Debian/Ubuntu). On Windows, use the toolchain in the Windows download. No Microsoft SDK or xwin download is needed."
+const uwpMingwHelp = "Xbox builds need clang with the Windows x64 target and the x64 mingw-w64 headers, UCRT and compiler runtime. On Linux, install clang and g++-mingw-w64-x86-64 (Debian/Ubuntu). On Windows, use the toolchain in the Windows download. The two Store import libraries are included in lib/uwp. No Microsoft SDK or xwin download is needed."
 
 // buildUwpTest compiles source/uwp (our empty probe app) with clang + the
 // mingw-w64 store import libraries, patches the PE for the app container, and
@@ -92,10 +92,8 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 			link = append(link, "-l"+l)
 		}
 	}
-	if hasLib("msvcrt") {
-		link = append(link, "-lmsvcrt")
-	} else if hasLib("ucrt") {
-		link = append(link, "-lucrt")
+	if l := uwpCrtLink(hasLib); l != "" {
+		link = append(link, l)
 	}
 	// compiler runtime: libgcc if present, else compiler-rt builtins (llvm-mingw on Windows)
 	if gccLib != "" && exists(filepath.Join(gccLib, "libgcc.a")) {
@@ -177,12 +175,28 @@ func findUwpBuiltins(root string) string {
 func uwpOwnLib(root string) string { return filepath.Join(root, "lib", "uwp") }
 
 func uwpTargetFlags(root, mingwLib string) []string {
-	flags := []string{"--target=x86_64-w64-mingw32", "-D_WIN32_WINNT=0x0A00"} // the headers of the Windows package say Windows 7 otherwise, without VirtualAllocFromApp
+	// The headers of the Windows package say Windows 7 otherwise, without
+	// VirtualAllocFromApp. _UCRT selects the UWP C runtime declarations even
+	// when setjmp.h is included before _mingw.h.
+	flags := []string{"--target=x86_64-w64-mingw32", "-D_WIN32_WINNT=0x0A00", "-D_UCRT"}
 	bundled := filepath.Join(root, "toolchain")
 	if inside(mingwLib, bundled) {
 		flags = append(flags, "--sysroot="+filepath.Join(bundled, "x86_64-w64-mingw32"), "-isystem", filepath.Join(bundled, "include"))
 	}
 	return flags
+}
+
+// uwpCrtLink chooses the C runtime import library. UWP apps ship the UCRT and
+// cannot import msvcrt.dll; Ubuntu's mingw-w64 offers both libucrt.a and
+// libmsvcrt.a, while older toolchains may only have the latter.
+func uwpCrtLink(hasLib func(string) bool) string {
+	if hasLib("ucrt") {
+		return "-lucrt"
+	}
+	if hasLib("msvcrt") {
+		return "-lmsvcrt"
+	}
+	return ""
 }
 
 // findUwpTools finds clang, a linker for x86_64-w64-mingw32 (GNU ld or LLD),

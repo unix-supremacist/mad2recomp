@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"unsafe"
@@ -87,6 +88,12 @@ func uwpBuildMessage(msg string, failed bool) {
 		if _, err := fmt.Fprintln(out, msg); err == nil {
 			return
 		}
+	}
+	if os.Getenv("MAD2_NO_DIALOG") != "" { // headless builds (for example Wine/Proton)
+		if dir := os.Getenv("MAD2_UWP_OUT"); dir != "" {
+			_ = os.WriteFile(filepath.Join(dir, "mad2-uwp-build.log"), []byte(msg+"\n"), 0o644)
+		}
+		return
 	}
 	messageBox(msg, icon)
 }

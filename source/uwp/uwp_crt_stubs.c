@@ -72,12 +72,15 @@ char *_getcwd(char *buf, int n) { (void)buf; (void)n; errno = ENOSYS; return NUL
  * without pulling pseudo-reloc.o in. */
 void _pei386_runtime_relocator(void) { }
 
-/* UCRT startup asks for _environ; UWP's CRT page marks environment variables
- * unsupported.  Return an empty environment for the startup and keep our own
- * table in getenv/_putenv_s above. */
+/* UCRT startup asks for _environ and _wenviron; UWP's CRT page marks
+ * environment variables unsupported.  Return empty environments for the
+ * startup and keep our own table in getenv/_putenv_s above. */
 static char **g_empty_environ;
 char ***__cdecl __p__environ(void) { return &g_empty_environ; }
 void *__imp___p__environ = (void *)&__p__environ;
+static wchar_t **g_empty_wenviron;
+wchar_t ***__cdecl __p__wenviron(void) { return &g_empty_wenviron; }
+void *__imp___p__wenviron = (void *)&__p__wenviron;
 
 /* Callers compiled with dllimport go through the __imp_ pointer; provide those
  * too so the UCRT import library is never asked for these forbidden names. */

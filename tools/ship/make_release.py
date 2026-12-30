@@ -84,10 +84,12 @@ def main():
         for f in ("lib/launcher/libSDL3.so.0", "source/XRC/xrc", "patches/demo-levels/patch.json", "LICENSE", "toolchain/bin/clang", "toolchain/bin/ld", "toolchain/bin/ld.lld", "toolchain/android/usr/include/jni.h", "android/AndroidManifest.bin"):
             if f not in app:
                 bad.append("linux: no " + f)
-        for f in ("lib/uwp/d3d9on11.dll", "lib/uwp/libvkd3d-shader-1.dll"):
+        for f in ("lib/uwp/d3d9on11.dll", "lib/uwp/libvkd3d-shader-1.dll", "lib/uwp/libwindowsapp.a", "lib/uwp/libxinputuap.a", "licenses/MinGW-w64-import-libs.txt"):
             for platform, files in (("linux", app), ("windows", win)):
                 if f not in files:
                     bad.append(platform + ": no " + f)
+        if "toolchain/licenses/MinGW-w64-COPYING.txt" not in win:
+            bad.append("windows: no toolchain/licenses/MinGW-w64-COPYING.txt")
         if bad:
             sys.exit("%d problems:\n  " % len(bad) + "\n  ".join(bad))
         appimage(app, version, parts, tmp, out / (name + "-x86_64.AppImage"))

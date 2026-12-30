@@ -77,6 +77,7 @@ cp -r $L/lib/clang/23/include $T/lib/clang/23/; cp $L/lib/clang/23/lib/windows/l
 cp $L/bin/ld.lld.exe $T/bin/; cp $L/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a $T/lib/clang/23/lib/windows/; mkdir -p $T/x86_64-w64-mingw32; cp -r $L/x86_64-w64-mingw32/lib $T/x86_64-w64-mingw32/
 cp -r $L/i686-w64-mingw32/lib $T/i686-w64-mingw32/; tar cf - -C $L --exclude=include/c++ include | tar xf - -C $T
 cp $L/LICENSE.TXT $T/licenses/LLVM-and-mingw-w64.txt; cp work/w64/COPYING.MinGW-w64-runtime.txt $T/licenses/mingw-w64-runtime.txt
+cp $L/x86_64-w64-mingw32/share/mingw32/COPYING $T/licenses/MinGW-w64-COPYING.txt
 bsdtar -xOf dl/binutils-2.47.tar.xz binutils-2.47/COPYING3 > $T/licenses/binutils-GPL-3.txt
 
 # --- for the Android app: lld for the AppImage's clang too, and the part of the Android NDK that clang needs (an installed one: ANDROID_NDK_HOME)

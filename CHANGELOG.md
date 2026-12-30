@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0 beta 2 rc22
+
+- **Xbox build on Linux fixed:** on Ubuntu/Debian, `clang` and `g++-mingw-w64-x86-64` are enough for `--build --xbox`. The launcher now uses its own copies of the Store import libraries (`libwindowsapp.a` and `libxinputuap.a`), works with the older mingw-w64 headers, links the UWP C runtime (UCRT) instead of msvcrt, and the Windows launcher's toolchain compiles the Xbox package with Windows 10 headers (also when stdout is redirected, without a blocking dialog). The game package is still experimental and has not been installed or played on an Xbox
+- The controller-state change and Slow-PC profile from rc21 are included; the Windows speed fix is still not confirmed on a real Windows PC
+
 ## 1.0 beta 2 rc21
 
 - Windows and Xbox: the state of the controller is handed to the game directly. Before, Windows was asked about the game's memory first, about 7 times a picture (`WriteProcessMemory`, on Xbox `VirtualQuery`). The likely cause of about 20 pictures a second on a real Windows PC; not confirmed there yet
