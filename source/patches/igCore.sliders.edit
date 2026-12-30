@@ -1,0 +1,10 @@
+# igObjectDirectory::reset (igCore 0x58070): end sliders that point into the level memory being given back before it is freed,
+# adapted from setLore's mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+file page_2005.c
+<<<<
+    XRC_FN_ENTER(0x20058070u)
+====
+    XRC_FN_ENTER(0x20058070u)
+    { extern void mad2_sliders_reset(XCtx *c, u32 dir, XEA_T esp);
+      mad2_sliders_reset(c, r_ecx, r_esp); }
+>>>>
