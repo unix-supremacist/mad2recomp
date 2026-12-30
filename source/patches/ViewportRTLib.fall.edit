@@ -1,0 +1,14 @@
+# ViewportRTManager::jumpTargetCorrection (ViewportRTLib 0x25d0): when nothing is below the figure
+# its look-at ground height is -1.7e38, which makes the camera infinite minus infinite (0x21d3).
+# Before the original, use the figure's own height (+0x64) while the figure is not in the air.
+# Adapted from setLore's mad2patch v1.1 (MIT, licenses/mad2patch.txt).
+file page_6300.c
+<<<<
+    XRC_FN_ENTER(0x630025d0u)
+    /* 630025d0 sub sub esp, 0x20 */
+====
+    XRC_FN_ENTER(0x630025d0u)
+    { extern void mad2_fall_height(XCtx *c, u32 m, XEA_T esp);
+      mad2_fall_height(c, r_ecx, r_esp); }
+    /* 630025d0 sub sub esp, 0x20 */
+>>>>
