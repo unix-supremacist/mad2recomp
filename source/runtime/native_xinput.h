@@ -652,8 +652,13 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
         if (!hp[index] || memcmp(pv[index],state+4,12)) { pk[index]++; memcpy(pv[index],state+4,12); hp[index]=1; }
         mad2_xi_put32(state,pk[index]); }
     (void)s;
+#ifdef _WIN32
+    /* Directly, as the original XInputGetState does. ngc_write (WriteProcessMemory; VirtualQuery on UWP) asks Windows about the region first, which walks its pages: slow for the 1 GB guest heap, and this runs ~7 times a picture. */
+    memcpy(xrc_mem+output,state,sizeof(state)); return 0u;
+#else
     ngc_result copied=ngc_write((uintptr_t)xrc_mem,output,state,sizeof(state));
     return copied.status==NGC_OK ? 0u : 160u;
+#endif
 }
 static u32 mad2_xi_set_state(u32 index, u32 motors) {
     static int said; if (motors && !said) { said = 1; fprintf(stderr, "mad2-xinput: rumble %08x for %u\n", motors, index); }

@@ -264,9 +264,9 @@ static u32 mad2_xi_get_state_ex(u32 index, u32 output, int apply_overrides) {
     u8 state[16] = {0};
     mad2_xi_put32(state, xs.dwPacketNumber ? xs.dwPacketNumber : 1);
     memcpy(state + 4, gp, 12);
-    ngc_result copied = ngc_write((uintptr_t)xrc_mem, output, state, sizeof(state));
+    memcpy(xrc_mem + output, state, sizeof(state));   /* directly: see native_xinput.h */
     if (index == 0 && mad2_pad_family != ICON_XBOX) mad2_pad_family = ICON_XBOX;
-    return copied.status == NGC_OK ? 0u : 160u;
+    return 0u;
 }
 static u32 mad2_xi_set_state(u32 index, u32 motors) {
     if (index >= 4) return 1167u;

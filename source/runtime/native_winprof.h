@@ -208,12 +208,19 @@ static void wp_report_nt_exports(void) {
     };
     HMODULE mod = GetModuleHandleA("ntdll.dll");
     if (!mod) return;
-    fprintf(stderr, "mad2-winprof: ntdll exports:");
+    /* Build a complete line so game-thread log messages cannot split the list. */
+    char exports[512] = "";
+    size_t used = 0;
     for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++) {
         FARPROC proc = GetProcAddress(mod, names[i]);
-        if (proc) fprintf(stderr, " %s=+0x%x", names[i], (u32)((uintptr_t)proc - (uintptr_t)mod));
+        if (!proc) continue;
+        size_t room = sizeof exports - used;
+        int written = snprintf(exports + used, room, " %s=+0x%x", names[i],
+                               (u32)((uintptr_t)proc - (uintptr_t)mod));
+        if (written < 0 || (size_t)written >= room) break;
+        used += (size_t)written;
     }
-    fprintf(stderr, "\n");
+    fprintf(stderr, "mad2-winprof: ntdll exports:%.*s\n", (int)used, exports);
 }
 
 static void wp_report_callers(struct wp_call *calls, unsigned ncalls, unsigned nsamples, unsigned matched,
