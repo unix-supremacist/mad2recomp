@@ -27,13 +27,17 @@ static bool compile_vkd3d(const std::string &t, const char *profile, Blob &out, 
 #ifdef MAD2_UWP
             fprintf(stderr, "mad2-d3d11: LoadPackagedLibrary(libvkd3d-shader-1.dll) failed: %lu\n", (unsigned long)GetLastError());
 #endif
-            return false; } fc = SYM(PFN_vkd3d_shader_free_shader_code, "vkd3d_shader_free_shader_code"); fm = SYM(PFN_vkd3d_shader_free_messages, "vkd3d_shader_free_messages"); go = SYM(PFN_vkd3d_shader_compile, "vkd3d_shader_compile"); if (!go) { msg = "vkd3d-shader library has no compiler";
+            return false; } fc = SYM(PFN_vkd3d_shader_free_shader_code, "vkd3d_shader_free_shader_code"); fm = SYM(PFN_vkd3d_shader_free_messages, "vkd3d_shader_free_messages"); go = SYM(PFN_vkd3d_shader_compile, "vkd3d_shader_compile");
 #ifdef MAD2_UWP
-            fprintf(stderr, "mad2-d3d11: libvkd3d-shader-1.dll has no vkd3d_shader_compile\n");
-#endif
-            return false; }
-#ifdef MAD2_UWP
+        if (!go || !fc || !fm) {
+            go = nullptr;
+            FreeLibrary(h);
+            msg = "packaged vkd3d-shader is missing required exports";
+            return false;
+        }
         fprintf(stderr, "mad2-d3d11: libvkd3d-shader-1.dll loaded\n");
+#else
+        if (!go) return false;
 #endif
     }
     vkd3d_shader_hlsl_source_info h = {}; h.type = VKD3D_SHADER_STRUCTURE_TYPE_HLSL_SOURCE_INFO; h.entry_point = "main"; h.profile = profile; vkd3d_shader_compile_info c = {}; c.type = VKD3D_SHADER_STRUCTURE_TYPE_COMPILE_INFO; c.next = &h; c.source.code = t.data(); c.source.size = t.size();

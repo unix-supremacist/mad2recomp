@@ -221,6 +221,8 @@ static HRESULT STDMETHODCALLTYPE app_createview(void *self, void **view) {
 }
 static HRESULT STDMETHODCALLTYPE app_initialize(void *, void *) { logLine("view Initialize"); return S_OK; }
 static HRESULT STDMETHODCALLTYPE app_setwindow(void *, void *window) {
+    if (window) ((FnRelease)vt(window)[1])(window); // IUnknown::AddRef
+    rel(g_coreWindow);
     g_coreWindow = window;
     fprintf(stderr, "mad2-uwp: SetWindow %p\n", window); fflush(stderr);
     return S_OK;
@@ -230,6 +232,7 @@ static HRESULT STDMETHODCALLTYPE app_run(void *) { appRun(); return S_OK; }
 static HRESULT STDMETHODCALLTYPE app_uninitialize(void *) {
     rel(g_dispatcher);
     g_dispatcher = NULL;
+    rel(g_coreWindow);
     g_coreWindow = NULL;
     logLine("view Uninitialize");
     return S_OK;
