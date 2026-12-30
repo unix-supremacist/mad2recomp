@@ -4,6 +4,7 @@
      Cheats / Costumes / Minigames -> a list in the style of Toggle Cheats: owned things are switched On/Off, others show their price;
      choosing one that is not owned opens Buy / Cancel. Same variables and same bookkeeping as Duty Free (DutyFree_master.ai).
      Take a Photo / View Photos -> only with the Photo Album on: closes the menu and tells TakePictureMaster.ai (Photo_Request, build_global.py)
+  Exit           Restart / Exit to Map / Exit Story, in place of the old top-level Restart / Exit to Map / Exit Story items (their original handlers are reused)
   Restart        with the Checkpoint Select cheat on: a list with the checkpoints of the level (start_point) instead of restarting at once
 
 Everything uses the menu actor of the game (MenuManager.ai): variables "title", "items", "item subtexts" (parallel to items), "item subtext mapping"
@@ -160,7 +161,7 @@ def add(e, new):
 
     # ---- strings
     on, off, back = S('Menu_On'), S('Menu_Off'), S('Menu_Cancel'); src = S('Menu_On'); st = lambda n: e.string(n, src=src)
-    s_shop = st('Pause_Shop'); s_photo = [st('Pause_Photo_Take'), st('Pause_Photo_View')]; s_cat = [st('Pause_' + n) for n in CATEGORY_ORDER]; cat_s = dict(zip(CATEGORY_ORDER, s_cat)); s_worn, s_poor, s_buy, s_own, s_last = (st('Pause_' + n) for n in ('Worn', 'Poor', 'Buy', 'Owned', 'Last_Save')); s_cost = e.string('Pause_Cost', src=S('SG_percent_completion_1'))     # (a text with a number: flag 0x800)
+    s_shop = st('Pause_Shop'); s_exit = st('Pause_Exit'); s_photo = [st('Pause_Photo_Take'), st('Pause_Photo_View')]; s_cat = [st('Pause_' + n) for n in CATEGORY_ORDER]; cat_s = dict(zip(CATEGORY_ORDER, s_cat)); s_worn, s_poor, s_buy, s_own, s_last = (st('Pause_' + n) for n in ('Worn', 'Poor', 'Buy', 'Owned', 'Last_Save')); s_cost = e.string('Pause_Cost', src=S('SG_percent_completion_1'))     # (a text with a number: flag 0x800)
     # One shared category list (shop_catalog.py): cheats are toggle rows (kind 0), costumes kind 1, goods kind 2.
     entries = ([(v, p, w, 0) for v, p, w in CHEATS] + [(v, p, w, 1) for v, p, w in COSTUMES] + [(v, p, w, 2) for v, p, w in GAMES])
     entries = [(v, p, st('Pause_Item_' + v), kind, category(v)) for v, p, w, kind in entries]
@@ -182,6 +183,14 @@ def add(e, new):
         numbers(c, spawn_of(M_items), coins); c.lab(skip); c.put(e.op(ops[first_story], {S('Paused_Opt_ExitToMap'): s_shop})); e.insert(sc, at, c.done())
     quits = [pc for pc in e.pcs(sc, 'OpChangeMembership', V['pause quit out string']) if first_story < pc < first_other + 4]; assert len(quits) == 2, quits
     for q in quits: shop_item(q + 1)
+
+    # ---- 1b. Exit submenu: in the normal story pause list, one Exit item replaces the top-level Exit to Map, Restart and Exit Story items.
+    # The old membership ops stay in the script but are skipped by a guard that is always false there (Minigame Launch Mode is 0 in this branch).
+    def skip_member(pc):
+        c = Code(); if_val(c, val('Minigame Launch Mode'), '>', 0, ('rel', 2)); e.insert(sc, pc, c.done())
+    restart_item = one([pc for pc in e.pcs(sc, 'OpChangeMembership', S('Paused_GamePausedTempExitToMenu')) if pc > first_story])
+    c = Code(); c.put(e.op(ops[first_story], {S('Paused_Opt_ExitToMap'): s_exit})); if_val(c, val('Minigame Launch Mode'), '>', 0, ('rel', 2)); e.insert(sc, first_story, c.done())
+    skip_member(restart_item); skip_member(quits[0])
 
     # ---- 2. Restart with Checkpoint Select on: choose where
     outside = ('pc', OUT); c = Code(); no = Lab(); if_str(c, 'menu return', S('Paused_GamePausedTempExitToMenu'), no); if_val(c, val('Cheat_Debug_Checkpoint'), '>', 1, no)
@@ -261,6 +270,12 @@ def add(e, new):
     for a, b in (('DF_Melman_Clockhead', 'DF_Melman_Witchdoctor'), ('DF_Melman_Witchdoctor', 'DF_Melman_Clockhead')):
         nx = Lab(); if_str(c, 'string scratch', names[a], nx); if_val(c, val(a), '==', 2, nx); if_val(c, val(b), '==', 2, nx); set_val(c, val(b), 1); flow(c, outside); c.lab(nx)
     flow(c, outside); c.lab(none); e.insert(sc, opt, c.done())
+    # ---- 4. the Exit submenu: its three items return the strings of the original handlers (Restart, Exit to Map, Exit Story)
+    c = Code(); no = Lab(); if_str(c, 'menu return', s_exit, no)
+    def exit_page(c, i, b, m):
+        item(c, i, S('Paused_GamePausedTempExitToMenu')); item(c, i, S('Paused_Opt_ExitToMap')); item(c, i, S('Paused_Opt_ExitStory'))
+    spawn(c, 'pause menu current actor', s_exit, exit_page); flow(c, outside); c.lab(no)
+    e.insert(sc, opt, c.done())
     print('pause page:', len(c.ops), 'ops,', len(e.strings), 'strings')
 
 

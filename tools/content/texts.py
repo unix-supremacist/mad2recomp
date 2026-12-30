@@ -52,6 +52,7 @@ PAUSE = {k: dict(zip(LANGS, v)) for k, v in {
     'Lemur_Rave': ('Lemur Rave', 'Rave des lémuriens', 'Lemuren-Rave', 'Rave dei lemuri', 'Rave de lémures', 'Lemur Rave', 'Lemur Rave', 'Lemur Rave', 'Lemur Rave', 'Рейв лемуров'),      # of the first game
     'Shuffleboard': ('Shuffleboard', 'Jeu de palets', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Шаффлборд'),      # of the first game
     'Shop':      ('Extras', 'Extras', 'Extras', 'Extra', 'Extras', "Extra's", 'Extra', 'Doplňky', 'Dodatki', 'Дополнения'),
+    'Exit':      ('Exit', 'Quitter', 'Beenden', 'Esci', 'Salir', 'Afsluiten', 'Avsluta', 'Ukončit', 'Wyjdź', 'Выход'),
     'Cheats':    ('Cheats', 'Codes', 'Cheats', 'Trucchi', 'Trucos', 'Cheats', 'Fusk', 'Podvůdky', 'Kody', 'Коды'),
     'Moves':     ('Character Moves', 'Coups des personnages', 'Figurenzüge', 'Mosse dei personaggi', 'Movimientos de personajes', 'Personagebewegingen', 'Figurrörelser', 'Pohyby postav', 'Ruchy postaci', 'Приёмы героев'),
     'Costumes':  ('Costumes', 'Costumes', 'Kostüme', 'Costumi', 'Trajes', 'Kostuums', 'Kläder', 'Kostýmy', 'Kostiumy', 'Костюмы'),

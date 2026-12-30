@@ -80,6 +80,10 @@ def main():
     for v in c.COSTUME_KEY_VARS.values():
         if v not in rows or c.category(v) != 'Costumes':
             fail('penguin costume %s is not a Costume row' % v)
+    import texts
+    for lang in texts.LANGS:
+        if not texts.PAUSE['Exit'].get(lang):
+            fail('Pause_Exit text is missing for %s' % lang)
     ach = open(os.path.join(ROOT, 'source', 'runtime', 'native_achlist.h')).read()
     he_line = next((ln for ln in ach.splitlines() if 'A("he_cheated"' in ln), '')
     if 'ach_t_cheat' not in he_line or 'ACH_CODE_CHEATS' not in he_line:
