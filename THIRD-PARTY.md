@@ -13,6 +13,7 @@ LGPL and GPL parts are on the release page as `mad2recomp-<version>-library-sour
 | `source/runtime/third_party/stb` | stb_vorbis 1.22 (songs of Mad2 in Lemur Rave) | public domain or MIT |
 | `source/third_party/include/SDL3`, `lib/libSDL3.so.0`, `lib/launcher/libSDL3.so.0`; Windows: `SDL3.dll`, `bin/SDL3.dll`, `bin64/SDL3.dll` | SDL 3.4.22 | zlib |
 | `source/third_party/include/vkd3d`, `lib/libvkd3d-shader.so.1`; Windows: `bin/libvkd3d-shader-1.dll`, `bin64/libvkd3d-shader-1.dll` | vkd3d 2.0, unchanged | LGPL 2.1 or later |
+| `source/patches/igCore.object-append.edit` | igObjectList::append race fix, adapted from setLore's mad2patch v1.1 (`https://github.com/setLore/mad2patch`) | MIT, `licenses/mad2patch.txt` |
 | `source/third_party/wine/msvcr80.dll` | C runtime of Wine 11.23 (`dlls/msvcr80`, `dlls/msvcrt`), as built by Kron4ek/Wine-Builds, moved to address 0x60000000 with `source/scripts/rebase_pe.py` | LGPL 2.1 or later |
 | `lib/libdxvk_{d3d9,d3d11,dxgi}.so.0` (3.1.1, unchanged); Windows: `dxvk/*/{d3d9,d3d11,dxgi}.dll` (3.2.1, unchanged) | DXVK | zlib, `licenses/DXVK.txt` |
 | `android/lib/*/libdxvk_d3d9.so` | DXVK 2.5.3, changed (`tools/android/dxvk-2.5.3-android.patch`) | zlib |

@@ -83,6 +83,7 @@ static char mad2_level_file[40];           /* the last level file that was opene
 static void mad2_level_opened(const char *base) {
     size_t n = strcspn(base, "."); if (!n || n >= sizeof mad2_level_file || strncasecmp(base + n, ".bld", 4) || !strncasecmp(base, "global.", 7)) return;
     memcpy(mad2_level_file, base, n); mad2_level_file[n] = 0;
+    mad2_touch_level(base);
 }
 static u32 mad2_filename_of(const char *level) {      /* global.bld's "filename_..." string with that text */
     u32 s, first = mad2_cv_find("filename_Waterhole", -1, &s), top = g_heap_top - 0x100u; if (!first) return 0; u32 vt = rd32(first), a = first;
