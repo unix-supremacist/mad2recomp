@@ -53,6 +53,7 @@ PAUSE = {k: dict(zip(LANGS, v)) for k, v in {
     'Shuffleboard': ('Shuffleboard', 'Jeu de palets', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Shuffleboard', 'Шаффлборд'),      # of the first game
     'Shop':      ('Extras', 'Extras', 'Extras', 'Extra', 'Extras', "Extra's", 'Extra', 'Doplňky', 'Dodatki', 'Дополнения'),
     'Cheats':    ('Cheats', 'Codes', 'Cheats', 'Trucchi', 'Trucos', 'Cheats', 'Fusk', 'Podvůdky', 'Kody', 'Коды'),
+    'Moves':     ('Character Moves', 'Coups des personnages', 'Figurenzüge', 'Mosse dei personaggi', 'Movimientos de personajes', 'Personagebewegingen', 'Figurrörelser', 'Pohyby postav', 'Ruchy postaci', 'Приёмы героев'),
     'Costumes':  ('Costumes', 'Costumes', 'Kostüme', 'Costumi', 'Trajes', 'Kostuums', 'Kläder', 'Kostýmy', 'Kostiumy', 'Костюмы'),
     'Minigames': ('Minigames', 'Mini-jeux', 'Minispiele', 'Minigiochi', 'Minijuegos', 'Minigames', 'Minispel', 'Minihry', 'Minigry', 'Мини-игры'),
     'Worn':      ('Costumes: worn after Restart', 'Costumes : après Redémarrer', 'Kostüme: nach dem Neustart', 'Costumi: dopo il riavvio', 'Trajes: tras reiniciar', 'Kostuums: na herstart', 'Kläder: efter omstart', 'Kostýmy: po novém startu', 'Kostiumy: po uruchomieniu od nowa', 'Костюмы: после перезапуска'),

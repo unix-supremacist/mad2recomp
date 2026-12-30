@@ -10,6 +10,7 @@ import json, os, re, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from igs import Edit, Ref, glob_key, ext_words, is_const      # noqa: E402
 from pak import Pak                 # noqa: E402
+from shop_catalog import PRICE, NEW_KEY_VARS, COSTUME_KEY_VARS # noqa: E402
 from texts import BALL_SLOW, CHEATS, HATS, LANGS, NEW, NEW_COSTUMES, pick # noqa: E402
 from igzappend import Level, Job # noqa: E402
 B, R, O = sys.argv[1:4]
@@ -24,16 +25,36 @@ SLOW = [n for n in map(u.name, u.find('StringInfo')) if not (n or '').startswith
 n0 = len([a for a in u.find('StringInfo') if not (u.name(a) or '').startswith('^')])
 s3 = e.pc1(sc, 'OpCheckReference', song3); s3e = sc.br(s3); a3 = e.pc1(sc, 'OpChangeMembership', song3)
 icon_ops = lambda: e.ops(sc, s3 + 1, s3 + 8, repl={icon_rave: icon_card})   # hide, set icon, show, FIND-VAR { x, y, FLOW }
+SLOW_COST = e.one('ValueInfo', 'cost_Minigolf_stop'); COST100 = e.value('cost_Give_Coins', 100, src=SLOW_COST)
+cost_values = {}
+def cost_for(var, name=None):
+    """The ValueInfo a shop branch charges/show for buyable variable `var` (shared catalogue price)."""
+    p = PRICE[var]
+    if p == 25: return SLOW_COST
+    if p == 100: return COST100
+    if var not in cost_values:
+        cost_values[var] = e.value('cost_' + (name or var.replace('DF_', '').replace('Cheat_', '')), p, src=SLOW_COST)
+    return cost_values[var]
 labels = [e.string('Shop_' + c, src=song3) for c in CHEATS]
 last = None
-for f, lab in zip(facts, labels):
+for i, (f, lab) in enumerate(zip(facts, labels)):
     add, chk = e.pc1(sc, 'OpChangeMembership', f), e.pc1(sc, 'OpCheckReference', f)
-    e.retarget(sc.ops[add], f, lab); e.retarget(sc.ops[chk], f, lab)
-    e.insert(sc, chk + 1, icon_ops()); last = (add, chk, sc.br(chk), f)
+    e.retarget(sc.ops[add], f, lab)
+    end_ = sc.br(chk)
+    if CHEATS[i] == 'Melmans_Trash':
+        # The Branch reuses a shared cost ReferenceStack, so retargeting it in place would change every fact branch.
+        # Clone the branch with its own stack/new price and let the clone's false branch skip the old copy.
+        repl = {f: lab, SLOW_COST: cost_for('Cheat_Debug_FixThePlane', 'Melmans_Trash')}
+        clone_ops = e.ops(sc, chk, end_, repl=repl); clone_ops[1:1] = icon_ops()
+        clone_ops[0].br = ('pc', end_)      # skip the unreachable old copy after the inserted icon ops
+        e.insert(sc, chk, clone_ops)
+    else:
+        e.retarget(sc.ops[chk], f, lab)
+        e.insert(sc, chk + 1, icon_ops())
+    last = (add, chk, end_, f)
 add, chk, end, f = last
-new = {k: e.string('Shop_' + k, src=song3) for k in NEW}
+new = {k: e.string('Shop_' + k, src=song3) for k in NEW if NEW_KEY_VARS.get(k) in PRICE}
 # Give Coins: the price on show is 100, and behind the line that takes it 1 comes back
-SLOW_COST = e.one('ValueInfo', 'cost_Minigolf_stop'); COST100 = e.value('cost_Give_Coins', 100, src=SLOW_COST)
 CI = next(v for v in sc.vars.values() if u.tstr[u.word(v + 0x2c)] == 'Current Item Cost'); SPENT = u.ext_keys.index(glob_key(GLOB['places']['Coins Spent']))
 pay = [pc for pc in e.pcs(sc, 'OpSetValue', CI) if SPENT in ext_words(e, sc.ops[pc])]; assert len(pay) == 1, pay
 minus1 = next(x for x in sorted(u.objects) if u.obj_class(x) == 'ValueRHSVariant' and u.word(x + 0xc) == 1 and u.ptr(x + 0x10) in u.objects and u.word(u.ptr(x + 0x10) + 8) == 0 and u.word(u.ptr(x + 0x10) + 0x20) == 1)
@@ -41,7 +62,8 @@ back = e.op(sc.ops[pay[0]]); less = e.clone(minus1); e.poke((less, 8), e.clone(u
 e.insert(sc, pay[0] + 1, [e.op(sc.ops[chk], {f: new['Give_Coins']}, br=('rel', 2)), back])
 e.insert(sc, add + 1, [e.op(sc.ops[add], {f: r}) for r in new.values()])
 for k, r in new.items():
-    o = e.ops(sc, chk, end, repl={f: r, **({SLOW_COST: COST100} if k == 'Give_Coins' else {})}, ext={UPWARP: glob_key(GLOB[k])})
+    var = NEW_KEY_VARS[k]; cost = cost_for(var)
+    o = e.ops(sc, chk, end, repl={f: r, **({SLOW_COST: cost} if cost is not SLOW_COST else {})}, ext={UPWARP: glob_key(GLOB[k])})
     o[0].br = ('rel', len(o) + 7); o[1:1] = icon_ops()
     e.insert(sc, end, o)
 song4 = e.string('Shop_VRave_Song4', src=song3)
@@ -49,7 +71,7 @@ e.insert(sc, a3 + 1, [e.op(sc.ops[a3], {song3: song4})])
 e.insert(sc, s3e, e.ops(sc, s3, s3e, repl={song3: song4}, ext={SONG3: glob_key(GLOB['Song4'])}))
 bonus = S('lemurLoot_item_CardMatch_1')       # the cut Monkey Match bonus card (build_card.py): its text, icon and price are the game's own
 e.insert(sc, a3 + 1, [e.op(sc.ops[a3], {song3: bonus})])
-e.insert(sc, s3e, e.ops(sc, s3, s3e, repl={song3: bonus, icon_rave: icon_card, e.one('ValueInfo', 'cost_VRaveSong_3'): e.one('ValueInfo', 'cost_Card_Match_1')}, ext={SONG3: glob_key(1338)}))
+e.insert(sc, s3e, e.ops(sc, s3, s3e, repl={song3: bonus, icon_rave: icon_card, e.one('ValueInfo', 'cost_VRaveSong_3'): cost_for('DF_Minigames_CardMatch_Extra_1', 'CardMatch_Extra_1')}, ext={SONG3: glob_key(1338)}))
 crown, crown_icon, crown_mdl = S('lemurLoot_item_CardMatch_2'), e.one('SpriteInfo', 'Item_Icon_c_Julien_Crown'), e.one('ModelInfo', 'C:/TFB/Content/Models/DutyFree_MDLs/Julien_Crown.mdl')
 CROWN = glob_key(1313)
 pen = Level(f'{R}/penguins.level.bld'); e.app.new_section_ok = True

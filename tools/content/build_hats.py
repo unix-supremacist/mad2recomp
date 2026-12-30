@@ -1,6 +1,6 @@
 """build_hats.py BASE_DIR RETAIL_DIR OUT_DIR [LEVEL...]: levels whose penguins wear the hats of Penguin Safari (ConvoyChase, FixThePlane, Waterhole).
 
-Every penguin's hat is a cheat and a Duty Free item of its own (build_title.py, build_shop.py, pausepage.py; variables Cheat_Hat_* of build_global.py).
+Every penguin's hat is a costume item of its own (build_shop.py, pausepage.py), not a cheat/code (issue #1): the legacy Cheat_Hat_* global variables in build_global.py remain internal costume flags for their shop/pause pages and old saves.
 Worn by every penguin whose model has the attachment point "Hat". Per penguin: a copy of Waterhole's Clothing_Alex actor and script (the shipped way to dress
 somebody: put the item on when the variable is 2, follow the wearer's opacity, leave with the wearer), with the hat model from penguins.bld as its item.
 Convoy's Private, Kowalski and Rico share Penguin_Script.ai and are told apart by the number the script itself tests."""

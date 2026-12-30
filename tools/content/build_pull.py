@@ -1,4 +1,4 @@
-"""build_pull.py BASE_DIR OUT_DIR RETAIL_DIR: the cheats Cub Magnet (Cheat_CubMagnet) and Fruit Magnet (Cheat_FruitMagnet): what is within 50 feet comes to the player.
+"""build_pull.py BASE_DIR OUT_DIR RETAIL_DIR: the cheats Monkey Magnet (Cheat_MonkeyMagnet, which also catches cubs) and Fruit Magnet (Cheat_FruitMagnet): what is within 50 feet comes to the player.
 
 Cubs (Rites of Passage, "get the cubs", RoP_Cub.ai): a cub is caught by touching it and runs away from Alex at up to 45 feet a second. Only the one whose turn it is, once its close-up is over ($cutscene state 3).
   It changes to the behaviour of the close-up, which does nothing at 5, and slides to him through whatever is in between; once it is on its way it always arrives.
@@ -33,7 +33,7 @@ def cubs(e):
     sc = script(e, 'RoP_Cub.ai'); L = Lines(e, sc); k = kinds(e, sc)
     assert k[71:73] == ['CheckValue', 'CheckValue'] and sc.br(71) == sc.br(72) == 88 and k[89:91] == ['UserBehavior', 'CheckValue'] and k[158:160] == ['CheckValue', 'FlowBehavior'], k[70:92]
     L.insert(72, f'''
-        IF [G:Cub_Magnet] >= 2 else on
+        IF [G:Monkey_Magnet] >= 2 else on
         IF [$cutscene state] == 3 else on
         IF {AWAY} <= 50 else on
         [$cutscene state] = 5
@@ -98,6 +98,6 @@ for l in ('BraveNewWild', 'Prepare2Launch_Plane', 'Watercaves', 'Waterhole', 'Wo
 if __name__ == '__main__':
     for l in sys.argv[4:] or DO:
         e, p = level(l)
-        if any(e.u.ext_keys.count(Lines.known[k]) for k in ('Cub_Magnet', 'Fruit_Magnet')): print(l, 'pulled already'); continue
+        if any(e.u.ext_keys.count(Lines.known[k]) for k in ('Monkey_Magnet', 'Fruit_Magnet')): print(l, 'pulled already'); continue
         for f in DO[l]: f(e)
         e.save(p); print('magnets:', l, ', '.join(f.__name__ for f in DO[l]))

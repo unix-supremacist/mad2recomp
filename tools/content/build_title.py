@@ -1,17 +1,22 @@
 """build_title.py BASE_DIR OUT_DIR: Character Switch and Coin Magnet in Toggle Cheats, their codes, and all new cheats in the master code."""
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from igs import Edit, glob_key
+from igs import Edit, glob_key, ext_words
+from igzappend import top_list
 from pak import Pak
+from shop_catalog import BUYABLE_CHEATS, GLOB_KEY
 from texts import BALL_SLOW, LANGS, NEW, NEW_COSTUMES, PAUSE, pick
 B, O = sys.argv[1:3]
 GLOB = json.load(open(f'{O}/global_index.json')); GLOB['Bonus_Card'] = 1338      # (DF_Minigames_CardMatch_Extra_1, one of the game's own)
+_gu = Edit(f'{B}/global.level.bld').u
+_gn = [_gu.name(a) if a in _gu.objects else '' for a in top_list(_gu)]
+KEY_NAME = {glob_key(i): _gn[i] for i in range(len(_gn)) if _gn[i]}
 CODES = {'Character_Switch': (4, 8, 2, 1, 4, 8, 2, 1), 'Coin_Magnet': (9, 5, 9, 5, 0, 4, 0, 4), 'PAL_Mort': (2, 5, 2, 5, 2, 5, 2, 5), 'Photo_Album': (3, 5) * 4, 'Bonus_Card': (5, 5, 3, 3, 5, 5, 3, 3),
          'Moves_Alex': (4, 9) * 4, 'Moves_Marty': (8, 9) * 4, 'Moves_Gloria': (2, 9) * 4, 'Moves_Melman': (1, 9) * 4,
-         'Hat_Skipper': (7, 7, 9, 9) * 2, 'Hat_Private': (7, 7, 3, 3) * 2, 'Hat_Kowalski': (7, 7, 6, 6) * 2, 'Hat_Rico': (7, 7, 10, 10) * 2, 'Stop_72': (7, 2) * 4, 'Stop_Now': (7, 2, 2, 7) * 2, 'First_Golf': (0, 9) * 4, 'Monkey_Magnet': (5, 9, 5, 9, 4, 0, 4, 0), 'Give_Coins': (10, 9) * 4,
-         'Durian_Magnet': (2, 3, 2, 3, 0, 4, 0, 4), 'Marty_Kick': (8, 5) * 4, 'Skip_Monkeys': (5,) * 8, 'Mort_Mangoes': (1, 5) * 4,
-         'Cub_Magnet': (4, 6, 4, 6, 0, 4, 0, 4), 'Fruit_Magnet': (3, 8, 3, 8, 0, 4, 0, 4),
-         'Coin_Repulser': (4, 0, 4, 0, 5, 9, 5, 9), 'Monkey_Repulser': (0, 4, 0, 4, 9, 5, 9, 5), 'Durian_Repulser': (4, 0, 4, 0, 3, 2, 3, 2), 'Cub_Repulser': (4, 0, 4, 0, 6, 4, 6, 4), 'Fruit_Repulser': (4, 0, 4, 0, 8, 3, 8, 3), 'Free_Cam': (7, 1) * 4, 'Alex_Claws': (4, 3) * 4, 'Unlimited_Mangoes': (4, 4, 8, 8, 5, 5, 10, 10)}      # symbols: CHEAT-CODES.md
+         'Stop_72': (7, 2) * 4, 'Stop_Now': (7, 2, 2, 7) * 2, 'First_Golf': (0, 9) * 4, 'Monkey_Magnet': (5, 9, 5, 9, 4, 0, 4, 0), 'Give_Coins': (10, 9) * 4,
+         'Marty_Kick': (8, 5) * 4, 'Skip_Monkeys': (5,) * 8, 'Mort_Mangoes': (1, 5) * 4,
+         'Fruit_Magnet': (3, 8, 3, 8, 0, 4, 0, 4),
+         'Coin_Repulser': (4, 0, 4, 0, 5, 9, 5, 9), 'Monkey_Repulser': (0, 4, 0, 4, 9, 5, 9, 5), 'Fruit_Repulser': (4, 0, 4, 0, 8, 3, 8, 3), 'Free_Cam': (7, 1) * 4, 'Alex_Claws': (4, 3) * 4, 'Unlimited_Mangoes': (4, 4, 8, 8, 5, 5, 10, 10)}      # symbols: CHEAT-CODES.md
 e = Edit(f'{B}/title.level.bld'); u = e.u
 P = 'title_master.ai', 'title_cheat_entry_menus.ai'
 full = {u.name(a).split('/')[-1]: u.name(a) for a in u.find('ScriptInfo')}
@@ -26,8 +31,12 @@ for k in [k for k in s if k not in ('Bonus_Card', 'First_Golf')]: e.insert(rows,
 # code: IF loop index == K { 8 x (slot, symbol); name; FLOW }, cloned from Upwarp's (index 21: 6 6 4 4 2 2 0 0)
 name = [pc for pc in e.pcs(menu, 'OpSetReference', up)]; assert len(name) == 1
 c0 = name[0] - 17; c1 = menu.br(c0); assert u.obj_class(menu.ops[c0]) == 'OpCheckValue' and c1 == c0 + 19, (c0, c1)
-for i, (k, code) in enumerate(CODES.items()):
-    o = e.ops(menu, c0, c1, repl={up: s[k]})
+# Retired family codes still unlock the merged canonical cheat (issue #1 / plan 3.4).
+ALIAS_CODES = {'Cub_Magnet': ('Monkey_Magnet', (4, 6, 4, 6, 0, 4, 0, 4)), 'Durian_Magnet': ('Fruit_Magnet', (2, 3, 2, 3, 0, 4, 0, 4)),
+               'Cub_Repulser': ('Monkey_Repulser', (4, 0, 4, 0, 6, 4, 6, 4)), 'Durian_Repulser': ('Fruit_Repulser', (4, 0, 4, 0, 3, 2, 3, 2))}
+code_rows = [(k, CODES[k], k) for k in CODES] + [(k, code, target) for k, (target, code) in ALIAS_CODES.items()]
+for i, (k, code, target) in enumerate(code_rows):
+    o = e.ops(menu, c0, c1, repl={up: s[target]})
     o[0] = e.op(menu.ops[c0], lit={21: K0 + i}, br=('rel', c1 - c0))
     for j, sym in enumerate(code): o[2 + 2 * j] = e.op(menu.ops[c0 + 2], lit={6: sym})      # always from a '6': replacing a 0 would hit other fields
     e.insert(menu, c1, o)
@@ -39,10 +48,28 @@ hole, H3, H12 = e.one('StringInfo', 'Cheat_GolfHole'), glob_key(1350), glob_key(
 h0 = e.pc1(rows, 'OpChangeMembership', hole) - 1; h1 = rows.br(h0); assert u.obj_class(rows.ops[h1 - 1]) == 'OpFlow' and h1 == h0 + 3
 e.insert(rows, h0, e.ops(rows, h0, h1, ext={H3: H12}) + [e.op(rows.ops[h1 - 1], br=('pc', h1))])
 h0 = e.pc1(menu, 'OpCheckReference', hole); e.insert(menu, h0, e.ops(menu, h0, menu.br(h0), ext={H3: H12}))
-# master code: (cheat value -> variable; = 2) pairs; the last pair before its FLOW is the pattern
+# master code: (cheat value -> variable; = 2) pairs; the last pair before its FLOW is the pattern.
+# Issue #1: unlock exactly the shop-buyable cheat set (shared shop_catalog.py). Code-only cheats and goods/costumes
+# are skipped if the retail block targets them; missing buyable cheats are appended.
 a0 = e.pc1(menu, 'OpCheckReference', allc); a1 = menu.br(a0); pat = b0 + 1
-for key in [MIR] + [glob_key(GLOB[k]) for k in s]:
-    e.insert(menu, a1 - 1, [e.op(menu.ops[pat], ext={UPW: key}), e.op(menu.ops[a1 - 2])])
+assert a1 - a0 > 4 and (a1 - a0 - 2) % 2 == 0, (a0, a1)
+seen_master = set()
+for pc in range(a0 + 1, a1 - 1, 2):
+    assert u.obj_class(menu.ops[pc]) == 'OpSetReference' and u.obj_class(menu.ops[pc + 1]) == 'OpSetValue', (pc, u.obj_class(menu.ops[pc]), u.obj_class(menu.ops[pc + 1]))
+    names = [KEY_NAME.get(u.ext_keys[i]) for i in ext_words(e, menu.ops[pc])]
+    names = [n for n in names if n]
+    keep = len(names) == 1 and names[0] in BUYABLE_CHEATS and names[0] not in seen_master
+    if keep:
+        seen_master.add(names[0])
+    else:
+        e.insert(menu, pc, [e.op(menu.ops[a1 - 1], br=('rel', 3))])      # skip this pair (code-only, good, or duplicate)
+for var in BUYABLE_CHEATS:
+    if var in seen_master:
+        continue
+    key = GLOB_KEY.get(var)
+    if key is None or key not in GLOB:
+        raise SystemExit(f'master code: no global key for buyable cheat {var}')
+    e.insert(menu, a1 - 1, [e.op(menu.ops[pat], ext={UPW: glob_key(GLOB[key])}), e.op(menu.ops[a1 - 2])])
 # Minigames: the golf holes, the shuffleboard and Lemur Rave of the first game as entries of their own, when the launcher made them (Mad1_*_Here, native_cheatvars.h). They open the levels of the
 # mini-golf and of Hot Durian with Mad1_Mode = 1 / 2 / 3 (4 = this game's course, then the first game's, see build_framerate.py), and the program puts the first game's files in their place (native_mad1golf.h, native_mad1level.h).
 exts = lambda o: {u.ext_keys[w & 0xffffff] for x in e.reach(o) for li in [u.list_info(x)] if li and li[1] for w in [u.word(li[0])] if w >> 31}      # variables of other files

@@ -236,13 +236,9 @@ static int ach_t_gallery(const char *arg, int *have, int *want) {
     for (int i = 0; i <= n; i++) { u32 v = i < n ? rd32(dm + 4 * i) : 0; int id = i == n ? ach_pietro() ? 100 : -1 : v ? (int)ch_rd(v + 0x24) : -1, on = 0; if (id < 0 || id >= (i == n ? 101 : 100) || seen[id]) continue; seen[id] = 1;
         for (int k = 1; k < 7; k++) on |= ach_num(ch_rd(rd32(da + 4 * (id * 8 + k)) + 0x24)) > 0; for (int k = 1; k < 3; k++) on |= ach_num(ch_rd(rd32(db + 4 * (id * 3 + k)) + 0x24)) > 0; *have += on; }
     return *have >= 101; }
-/* what Duty Free and the pause menu sell (tools/content/pausepage.py, build_shop.py); 0 = not bought, 1 = off, 2 = on */
-#define ACH_CHEATS "Cheat_Marty_SprintJuice DF_Invincible_Alex DF_Invincible_Gloria DF_Invincible_Marty DF_Gloria_Pepper_Charge DF_Giant_Frogs DF_Gloria_swims_backwards DF_Invisible_Zooster DF_Alex_Fast_Mango " \
-    "Cheat_GiantMangoes Cheat_Penguin_Mangoes DF_Gloria_Buttbounce Cheat_Debug_FixThePlane Cheat_Debug_VolcanoRave Cheat_Debug_Upwarp Cheat_MirrorMode Cheat_Switcher Cheat_CoinMagnet Cheat_MonkeyMagnet Cheat_DurianMagnet Cheat_CubMagnet Cheat_FruitMagnet Cheat_CoinRepulser Cheat_MonkeyRepulser Cheat_DurianRepulser Cheat_CubRepulser Cheat_FruitRepulser Cheat_FreeCam Cheat_AlexClaws Cheat_MartyKick Cheat_SkipMonkeys Cheat_MortMangoes Cheat_PalMort DF_Minigames_Minigolf_Stop Cheat_Golf72Stop Cheat_GolfStopNow Cheat_Mad1Moves_Alex Cheat_Mad1Moves_Marty Cheat_Mad1Moves_Gloria Cheat_Mad1Moves_Melman Cheat_GiveCoins Cheat_UnlimitedMangoes"
-#define ACH_GOODS "DF_Monkey_Gallery DF_Photo_Album DF_Video_1 DF_Video_2 DF_Video_4 DF_Video_5 DF_Alex_Foam_Finger DF_Alex_Fruit_Hat DF_Gloria_Snorkel DF_Gloria_Swimwear DF_Marty_Sunglasses DF_Marty_Hat DF_Melman_Witchdoctor " \
-    "DF_Melman_Clockhead DF_MotoMoto_Mustache DF_Julien_Crown Cheat_Hat_Skipper Cheat_Hat_Private Cheat_Hat_Kowalski Cheat_Hat_Rico DF_Minigames_Diving_Extra_1 DF_Minigames_Diving_Extra_2 DF_Minigames_Minigolf_Hole_1 " \
-    "DF_Minigames_Minigolf_Hole_2 DF_Minigames_Minigolf_Hole_3 DF_Minigames_Animal_Chess_SunTzu DF_Minigames_Volcano_Rave_Song_1 DF_Minigames_Volcano_Rave_Song_2 DF_Minigames_Volcano_Rave_Song_3 " \
-    "DF_Minigames_Volcano_Rave_Song_4 DF_Minigames_CardMatch_Extra_1"
+/* what Duty Free and the pause menu sell (tools/content/shop_catalog.py); 0 = not bought, 1 = off, 2 = on.
+ * ACH_CHEATS = buyable cheats, ACH_GOODS = shop-buyable goods (generated into native_shoplist.h from the same catalogue the builders use). */
+#include "native_shoplist.h"
 static const char *ach_word(const char *p, char *w, size_t n) { while (*p == ' ') p++; size_t k = strcspn(p, " "); if (!k) return NULL; snprintf(w, n, "%.*s", (int)k, p); return p + k; }
 static int ach_lent(const char *name) { for (int i = 0; i < cl_n; i++) if (cl[i].on && !strcmp(cl[i].name, name)) return 1; return 0; }
 static int ach_t_bought(const char *arg, int *have, int *want) { char w[48]; *have = *want = 0; for (const char *p = arg; (p = ach_word(p, w, sizeof w)); ) { int v = ach_gv(w); ++*want; *have += v >= 1 && v <= 2 && !ach_lent(w); } return *have == *want; }
@@ -279,7 +275,10 @@ static void ach_award(int n) {
     static const struct { int n; const char *lv; } L[] = { { 1, "IslandFever" }, { 2, "Prepare2Launch_Plane" }, { 5, "penguins2" }, { 6, "ConvoyChase" }, { 7, "RitesOfPassage" }, { 9, "Watercaves" }, { 10, "Wooing_Gloria" }, { 8, "Morts_Adventure" } };
     for (unsigned i = 0; i < sizeof L / sizeof *L; i++) if (L[i].n == n && !strcasecmp(L[i].lv, ach_run.lv)) { if (n == 8) ach_ended(ach_run.lv, 120, "mort_speedrun"); else ach_mirrored(ach_run.lv); }
 }
-void mad2_ach_repulsed(int monkey) { ach_give(ach_find(monkey ? "monkey_repulsed" : "coin_repulsed"), "caught it anyway"); }      /* native_objects.h */
+void mad2_ach_repulsed(int kind) {      /* native_objects.h / ach_watch: 0 coin, 1 monkey, 2 durian, 3 cub, 4 pepper, 5 carrot, 6 mango */
+    static const char *const id[] = { "coin_repulsed", "monkey_repulsed", "durian_repulsed", "cub_repulsed", "pepper_repulsed", "carrot_repulsed", "mango_repulsed" };
+    if (kind >= 0 && kind < (int)(sizeof id / sizeof *id)) ach_give(ach_find(id[kind]), "caught it anyway");
+}
 void mad2_ach_shuffle(int board) { ach_init(); ach_mark("shuffleboard_hard", board, "shuffleboard"); }      /* native_mad1shuffle.h: the computer has lost on Hard */
 void mad2_ach_rave(int song) { ach_init(); ach_mark("lemur_rave_songs", song, "Lemur Rave"); }      /* native_mad1play.h: 0 to 4 the first game's songs, 5 to 9 this game's */
 /* What has to be seen in the very step */
@@ -290,7 +289,7 @@ static void ach_watch(int play) {
     if (mad2_oob.n_warps > warps) ach_give(ach_find("upwarp"), "upwarp"); warps = mad2_oob.n_warps;
     if (ach_actor(AW_ALEX, 0) && ach_lo(AW_ALEX, "Alex_MangoCount")) {
         int v = ach_l_(AW_ALEX, "Alex_MangoCount"), back = ach_actor(AW_DODGE, 0) && v == ach_v(AW_DODGE, "RememberedMangoCount") && v - mango != 5;      /* the dodgeball game takes them all away and gives them back */
-        if (mango >= 0 && v > mango && !back && v - mango <= 100) ach_add("mangos_500", v - mango, "mangoes"); mango = v; int i = ach_find("mangos_300"); if (i >= 0 && v > ach_a[i].keep) ach_keep("mangos_300", v, "mangoes at once"); }
+        if (mango >= 0 && v > mango && !back && v - mango <= 100) { ach_add("mangos_500", v - mango, "mangoes"); if (mad2_cv_on(CV_FRUITREPULSER) && !ach_lent("Cheat_FruitRepulser")) mad2_ach_repulsed(6); } mango = v; int i = ach_find("mangos_300"); if (i >= 0 && v > ach_a[i].keep) ach_keep("mangos_300", v, "mangoes at once"); }
     if (ach_actor(AW_CLINIC, 0)) { int v = ach_l_(AW_CLINIC, "Achievement Counter"); if (v > cured && v < 1000) ach_add("patients_100", v - cured, "patients"); cured = v; }
     if (ach_actor(AW_RAVE, 0)) {
         u32 m = ach_vo(ach_actor(AW_RAVE, 0), "got monkey"); int c = m && ch_rd(m + 0x24) != 0, e = ach_v(AW_RAVE, "end timer"), hard = ach_l_(AW_RAVE, "Difficulty"); if (c && !caught && hard == 2) ach_add("rave_monkeys", 1, "a monkey on hard"); caught = c;

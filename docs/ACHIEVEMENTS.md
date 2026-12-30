@@ -50,7 +50,8 @@ What exactly counts:
 | Monkey Mosh Pit | 3 monkeys caught in songs on hard, over all. A monkey that is caught does not come back in that saved game, a new one has them again |
 | Samba King | one player, every note, normal or hard |
 | Mango Harvest, Fruit Stand, Doctor of the Century | counted over all saved games. The mangoes that the dodgeball game hands back do not count |
-| Cheat Sheet, Nothing to Declare | what can be bought. Cheats unlocked by their codes count as well. Cheats that Chaos Mode lends do not count, here and for He Cheated |
+| Cheat Sheet, Nothing to Declare | only the shared buyable list (`tools/content/shop_catalog.py`): every buyable cheat and shop good. Codes, purchases and unlock-all count equally; code-only cheats such as Free Camera are excluded from both requirement and progress. Cheats that Chaos Mode lends do not count, here and for He Cheated (which still notices any cheat switched on) |
+| Hard Currency, Not So Fast, Cub Catcher, Stubborn Durian, Hot Pursuit, Carrot Thief, Mango Tango | collect a coin, monkey, cub, durian, pepper, carrot or mango while the matching repulser (Coin, merged Monkey family or merged Fruit family) is switched on and not lent. A repulser merely switched on does not unlock them; the collection events are the game's real pickups/catches |
 | Monkey Stylist | every one of the 101 monkeys has something in its room or something on |
 | I Like to Move It | a song counts when it is finished, on medium or hard |
 | Smooth Slider | one player against the computer on hard, once on each of the three boards |

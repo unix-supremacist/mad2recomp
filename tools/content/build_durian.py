@@ -1,12 +1,12 @@
-"""build_durian.py BASE_DIR OUT_DIR: the cheat Durian Magnet (Cheat_DurianMagnet) in Juicy Juicy, which is played in Wooing Gloria.
+"""build_durian.py BASE_DIR OUT_DIR: the cheat Fruit Magnet (Cheat_FruitMagnet, which also pulls durians) in Juicy Juicy, which is played in Wooing Gloria.
 
 Veggie5.ai is one durian. Its number: 0 fallen from a tree, 6 and then 5 knocked off a cart, 10 on a cart, 99 burst. It is caught by the hippo it touches.
-With the cheat on, in every frame: IF Cheat_DurianMagnet >= 2 { IF number is not 10, 99 { IF Gloria is 2 to 45 (feet) away { speed = 30 towards Gloria } } }
+With the cheat on, in every frame: IF Cheat_FruitMagnet >= 2 { IF number is not 10, 99 { IF Gloria is 2 to 45 (feet) away { speed = 30 towards Gloria } } }
 That is a speed, not a step, so it is the same at every frame rate. The line is the kind the game uses itself (Water_Sprayer.ai, the zip vines of Player_Alex.ai)."""
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from igs import Edit, Ref, glob_key      # noqa: E402
-B, O = sys.argv[1:3]; CHEAT = glob_key(json.load(open(f'{O}/global_index.json'))['Durian_Magnet'])
+B, O = sys.argv[1:3]; CHEAT = glob_key(json.load(open(f'{O}/global_index.json'))['Fruit_Magnet'])
 SELF, NUMBER, AWAY, BEARING, PITCH, MOTION = 0xcfe3d984, 0x4f9fbcc6, 0x6a4f377b, 0xaa1f8a9e, 0x523305f2, 0x1f5b6317
 p = f'{O}/Wooing_Gloria.level.bld'; e = Edit(p if os.path.exists(p) else f'{B}/Wooing_Gloria.level.bld'); u = e.u
 if CHEAT in u.ext_keys: raise SystemExit('Wooing Gloria: durian magnet done already')

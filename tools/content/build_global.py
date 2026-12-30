@@ -22,7 +22,7 @@ for k, v in (('Mort_Push', 1.0), ('Mort_Brake', .1), ('Mort_Brake2', .2), ('Mort
     new[k] = k; e.value(k, v, src=e.one('ValueInfo', 'Aspect Ratio') if isinstance(v, float) else u7)
 for n in MOVES:
     if n != 'Alex': more('Moves_' + n, 'Cheat_Mad1Moves_' + n)
-for n in HATS: more('Hat_' + n, 'Cheat_Hat_' + n)      # (build_hats.py; native_cheatvars.h saves them)
+for n in HATS: more('Hat_' + n, 'Cheat_Hat_' + n)      # (build_hats.py; internal costume flags, no longer cheats/codes; native_cheatvars.h saves them)
 more('Photo_Request', 'Photo_Request')      # 1 = take a picture, 2 = show the album (pause menu)
 more('Photo_Kept', 'Photo_Kept'); more('Photo_Stored', 'Photo_Stored')      # pictures as files, see native_photos.h
 more('Switcher_Here', 'Switcher_Here')      # a character switcher is running (build_switcher.py): counts down, see below
@@ -57,7 +57,7 @@ for si in u.find('ScriptInfo'):                       # membership of the "Cheat
     try: sc = e.script(u.name(si))
     except (Exception, SystemExit): continue
     pc = e.pcs(sc, 'OpChangeMembership', mirror)
-    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes', 'Cub_Magnet', 'Fruit_Magnet'] + [n + '_Repulser' for n in REPULSERS] + ['Free_Cam', 'Alex_Claws'] + ['Moves_' + n for n in MOVES] + ['Hat_' + n for n in HATS] + ['Unlimited_Mangoes']] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes', 'Cub_Magnet', 'Fruit_Magnet'] + [n + '_Repulser' for n in REPULSERS] + ['Free_Cam', 'Alex_Claws'] + ['Moves_' + n for n in MOVES] + ['Unlimited_Mangoes']] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
 # pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
 item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
 one = None; done = 0

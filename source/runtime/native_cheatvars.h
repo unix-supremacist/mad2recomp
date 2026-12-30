@@ -25,7 +25,7 @@ static u32 g_heap_top;   /* tentative definition; the real one is further down l
 static void mad2_save_dir(char *out, size_t n);
 static volatile int mad2_save_open;      /* a save file is being written (its handle + 1) */
 
-enum { CV_FIXPLANE, CV_VOLCANO, CV_CHECKPOINT, CV_UPWARP, CV_MINIGAMEFIX, CV_GOLF10, CV_GOLF11, CV_GOLF12, CV_MIRROR, CV_SWITCHER, CV_COINMAGNET, CV_SONG4, CV_PIETRO, CV_PALMORT, CV_GOLF72, CV_GOLFNOW, CV_MAD1GOLF, CV_MONKEYMAGNET, CV_GIVECOINS, CV_DURIAN, CV_MARTYKICK, CV_SKIPMONKEYS, CV_MORTMANGOES, CV_CUBMAGNET, CV_FRUITMAGNET, CV_COINREPULSER, CV_MONKEYREPULSER, CV_DURIANREPULSER, CV_CUBREPULSER, CV_FRUITREPULSER, CV_FREECAM, CV_ALEXCLAWS,
+enum { CV_FIXPLANE, CV_VOLCANO, CV_CHECKPOINT, CV_UPWARP, CV_MINIGAMEFIX, CV_GOLF10, CV_GOLF11, CV_GOLF12, CV_MIRROR, CV_SWITCHER, CV_COINMAGNET, CV_SONG4, CV_PIETRO, CV_PALMORT, CV_GOLF72, CV_GOLFNOW, CV_MAD1GOLF, CV_MONKEYMAGNET, CV_GIVECOINS, CV_MARTYKICK, CV_SKIPMONKEYS, CV_MORTMANGOES, CV_FRUITMAGNET, CV_COINREPULSER, CV_MONKEYREPULSER, CV_FRUITREPULSER, CV_FREECAM, CV_ALEXCLAWS,
        CV_UNLIMITEDMANGOES, CV_MOVES, /* Alex, Marty, Gloria, Melman */ CV_HATS = CV_MOVES + 4, /* Skipper, Private, Kowalski, Rico */ CV_MAP = CV_HATS + 4, /* places of the map, no cheats (below) */ CV_N = CV_MAP + 14 };
 static struct Mad2CV {
     const char *name;
@@ -43,10 +43,10 @@ static struct Mad2CV {
     { "Cheat_Mad1Golf" },                        /* the first game's minigolf is in the minigame menu: 1 and 2 (block 3b0) */
     { "Cheat_MonkeyMagnet" },                    /* all in MonkeyPickup.ai (tools/content/build_magnet.py) */
     { "Cheat_GiveCoins" },                       /* does nothing but cost 99 */
-    { "Cheat_DurianMagnet" }, { "Cheat_MartyKick" },      /* tools/content/build_durian.py, build_kick.py */
+    { "Cheat_MartyKick" },      /* tools/content/build_kick.py */
     { "Cheat_SkipMonkeys" }, { "Cheat_MortMangoes" },      /* tools/content/build_magnet.py, build_mort.py */
-    { "Cheat_CubMagnet" }, { "Cheat_FruitMagnet" },      /* tools/content/build_pull.py */
-    { "Cheat_CoinRepulser" }, { "Cheat_MonkeyRepulser" }, { "Cheat_DurianRepulser" }, { "Cheat_CubRepulser" }, { "Cheat_FruitRepulser" },      /* native_objects.h */
+    { "Cheat_FruitMagnet" },      /* tools/content/build_durian.py, build_pull.py */
+    { "Cheat_CoinRepulser" }, { "Cheat_MonkeyRepulser" }, { "Cheat_FruitRepulser" },      /* native_objects.h */
     { "Cheat_FreeCam" }, { "Cheat_AlexClaws" },  /* native_claws.h */                         /* the debug camera: tools/content/build_freecam.py */
     { "Cheat_UnlimitedMangoes" },                /* tools/content/build_unlimited.py */
     { "Cheat_Mad1Moves_Alex" }, { "Cheat_Mad1Moves_Marty" }, { "Cheat_Mad1Moves_Gloria" }, { "Cheat_Mad1Moves_Melman" },      /* native_mad1moves.h */
@@ -197,13 +197,21 @@ static void mad2_cv_note_delete(const char *bn) {
     if (strncmp(bn, "save_game", 9) || bn[9] < '0' || bn[9] > '9' || bn[10]) return;
     char f[1100], t[1150]; mad2_cv_slot_path(bn[9] - '0', f, sizeof f); snprintf(t, sizeof t, "%s.deleted_by_game", f); rename(f, t);
 }
+/* Retired variables from merged families (issue #1 / plan 3.4). Old sidecars keep loading: their value
+ * migrates to the canonical cheat (on wins over merely unlocked), and only the canonical name is written back. */
+static const struct { const char *old, *now; } mad2_cv_alias[] = {
+    { "Cheat_CubMagnet", "Cheat_MonkeyMagnet" }, { "Cheat_CubRepulser", "Cheat_MonkeyRepulser" },
+    { "Cheat_DurianMagnet", "Cheat_FruitMagnet" }, { "Cheat_DurianRepulser", "Cheat_FruitRepulser" },
+};
 static void mad2_cv_read_file(const char *pth) {
     FILE *f = fopen(pth, "r"); if (!f) return;
     char ln[160]; int moves = 0;
     while (fgets(ln, sizeof ln, f)) {
         char *eq = strchr(ln, '='); if (!eq) continue; *eq = 0;
         int v = atoi(eq + 1);
-        for (int i = 0; i < CV_N; i++) if (!strcmp(ln, mad2_cv[i].name) && (v == 1 || v == 2)) mad2_cv_saved[i] = v;
+        for (int i = 0; i < CV_N; i++) if (!strcmp(ln, mad2_cv[i].name) && (v == 1 || v == 2) && v > mad2_cv_saved[i]) mad2_cv_saved[i] = v;
+        for (unsigned k = 0; k < sizeof mad2_cv_alias / sizeof *mad2_cv_alias; k++) if (!strcmp(ln, mad2_cv_alias[k].old) && (v == 1 || v == 2))
+            for (int i = 0; i < CV_N; i++) if (!strcmp(mad2_cv_alias[k].now, mad2_cv[i].name) && v > mad2_cv_saved[i]) mad2_cv_saved[i] = v;
         if (!strcmp(ln, "Cheat_Mad1Moves") && (v == 1 || v == 2)) moves = v;      /* one cheat for all four until 2026-12-23 */
     }
     fclose(f);

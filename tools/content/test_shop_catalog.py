@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Checks the canonical shop catalogue, generated C header and issue #1 economy.
+
+Run from the repository root: python3 tools/content/test_shop_catalog.py
+"""
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import shop_catalog as c
+
+ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+def fail(msg):
+    raise SystemExit('test_shop_catalog: FAIL: ' + msg)
+
+
+def parse_macro(text, name):
+    m = re.search(r'^#define ' + re.escape(name) + r'((?:[^\n]*\\\n)*[^\n]*)$', text, re.M)
+    if not m:
+        fail('missing macro ' + name)
+    return ' '.join(re.findall(r'"([^"]*)"', m.group(1))).split()
+
+
+def main():
+    # Disjoint roles and no missing/duplicate classification.
+    b, co, g = set(c.BUYABLE_CHEATS), set(c.CODE_ONLY_CHEATS), set(c.GOODS)
+    if b & co or b & g or co & g:
+        fail('a variable is in more than one shop category')
+    if len(co) != len(set(co)):
+        fail('duplicate code-only cheat')
+    if c.PRICE != {**c.BUYABLE_CHEATS, **c.GOODS}:
+        fail('PRICE disagrees with buyable/goods tables')
+    for k, v in c.NEW_KEY_VARS.items():
+        if v not in b and v not in g and v not in co:
+            fail('NEW key %s -> %s has no classification' % (k, v))
+    if 'Cheat_FreeCam' in b or 'Cheat_FreeCam' in c.PRICE:
+        fail('Free Camera must be code-only and off sale')
+    if 'Cheat_FreeCam' in c.NEW_KEY_VARS.values() and c.NEW_KEY_VARS.get('Free_Cam') != 'Cheat_FreeCam':
+        fail('Free_Cam key mapping changed unexpectedly')
+
+    # Requested prices (issue #1 / PLAN-POST-RC20 section 3.6).
+    expected = {'DF_Photo_Album': 10, 'Cheat_FruitMagnet': 10, 'DF_Minigames_CardMatch_Extra_1': 10,
+                'Cheat_Debug_FixThePlane': 10, 'Cheat_CoinRepulser': 10, 'Cheat_MonkeyRepulser': 10,
+                'Cheat_FruitRepulser': 10}
+    for retired in ('Cheat_DurianRepulser', 'Cheat_CubRepulser', 'Cheat_DurianMagnet', 'Cheat_CubMagnet'):
+        if retired in c.PRICE or retired in c.BUYABLE_CHEATS:
+            fail('retired entry %s is still sold' % retired)
+    for k, v in expected.items():
+        if c.PRICE.get(k) != v:
+            fail('%s price is %r, expected %d' % (k, c.PRICE.get(k), v))
+
+    # All Shop / All Cheats progress must count only buyable entries, never code-only cheats.
+    if co & (b | g):
+        fail('code-only cheat leaked into a buyable achievement list')
+
+
+    # Shared pause categories cover every buyable/code-only cheat and shop good; retired entries and FreeCam are not in sale rows.
+    import pausepage
+    rows = {v for g in (pausepage.CHEATS, pausepage.COSTUMES, pausepage.GAMES) for v, _, _ in g}
+    for retired in c.RETIRED_CHEATS:
+        if retired in rows:
+            fail('retired entry %s is still in pause rows' % retired)
+    if 'Cheat_FreeCam' in rows:
+        fail('Free Camera is still in pause rows')
+    for pg in (pausepage.CHEATS, pausepage.COSTUMES, pausepage.GAMES):
+        for v, p, _ in pg:
+            if p is not None and c.PRICE.get(v) != p:
+                fail('%s pause price %r disagrees with catalogue %r' % (v, p, c.PRICE.get(v)))
+            if c.category(v) not in c.CATEGORY_ORDER:
+                fail('%s has no pause category' % v)
+    for v in ('DF_Minigames_CardMatch_Extra_1', 'DF_Minigames_Diving_Extra_1', 'DF_Minigames_Minigolf_Hole_1',
+              'DF_Minigames_Animal_Chess_SunTzu', 'DF_Minigames_Volcano_Rave_Song_4', 'Cheat_Mad1Golf'):
+        if v not in rows:
+            fail('minigame good %s is missing from pause Minigames' % v)
+    for v in c.COSTUME_KEY_VARS.values():
+        if v not in rows or c.category(v) != 'Costumes':
+            fail('penguin costume %s is not a Costume row' % v)
+    ach = open(os.path.join(ROOT, 'source', 'runtime', 'native_achlist.h')).read()
+    he_line = next((ln for ln in ach.splitlines() if 'A("he_cheated"' in ln), '')
+    if 'ach_t_cheat' not in he_line or 'ACH_CODE_CHEATS' not in he_line:
+        fail('he_cheated no longer notices code-only cheats')
+
+    # Generated header sync.
+    r = subprocess.run([sys.executable, os.path.join(HERE, 'gen_shoplist.py'), '--check'], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode:
+        fail((r.stderr or r.stdout).strip())
+    h = open(os.path.join(ROOT, 'source', 'runtime', 'native_shoplist.h')).read()
+    if parse_macro(h, 'ACH_CHEATS') != list(c.BUYABLE_CHEATS):
+        fail('ACH_CHEATS header does not match BUYABLE_CHEATS')
+    if parse_macro(h, 'ACH_GOODS') != list(c.GOODS):
+        fail('ACH_GOODS header does not match GOODS')
+    if parse_macro(h, 'ACH_CODE_CHEATS') != list(c.CODE_ONLY_CHEATS):
+        fail('ACH_CODE_CHEATS header does not match CODE_ONLY_CHEATS')
+    if parse_macro(h, 'ACH_CHEATS') + parse_macro(h, 'ACH_GOODS') != list(c.BUYABLE_CHEATS) + list(c.GOODS):
+        fail('runtime All Shop argument would have duplicates or reorder')
+
+    # Economy audit from global.bld's 18 CoinValue variables (13_Minigolf is 0).
+    supply = c.COIN_SUPPLY
+    total = c.total_cost()
+    print('test_shop_catalog: %d buyable cheats, %d goods, %d code-only cheats' % (len(b), len(g), len(co)))
+    print('test_shop_catalog: total permanent buyable cost %d vs %d obtainable coins (margin %+d)' % (total, supply, supply - total))
+    if total > supply:
+        fail('total buyable cost %d exceeds %d obtainable coins' % (total, supply))
+    print('test_shop_catalog: PASS')
+
+
+if __name__ == '__main__':
+    main()

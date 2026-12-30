@@ -11,30 +11,37 @@ Everything uses the menu actor of the game (MenuManager.ai): variables "title", 
 back in the variable "menu return" of the pause controller, whose handler is one long IF chain; the additions sit inside that chain.
 Costumes are read when a level starts, so they are worn after Restart; nearly all cheats are read while playing."""
 from igs import Ref
+from shop_catalog import PRICE, CATEGORY_ORDER, category
 from texts import BALL_SLOW, HATS, LANGS, MOVES, NEW, NEW_COSTUMES, PAUSE, pick
 from pak import Pak
 
-# (variable, price or None = only listed once its code was entered, where the name comes from: level of the base pack + StringInfo, or a key of NEW)
+# (variable, price or None = only listed once its code was entered, where the name comes from: level of the base pack + StringInfo, or a key of NEW).
+# Prices and buyable/code-only membership live in shop_catalog.py; the assertions below keep these pause rows in sync with Duty Free.
+# Free Camera is code-only now (issue #1), so it is deliberately absent from this sale list; its code/toggle/state remain.
 D, T = 'DutyFree', 'title'
-CHEATS = [('Cheat_Marty_SprintJuice', 25, (T, 'Cheat_MartySprint')), ('DF_Invincible_Alex', 25, (T, 'Cheat_AlexInvinc')), ('DF_Invincible_Gloria', 25, (T, 'Cheat_GloriaInvinc')),
-          ('DF_Invincible_Marty', 25, (T, 'Cheat_Martyinvinc')), ('DF_Gloria_Pepper_Charge', 25, (T, 'Cheat_GloriaPepperCharge')), ('DF_Giant_Frogs', 25, (T, 'Cheat_GiantFrogs')),
-          ('DF_Gloria_swims_backwards', 25, (T, 'Cheat_GloriaSwimBackw')), ('DF_Invisible_Zooster', 25, (T, 'Cheat_InvisZoosters')), ('DF_Alex_Fast_Mango', 25, (T, 'Cheat_AlexFastMangoes')),
-          ('Cheat_GiantMangoes', 25, (T, 'Cheat_BigMangoes')), ('Cheat_Penguin_Mangoes', 25, (T, 'Cheat_PenguinMangoes')), ('DF_Gloria_Buttbounce', 25, (T, 'Cheat_Buttbounce')),
-          ('Cheat_Debug_FixThePlane', 25, (T, 'DEBUG: prompt_set_startPoint')), ('Cheat_Debug_VolcanoRave', 25, (T, 'DEBUG: Deletion finishes')), ('Cheat_Debug_Upwarp', 25, (T, 'DEBUG: Low storage Situation')),
-          ('Cheat_MirrorMode', 25, 'Mirror_Mode'), ('Cheat_Switcher', 25, 'Character_Switch'), ('Cheat_CoinMagnet', 25, 'Coin_Magnet'), ('Cheat_MonkeyMagnet', 25, 'Monkey_Magnet'), ('Cheat_DurianMagnet', 25, 'Durian_Magnet'), ('Cheat_CubMagnet', 25, 'Cub_Magnet'), ('Cheat_FruitMagnet', 25, 'Fruit_Magnet'), *((f'Cheat_{k}Repulser', 25, k + '_Repulser') for k in ('Coin', 'Monkey', 'Durian', 'Cub', 'Fruit')), ('Cheat_FreeCam', 25, 'Free_Cam'), ('Cheat_AlexClaws', 25, 'Alex_Claws'), ('Cheat_MartyKick', 25, 'Marty_Kick'), ('Cheat_SkipMonkeys', 25, 'Skip_Monkeys'), ('Cheat_MortMangoes', 25, 'Mort_Mangoes'), ('Cheat_GiveCoins', 100, 'Give_Coins'), ('Cheat_PalMort', 25, 'PAL_Mort'), ('DF_Photo_Album', 25, 'Photo_Album'), ('DF_Minigames_Minigolf_Stop', 25, 'Ball_Slow'), ('Cheat_Golf72Stop', 25, 'Stop_72'), ('Cheat_GolfStopNow', 25, 'Stop_Now'), ('Cheat_UnlimitedMangoes', 25, 'Unlimited_Mangoes'),
+CHEATS = [('Cheat_Marty_SprintJuice', PRICE['Cheat_Marty_SprintJuice'], (T, 'Cheat_MartySprint')), ('DF_Invincible_Alex', PRICE['DF_Invincible_Alex'], (T, 'Cheat_AlexInvinc')), ('DF_Invincible_Gloria', PRICE['DF_Invincible_Gloria'], (T, 'Cheat_GloriaInvinc')),
+          ('DF_Invincible_Marty', PRICE['DF_Invincible_Marty'], (T, 'Cheat_Martyinvinc')), ('DF_Gloria_Pepper_Charge', PRICE['DF_Gloria_Pepper_Charge'], (T, 'Cheat_GloriaPepperCharge')), ('DF_Giant_Frogs', PRICE['DF_Giant_Frogs'], (T, 'Cheat_GiantFrogs')),
+          ('DF_Gloria_swims_backwards', PRICE['DF_Gloria_swims_backwards'], (T, 'Cheat_GloriaSwimBackw')), ('DF_Invisible_Zooster', PRICE['DF_Invisible_Zooster'], (T, 'Cheat_InvisZoosters')), ('DF_Alex_Fast_Mango', PRICE['DF_Alex_Fast_Mango'], (T, 'Cheat_AlexFastMangoes')),
+          ('Cheat_GiantMangoes', PRICE['Cheat_GiantMangoes'], (T, 'Cheat_BigMangoes')), ('Cheat_Penguin_Mangoes', PRICE['Cheat_Penguin_Mangoes'], (T, 'Cheat_PenguinMangoes')), ('DF_Gloria_Buttbounce', PRICE['DF_Gloria_Buttbounce'], (T, 'Cheat_Buttbounce')),
+          ('Cheat_Debug_FixThePlane', PRICE['Cheat_Debug_FixThePlane'], (T, 'DEBUG: prompt_set_startPoint')), ('Cheat_Debug_VolcanoRave', PRICE['Cheat_Debug_VolcanoRave'], (T, 'DEBUG: Deletion finishes')), ('Cheat_Debug_Upwarp', PRICE['Cheat_Debug_Upwarp'], (T, 'DEBUG: Low storage Situation')),
+          ('Cheat_MirrorMode', PRICE['Cheat_MirrorMode'], 'Mirror_Mode'), ('Cheat_Switcher', PRICE['Cheat_Switcher'], 'Character_Switch'), ('Cheat_CoinMagnet', PRICE['Cheat_CoinMagnet'], 'Coin_Magnet'), ('Cheat_MonkeyMagnet', PRICE['Cheat_MonkeyMagnet'], 'Monkey_Magnet'), ('Cheat_FruitMagnet', PRICE['Cheat_FruitMagnet'], 'Fruit_Magnet'),
+          *((f'Cheat_{k}Repulser', PRICE[f'Cheat_{k}Repulser'], k + '_Repulser') for k in ('Coin', 'Monkey', 'Fruit')),
+          ('Cheat_AlexClaws', PRICE['Cheat_AlexClaws'], 'Alex_Claws'), ('Cheat_MartyKick', PRICE['Cheat_MartyKick'], 'Marty_Kick'), ('Cheat_SkipMonkeys', PRICE['Cheat_SkipMonkeys'], 'Skip_Monkeys'), ('Cheat_MortMangoes', PRICE['Cheat_MortMangoes'], 'Mort_Mangoes'), ('Cheat_GiveCoins', PRICE['Cheat_GiveCoins'], 'Give_Coins'), ('Cheat_PalMort', PRICE['Cheat_PalMort'], 'PAL_Mort'), ('DF_Photo_Album', PRICE['DF_Photo_Album'], 'Photo_Album'), ('DF_Minigames_Minigolf_Stop', PRICE['DF_Minigames_Minigolf_Stop'], 'Ball_Slow'), ('Cheat_Golf72Stop', PRICE['Cheat_Golf72Stop'], 'Stop_72'), ('Cheat_GolfStopNow', PRICE['Cheat_GolfStopNow'], 'Stop_Now'), ('Cheat_UnlimitedMangoes', PRICE['Cheat_UnlimitedMangoes'], 'Unlimited_Mangoes'),
           ('Cheat_Heads', None, (T, 'Cheat_Heads')), ('Cheat_Debug_Checkpoint', None, (T, 'DEBUG: Load finishes')), ('Cheat_Debug_MinigameFix', None, (T, 'DEBUG: saving game')),
-          *(('Cheat_Mad1Moves_' + n, 25, 'Moves_' + n) for n in MOVES),
+          *(('Cheat_Mad1Moves_' + n, PRICE['Cheat_Mad1Moves_' + n], 'Moves_' + n) for n in MOVES),
           # (asked: Checkpoint Select, A Head of the Game and Forced Story Mode are never for sale, above)
           # the bonus holes are sold under Minigames, and Unlock Levels gives the story away: these need their code first
           ('Cheat_Golf_Hole10', None, (T, 'DEBUG: Delete corrupt savegame')), ('Cheat_Golf_Hole11', None, (T, 'DEBUG: Gone to Wii Menu')), ('Cheat_Golf_Hole12', None, (T, 'Cheat_GolfHole')),
           ('Cheat_Supercheat', None, (T, 'Cheat_UnlockLevelsCode')), ('DEBUG_CHEATS_ENABLED', None, (T, 'Cheat_DEBUGENABLED'))]
-COSTUMES = [(v, 10, (D, 'lemurLoot_item_' + s)) for v, s in (('DF_Alex_Foam_Finger', 'Alex_Finger'), ('DF_Alex_Fruit_Hat', 'Alex_RitesHat'), ('DF_Gloria_Snorkel', 'Gloria_Snorkel'),
+COSTUMES = [(v, PRICE[v], (D, 'lemurLoot_item_' + s)) for v, s in (('DF_Alex_Foam_Finger', 'Alex_Finger'), ('DF_Alex_Fruit_Hat', 'Alex_RitesHat'), ('DF_Gloria_Snorkel', 'Gloria_Snorkel'),
             ('DF_Gloria_Swimwear', 'Gloria_Swimsuit'), ('DF_Marty_Sunglasses', 'Marty_Sunglasses'), ('DF_Marty_Hat', 'Marty_Hat'), ('DF_Melman_Witchdoctor', 'Melman_DrGear'),
-            ('DF_Melman_Clockhead', 'Melman_Clockhead'), ('DF_MotoMoto_Mustache', 'MotoMoto_Mustache'), ('DF_Julien_Crown', 'CardMatch_2'))] + [('Cheat_Hat_' + n, 10, 'Hat_' + n) for n in HATS]
-GAMES = [(v, 25, (D, 'lemurLoot_item_' + s)) for v, s in (('DF_Minigames_Diving_Extra_1', 'Diver_1'), ('DF_Minigames_Diving_Extra_2', 'Diver_2'), ('DF_Minigames_Minigolf_Hole_1', 'Minigolf_Hole1'),
+            ('DF_Melman_Clockhead', 'Melman_Clockhead'), ('DF_MotoMoto_Mustache', 'MotoMoto_Mustache'), ('DF_Julien_Crown', 'CardMatch_2'))] + [('Cheat_Hat_' + n, PRICE['Cheat_Hat_' + n], 'Hat_' + n) for n in HATS]
+GAMES = [(v, PRICE[v], (D, 'lemurLoot_item_' + s)) for v, s in (('DF_Minigames_Diving_Extra_1', 'Diver_1'), ('DF_Minigames_Diving_Extra_2', 'Diver_2'), ('DF_Minigames_Minigolf_Hole_1', 'Minigolf_Hole1'),
          ('DF_Minigames_Minigolf_Hole_2', 'Minigolf_Hole2'), ('DF_Minigames_Minigolf_Hole_3', 'Minigolf_Hole3'), ('DF_Minigames_Animal_Chess_SunTzu', 'AnimalChess_SunTzu'),
          ('DF_Minigames_Volcano_Rave_Song_1', 'VRave_Song1'), ('DF_Minigames_Volcano_Rave_Song_2', 'VRave_Song2'), ('DF_Minigames_Volcano_Rave_Song_3', 'VRave_Song3'),
-         ('DF_Minigames_Volcano_Rave_Song_4', 'VRave_Song4'), ('DF_Minigames_CardMatch_Extra_1', 'CardMatch_1'))] + [('Cheat_Mad1Golf', 25, 'First_Golf')]
+         ('DF_Minigames_Volcano_Rave_Song_4', 'VRave_Song4'), ('DF_Minigames_CardMatch_Extra_1', 'CardMatch_1'))] + [('Cheat_Mad1Golf', PRICE['Cheat_Mad1Golf'], 'First_Golf')]
+assert all((p is None) != (v in PRICE) and (p is None or PRICE[v] == p) for g in (CHEATS, COSTUMES, GAMES) for v, p, _ in g)
+assert len({v for g in (CHEATS, COSTUMES, GAMES) for v, _, _ in g}) == len(CHEATS) + len(COSTUMES) + len(GAMES)
 # last checkpoint of the levels that read start_point (their scripts compare/set these save points)
 POINTS = {'filename_PrepareToLaunch': 9, 'filename_PrepareToLaunch_Plane': 9, 'filename_IslandFever': 10, 'filename_BraveNewWild': 6, 'filename_DamBusters': 3, 'filename_FixThePlane': 5,
           'filename_MortsAdventure': 12, 'filename_PenguinSafari': 6, 'filename_PenguinGetaway': 8, 'filename_RitesOfPassage': 14, 'filename_Waterhole': 10, 'filename_WooingGloria': 7}
@@ -153,10 +160,16 @@ def add(e, new):
 
     # ---- strings
     on, off, back = S('Menu_On'), S('Menu_Off'), S('Menu_Cancel'); src = S('Menu_On'); st = lambda n: e.string(n, src=src)
-    s_shop = st('Pause_Shop'); s_photo = [st('Pause_Photo_Take'), st('Pause_Photo_View')]; s_cat = [st('Pause_' + n) for n in ('Cheats', 'Costumes', 'Minigames')]; s_worn, s_poor, s_buy, s_own, s_last = (st('Pause_' + n) for n in ('Worn', 'Poor', 'Buy', 'Owned', 'Last_Save')); s_cost = e.string('Pause_Cost', src=S('SG_percent_completion_1'))     # (a text with a number: flag 0x800)
-    # The menu shows subtext number (item number modulo the number of subtexts), and a list of the game's holds everything once: every row needs copies of its own
-    row = {k: [e.string('Pause_%s_%d' % (k, i), src=s) for i in range(n)] for k, s, n in (('On', on, len(CHEATS)), ('Off', off, len(CHEATS)), ('Cost', S('SG_percent_completion_1'), len(CHEATS)), ('Owned', src, len(GAMES)))}
-    groups = [[(v, p, st('Pause_Item_' + v), w) for v, p, w in g] for g in (CHEATS, COSTUMES, GAMES)]; s_free = {20: st('Pause_Free'), 21: st('Pause_Free_Plane'), 1: st('Pause_Hunt'), 2: st('Pause_Chase')}; s_cp = [st('Pause_Point_%d' % n) for n in range(1, max(POINTS.values()) + 1)]
+    s_shop = st('Pause_Shop'); s_photo = [st('Pause_Photo_Take'), st('Pause_Photo_View')]; s_cat = [st('Pause_' + n) for n in CATEGORY_ORDER]; cat_s = dict(zip(CATEGORY_ORDER, s_cat)); s_worn, s_poor, s_buy, s_own, s_last = (st('Pause_' + n) for n in ('Worn', 'Poor', 'Buy', 'Owned', 'Last_Save')); s_cost = e.string('Pause_Cost', src=S('SG_percent_completion_1'))     # (a text with a number: flag 0x800)
+    # One shared category list (shop_catalog.py): cheats are toggle rows (kind 0), costumes kind 1, goods kind 2.
+    entries = ([(v, p, w, 0) for v, p, w in CHEATS] + [(v, p, w, 1) for v, p, w in COSTUMES] + [(v, p, w, 2) for v, p, w in GAMES])
+    entries = [(v, p, st('Pause_Item_' + v), kind, category(v)) for v, p, w, kind in entries]
+    assert len({v for v, *_ in entries}) == len(entries)
+    groups = [[x for x in entries if x[4] == cat] for cat in CATEGORY_ORDER]
+    assert sum(map(len, groups)) == len(entries)
+    # Every row needs its own copies on every list (the game de-duplicates its item strings).
+    row = {k: [e.string('Pause_%s_%d' % (k, i), src=s) for i in range(len(entries))] for k, s in (('On', on), ('Off', off), ('Cost', S('SG_percent_completion_1')), ('Owned', src))}
+    s_free = {20: st('Pause_Free'), 21: st('Pause_Free_Plane'), 1: st('Pause_Hunt'), 2: st('Pause_Chase')}; s_cp = [st('Pause_Point_%d' % n) for n in range(1, max(POINTS.values()) + 1)]
 
     # ---- 1. the item in the pause menu, after the way out: the menu shows six items at a time and the fourth of seven is the one off the page
     PAD = one([pc for pc in e.pcs(sc, 'OpLoopValue', V['paused excluded actors'])][:1])
@@ -203,27 +216,28 @@ def add(e, new):
     for k, s in enumerate(s_photo, 1):
         no = Lab(); if_str(c, 'menu return', s, no); c.put(e.op(ops[SWREQ - 1])); set_val(c, val('Photo_Request'), k)
         c.put(e.op(ops[REMOVE], {V['pause menu current actor']: V['options menu current actor']})); c.put(e.op(ops[SWREQ + 1])); flow(c, outside); c.lab(no)
-    for g, name in zip(groups, s_cat):
-        no = Lab(); if_str(c, 'menu return', name, no)
+    for g, cat in zip(groups, CATEGORY_ORDER):
+        name = cat_s[cat]; no = Lab(); if_str(c, 'menu return', name, no)
         def fill(c, i, b, m):
-            for r, (v, p, s, _) in enumerate(g):
+            for r, (v, p, s, kind, _) in enumerate(g):
+                idx = entries.index((v, p, s, kind, cat))
                 els, end_, hide = Lab(), Lab(), Lab()
                 if p is None: if_val(c, val(v), '>', 0, hide)
                 if_val(c, val(v), '>', 0, els)
-                if name is s_cat[2]: sub(c, i, b, m, row['Owned'][r], 1)
-                else: l1, l2 = Lab(), Lab(); if_val(c, val(v), '>', 1, l1); sub(c, i, b, m, row['On'][r], 1); flow(c, l2); c.lab(l1); sub(c, i, b, m, row['Off'][r], 1); c.lab(l2)
+                if kind == 2: sub(c, i, b, m, row['Owned'][idx], 1)
+                else: l1, l2 = Lab(), Lab(); if_val(c, val(v), '>', 1, l1); sub(c, i, b, m, row['On'][idx], 1); flow(c, l2); c.lab(l1); sub(c, i, b, m, row['Off'][idx], 1); c.lab(l2)
                 flow(c, end_); c.lab(els)
-                if p: sub(c, i, b, m, row['Cost'][r], p)
+                if p: sub(c, i, b, m, row['Cost'][idx], p)
                 c.lab(end_); item(c, i, s); c.lab(hide)
-        spawn(c, 'options menu current actor', s_worn if name is s_cat[1] else name, fill); flow(c, outside); c.lab(no)
+        spawn(c, 'options menu current actor', s_worn if cat == 'Costumes' else name, fill); flow(c, outside); c.lab(no)
     # which thing was chosen: in a list, or (Buy) the title of the page
     no = Lab(); if_str(c, 'menu return', back, no); c.put(e.op(ops[REMOVE])); flow(c, outside); c.lab(no)
     c.put(e.op(ops[COPY], {V['loaded level']: V['menu return']})); no, lt, common, none = Lab(), Lab(), Lab(), Lab(); if_str(c, 'menu return', s_buy, no)
     t = c.put(e.op(ops[NEWSUB], {V['options menu current actor']: V['pause menu current actor']}), lt); words(t, (0x30, u.tstr.index('title')))
     title_of = e.op(ops[COPY], {V['loaded level']: t}); c.put(title_of); flow(c, lt); c.lab(lt); flow(c, no); c.lab(no)
     price, kind, thing = V['math scratch 2'], V['math scratch 3'], V['value scratch 2']
-    for k, g in enumerate(groups):
-        for v, p, s, _ in g: nx = Lab(); if_str(c, 'string scratch', s, nx); set_ref(c, 'value scratch 2', val(v)); set_val(c, price, p or 0); set_val(c, kind, k); flow(c, common); c.lab(nx)
+    for v, p, s, k, cat in entries:
+        nx = Lab(); if_str(c, 'string scratch', s, nx); set_ref(c, 'value scratch 2', val(v)); set_val(c, price, p or 0); set_val(c, kind, k); flow(c, common); c.lab(nx)
     flow(c, none); c.lab(common); not_buy, poor, game1, game2, toggle, turn_on, heads = (Lab() for _ in range(7))
     if_str(c, 'menu return', s_buy, not_buy); money(c); if_val(c, V['math scratch 4'], '>=', 0, poor, var=price)
     full = Lab(); if_val(c, price, '==', 100, full); set_val(c, price, 99); c.lab(full)      # Give Coins costs 100 and gives 1 back: that is all it does
@@ -243,7 +257,7 @@ def add(e, new):
     c.put(e.op(ops[NEWSUB + 1], {ops[NEWSUB]: t, on: V['string scratch']})); flow(c, lt); c.lab(lt); flow(c, outside)
     c.lab(toggle); if_val(c, kind, '<', 2, ('pc', OUT)); if_val(c, thing, '==', 2, turn_on); set_val(c, thing, 1); new_sub(c, 'options menu current actor', off); flow(c, outside)
     c.lab(turn_on); set_val(c, thing, 2); new_sub(c, 'options menu current actor', on); c.lab(heads)                                       # Melman has one head: the other one goes off, like in the shop
-    names = {v: s for g in groups for v, _, s, _ in g}
+    names = {v: s for v, _, s, _, _ in entries}
     for a, b in (('DF_Melman_Clockhead', 'DF_Melman_Witchdoctor'), ('DF_Melman_Witchdoctor', 'DF_Melman_Clockhead')):
         nx = Lab(); if_str(c, 'string scratch', names[a], nx); if_val(c, val(a), '==', 2, nx); if_val(c, val(b), '==', 2, nx); set_val(c, val(b), 1); flow(c, outside); c.lab(nx)
     flow(c, outside); c.lab(none); e.insert(sc, opt, c.done())

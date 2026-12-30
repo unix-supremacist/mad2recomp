@@ -1,7 +1,7 @@
 # Unused Duty Free costumes (investigation 2026-12-20; restored and packed 2026-12-21)
 
 ## Penguin Hats (2026-12-22, in `patches/new-cheats`)
-- The hats of Penguin Safari (`Penguin_Hat_Straw/Leaf/Branch/Rock.mdl`) for the penguins of other levels (since 2026-12-23 one cheat and costume per penguin, `Cheat_Hat_*`), `tools/content/build_hats.py`. Variable `DF_Penguin_Gear`
+- The hats of Penguin Safari (`Penguin_Hat_Straw/Leaf/Branch/Rock.mdl`) for the penguins of other levels (since 2026-12-23 one costume per penguin, `Cheat_Hat_*` internal costume flags; no longer cheat codes or Toggle rows since issue #1), `tools/content/build_hats.py`. Variable `DF_Penguin_Gear`
   (cut; global list 1320, already in `PurchasedItems` and `SaveGame`): 1 = bought, 2 = worn. Shop item and pause page: `build_shop.py`, `pausepage.py`, names in `texts.py` (`NEW_COSTUMES`).
 - Convoy uses the same penguin models as Safari, and each has the BoneAttachInfo `Hat` (checksum 816492224). Every penguin gets a copy of Waterhole's `Clothing_Alex` actor + script (item on when the
   variable is 2, opacity follows the wearer, goes away with the wearer). Models, actors and script ops are copied **between levels**: `igzappend.Job` does that (`igs.py` splices them since today).
