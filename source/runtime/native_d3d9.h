@@ -971,7 +971,8 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
         static int fast_ok = -1;
         if (fast_ok < 0) {
 #ifdef MAD2_UWP
-            fast_ok = 0;      /* no environ in UWP; diagnostics stay on */
+            extern int mad2_uwp_diag_env(void);
+            fast_ok = !getenv("MAD2_NO_D3D_FASTLANE") && !mad2_uwp_diag_env();
 #else
             extern char **environ;
             fast_ok = !getenv("MAD2_NO_D3D_FASTLANE");

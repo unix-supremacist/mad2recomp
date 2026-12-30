@@ -46,6 +46,12 @@ int setenv(const char *k, const char *v, int overwrite) {
     if (!overwrite && getenv(k)) return 0;
     return _putenv_s(k, v);
 }
+/* Keeps the Direct3D fast lane on unless an environment diagnostic (the same names the desktop runtime checks) is set. */
+int mad2_uwp_diag_env(void) {
+    for (int i = 0; i < ENV_MAX; i++) if (g_env[i].used &&
+        ((!_strnicmp(g_env[i].k, "MAD2_D3D_", 9) && _strnicmp(g_env[i].k, "MAD2_D3D_DUMP_BB", 16)) || !_strnicmp(g_env[i].k, "MAD2_DBG", 8))) return 1;
+    return 0;
+}
 
 /* ---- functions UWP forbids as CRT imports ---- */
 int system(const char *cmd) { (void)cmd; errno = ENOSYS; return -1; }
