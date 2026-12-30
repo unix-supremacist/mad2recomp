@@ -27,7 +27,8 @@ own. A frame is built from these parts:
    (perspective), clear depth before the HUD, draw the HUD and menus (orthographic),
    `EndScene`, `Present`.
 3. **Movies** are Bink files decoded by our own `native_bink.h` and drawn as
-   fixed-function quads; the credits read the back buffer back every frame.
+   fixed-function quads; the credits draw through the screen effect copy, now
+   done on the card (`native_screencopy.h`) instead of read back every frame.
 
 `MAD2_GFX_TRACE=<present number>` prints one frame's device call sequence. One
 early Waterhole frame (present 600, 1280x720) was:
@@ -95,6 +96,7 @@ cheap matters so much: a few thousand calls per picture cross the host bridge.
 | `source/runtime/native_motion.h` | Per-draw motion vectors for TAA/upscalers: compares draw notes between pictures, rebuilds a bone texture for skinned shells, draws moved geometry again into a `G16R16F` target |
 | `source/runtime/native_cave.h` | "Water Caves" like the Wii by rewriting a handful of shader constants and one blend instruction in the PC's own pixel shaders |
 | `source/runtime/native_sm3.h` | Shader legality checks and repairs for Microsoft's `ps_3_0` rules (512 slots, one constant register per instruction); dumps shaders with `MAD2_DUMP_SHADERS` |
+| `source/runtime/native_screencopy.h`, `source/patches/igGfx.screencopy.edit` | Screen effect copy (`copyD3DSurfaces`): whole-picture same-size render-target copy on the card with `StretchRect`, falling back to the original `GetRenderTargetData` + `UpdateSurface` for partial or other copies; adapted from setLore's mad2patch (MIT) |
 | `source/runtime/native_bink.h`, `native_photos.h`, `native_menu.h`, `native_lua.h`, `native_cursor_draw.h` | Movie playback, photo-mode readback rules, the Nuklear overlay and Lua mod drawing, cursor on top of Present |
 | `source/runtime/native_upscale.h`, `source/d3d9on11/upscale.h`, `dlss_ngx.h` | FSR/XeSS/DLSS hand-off through a D3D11-to-D3D12 shared-texture bridge (64-bit Windows, D3D11 backend only) |
 | `source/d3d9on11/d3d9on11.cpp` | The Direct3D 11 backend's device, formats, textures/surfaces, vertex/index buffers, shader objects, swap chain and COM glue |

@@ -1,0 +1,11 @@
+# igDxVisualContext::copyD3DSurfaces (igGfx 0x55700): copy same-size render targets on the card with StretchRect
+# instead of a main-memory readback and upload every picture, adapted from setLore's mad2patch v1.1
+# (MIT, licenses/mad2patch.txt).
+file page_2205.c
+<<<<
+    XRC_FN_ENTER(0x22055700u)
+====
+    XRC_FN_ENTER(0x22055700u)
+    { extern int mad2_screencopy(XCtx *c, u32 ctx, XEA_T esp);
+      if (mad2_screencopy(c, r_ecx, r_esp)) { SET8L(r_eax, 1); XRC_RETURN_S(32); } }
+>>>>
