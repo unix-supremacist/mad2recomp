@@ -83,12 +83,28 @@ static RecursiveLock big_lock;
 struct LockHold { RecursiveLock &l; explicit LockHold(RecursiveLock &m) : l(m) { l.lock(); } ~LockHold() { l.unlock(); } };
 #define LOCK LockHold hold(big_lock)
 static std::string own_folder() {
-#ifdef _WIN32
+#if defined(_WIN32) && defined(MAD2_UWP)
+    char b[MAX_PATH] = ""; UINT n = GetModuleFileNameA(NULL, b, MAX_PATH); std::string s(b, n); return s.substr(0, s.find_last_of("\\/") + 1);
+#elif defined(_WIN32)
     HMODULE m = nullptr; char b[MAX_PATH] = ""; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&own_folder), &m); GetModuleFileNameA(m, b, MAX_PATH); std::string s = b; return s.substr(0, s.find_last_of("\\/") + 1);
 #else
     Dl_info i; if (!dladdr(reinterpret_cast<void *>(&own_folder), &i) || !i.dli_fname) return ""; std::string s = i.dli_fname; size_t p = s.rfind('/'); return p == std::string::npos ? "" : s.substr(0, p + 1);
 #endif
 }
+#ifdef MAD2_UWP
+static IDXGISwapChain1 *g_uwp_swap;
+static bool start11() {
+    if (dev) return true;
+    /* the same call that worked in the probe app on the Xbox: hardware device, level 11_0 */
+    static const D3D_FEATURE_LEVEL L[] = { D3D_FEATURE_LEVEL_11_0 };
+    D3D_FEATURE_LEVEL got = D3D_FEATURE_LEVEL_11_0;
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, L, 1, D3D11_SDK_VERSION, &dev, &got, &ctx);
+    if (FAILED(hr)) { SAY("D3D11CreateDevice: %08x", unsigned(hr)); return false; }
+    ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void **>(&ctx1));
+    SAY("Direct3D 11, level %x.%x", got >> 12, got >> 8 & 15);
+    return true;
+}
+#else
 static bool start11() {
     if (dev) return true; typedef HRESULT (WINAPI *Factory)(REFIID, void **); Factory cf = nullptr; PFN_D3D11_CREATE_DEVICE cd = nullptr; const char *lib = getenv("MAD2_D3D11_LIB");
 #ifdef _WIN32
@@ -106,6 +122,7 @@ static bool start11() {
     HRESULT hr = E_FAIL; for (int from = 0; from < 2 && FAILED(hr); from++) hr = cd(adapter, adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, L + from, UINT(3 - from), D3D11_SDK_VERSION, &dev, &got, &ctx);
     if (FAILED(hr)) { SAY("D3D11CreateDevice: %08x", unsigned(hr)); return false; } ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void **>(&ctx1)); SAY("Direct3D 11, level %x.%x", got >> 12, got >> 8 & 15); return true;
 }
+#endif
 
 static bool lod_changed;      /* a texture that may be in a slot got another first level */
 /* ---- one picture in memory: a texture with all its levels, or a surface */

@@ -1,0 +1,25 @@
+lib/uwp/libvkd3d-shader-1.dll
+================================
+
+This library is vkd3d 2.0 (shader compiler part) changed for the Xbox/UWP
+build.  It is licensed under the GNU Lesser General Public License, version
+2.1 or later; the licence text is in
+`licenses/Wine-msvcr80-and-vkd3d-LGPL-2.1.txt`.
+
+Upstream source: vkd3d-2.0.tar.xz from https://dl.winehq.org/vkd3d/source/
+
+Changes in this repository:
+
+- `tools/uwp/vkd3d-uwp.patch` (disable the desktop SetThreadDescription path
+  when MAD2_UWP is defined)
+- `tools/uwp/vkd3d_uwp_compat.c` (CRT/environment helpers and an empty
+  pseudo-relocator for the UWP link)
+- `tools/uwp/build_vkd3d.sh` (reproducible build script)
+
+To rebuild from the upstream source tree or tarball:
+
+    VKD3D_SRC=/path/to/vkd3d-2.0.tar.xz tools/uwp/build_vkd3d.sh WORK
+
+The script applies the patch above, builds with clang and the mingw-w64 UWP
+store libraries, checks the imports against `tools/uwp/uwp-win32-apis.txt`
+and writes `lib/uwp/libvkd3d-shader-1.dll`.

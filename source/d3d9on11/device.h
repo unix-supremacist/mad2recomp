@@ -250,12 +250,26 @@ HRESULT Device::GetSwapChain(UINT i, IDirect3DSwapChain9 **o) { LOCK; *o = nullp
 Device::~Device() { S.hold(false); S = State(); for (auto &r : rt) bind(r, static_cast<Surface *>(nullptr)); bind(ds, static_cast<Surface *>(nullptr)); bind(back, static_cast<Surface *>(nullptr)); bind(auto_ds, static_cast<Surface *>(nullptr)); for (auto &f : fvfs) f.second->let(); if (chain) chain->let(); for (auto &b : cb) drop(b); drop(up_v); drop(up_i); drop(fan); drop(blit_cb); ctx->ClearState(); ctx->Flush(); drop(swap); d3d->Release(); }
 HRESULT Device::start(D3DPRESENT_PARAMETERS *p) {
     HWND w = p->hDeviceWindow ? p->hDeviceWindow : cp.hFocusWindow;
-#ifdef _WIN32
+#ifdef MAD2_UWP
+    /* the swap chain was made on the UI thread for the CoreWindow; take the picture size from it */
+    if (g_uwp_swap) {
+        ID3D11Texture2D *bb = nullptr;
+        if (SUCCEEDED(g_uwp_swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&bb))) && bb) {
+            D3D11_TEXTURE2D_DESC bd; bb->GetDesc(&bd); bb->Release();
+            p->BackBufferWidth = bd.Width; p->BackBufferHeight = bd.Height;
+        }
+    }
+#elif defined(_WIN32)
     if (!p->BackBufferWidth || !p->BackBufferHeight) { RECT r; GetClientRect(w, &r); p->BackBufferWidth = UINT(std::max<LONG>(1, r.right)); p->BackBufferHeight = UINT(std::max<LONG>(1, r.bottom)); }
 #endif
     if (!p->BackBufferWidth) p->BackBufferWidth = 640; if (!p->BackBufferHeight) p->BackBufferHeight = 480; if (!p->BackBufferCount) p->BackBufferCount = 1; if (!p->BackBufferFormat) p->BackBufferFormat = D3DFMT_X8R8G8B8; pp = *p; ctx->ClearState(); bound_streams = 0; stream_dirty = 0; now_topo = ~0u; auto nil = static_cast<Surface *>(nullptr); for (auto &r : rt) bind(r, nil); bind(ds, nil); bind(back, nil); bind(auto_ds, nil); scene = false;
     IDirect3DSurface9 *b = nullptr; HRESULT hr = surface(p->BackBufferWidth, p->BackBufferHeight, p->BackBufferFormat, D3DUSAGE_RENDERTARGET, D3DPOOL_DEFAULT, p->MultiSampleType, &b); if (FAILED(hr)) return hr; bind(back, static_cast<Surface *>(b)); b->Release(); bind(rt[0], back);
     if (p->EnableAutoDepthStencil) { hr = surface(p->BackBufferWidth, p->BackBufferHeight, p->AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, D3DPOOL_DEFAULT, p->MultiSampleType, &b); if (FAILED(hr)) return hr; bind(auto_ds, static_cast<Surface *>(b)); b->Release(); bind(ds, auto_ds); }
+#ifdef MAD2_UWP
+    if (swap) { /* the CoreWindow swap chain keeps its size; the picture is stretched to it */ }
+    else if (g_uwp_swap) { swap = g_uwp_swap; swap->AddRef(); swap_flags = 0; }
+    else { SAY("no CoreWindow swap chain"); return D3DERR_NOTAVAILABLE; }
+#else
     if (swap) { if (FAILED(hr = swap->ResizeBuffers(0, p->BackBufferWidth, p->BackBufferHeight, DXGI_FORMAT_UNKNOWN, swap_flags))) SAY("ResizeBuffers: %08x", unsigned(hr)); }
     else { DXGI_SWAP_CHAIN_DESC d = {}; d.BufferDesc = { p->BackBufferWidth, p->BackBufferHeight, { 0, 1 }, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_MODE_SCANLINE_ORDER_UNSPECIFIED, DXGI_MODE_SCALING_UNSPECIFIED }; d.SampleDesc.Count = 1; d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 3; d.OutputWindow = w; d.Windowed = TRUE; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; IDXGIFactory5 *f5 = nullptr; BOOL tear = FALSE;
         if (SUCCEEDED(factory->QueryInterface(__uuidof(IDXGIFactory5), reinterpret_cast<void **>(&f5)))) { if (FAILED(f5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tear, sizeof tear))) tear = FALSE; f5->Release(); } d.Flags = tear ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0; hr = factory->CreateSwapChain(dev, &d, &swap); if (FAILED(hr)) { d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; d.BufferCount = 1; d.Flags = 0; hr = factory->CreateSwapChain(dev, &d, &swap); } swap_flags = d.Flags;
@@ -264,6 +278,7 @@ HRESULT Device::start(D3DPRESENT_PARAMETERS *p) {
         factory->MakeWindowAssociation(w, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
 #endif
     }
+#endif
     defaults(); forget(); SAY("picture %ux%u, format %x, %u samples", p->BackBufferWidth, p->BackBufferHeight, unsigned(p->BackBufferFormat), back->img->samples); return D3D_OK;
 }
 HRESULT Device::present(HWND) {
@@ -271,6 +286,9 @@ HRESULT Device::present(HWND) {
     if (b.samples > 1) { D3D11_TEXTURE2D_DESC c = { b.w, b.h, 1, 1, b.f->tex, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 }; if (SUCCEEDED(dev->CreateTexture2D(&c, nullptr, &one))) { ctx->ResolveSubresource(one, 0, b.res, 0, b.f->view); dev->CreateShaderResourceView(one, nullptr, &s); } } else { s = b.view(); if (s) s->AddRef(); }
     if (s && SUCCEEDED(dev->CreateRenderTargetView(t, nullptr, &v))) { Pass p = { { -1, 1, 1, -1 }, { 0, 0, 1, 1 }, {} }; blit(v, nullptr, s, p, true, d.Width, d.Height); ctx->OMSetRenderTargets(0, nullptr, nullptr); } drop(v); drop(s); drop(one); t->Release();
     const bool now = pp.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE; UINT n = now ? 0 : pp.PresentationInterval >= 2 && pp.PresentationInterval <= 8 ? (pp.PresentationInterval == 2 ? 2 : pp.PresentationInterval == 4 ? 3 : 4) : 1; HRESULT hr = swap->Present(n, now && (swap_flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) ? DXGI_PRESENT_ALLOW_TEARING : 0); if (FAILED(hr)) { static int said; if (said++ < 5) SAY("Present: %08x%s", unsigned(hr), hr == DXGI_ERROR_DEVICE_REMOVED ? " (the graphics driver stopped)" : ""); }
+#ifdef MAD2_UWP
+    { static int said_present; if (!said_present && SUCCEEDED(hr)) { said_present = 1; SAY("first picture presented"); } }
+#endif
     if (++frames == 600) SAY("%u programs compiled in %.0f ms", compile_n, compile_ms); return D3D_OK;
 }
 
@@ -295,6 +313,37 @@ class Direct3D final : public IDirect3D9 {
 #define EXPORT extern "C" __attribute__((visibility("default")))
 #endif
 EXPORT IDirect3D9 *WINAPI Direct3DCreate9(UINT) { LOCK; return start11() ? new Direct3D : nullptr; }
-#if defined(_WIN64)
+#ifdef MAD2_UWP
+/* Called by the UWP host on the UI thread before the game starts: create the
+ * device and the CoreWindow swap chain there (CoreWindow belongs to the UI
+ * thread), and keep the swap chain for Device::start on the game thread. */
+EXPORT int __cdecl mad2_uwp_d3d_init(void *coreWindow) {
+    LOCK;
+    if (!start11()) return 1;
+    if (!coreWindow) { SAY("no CoreWindow"); return 2; }
+    if (g_uwp_swap) return 0;
+    IDXGIDevice *dxdev = nullptr;
+    if (FAILED(dev->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(&dxdev))) || !dxdev) { SAY("no IDXGIDevice"); return 3; }
+    IDXGIAdapter *ad = nullptr;
+    HRESULT hr = dxdev->GetAdapter(&ad);
+    dxdev->Release();
+    if (FAILED(hr) || !ad) { SAY("no adapter: %08x", unsigned(hr)); return 3; }
+    ad->QueryInterface(__uuidof(IDXGIAdapter1), reinterpret_cast<void **>(&adapter));
+    IDXGIFactory2 *f2 = nullptr;
+    hr = ad->GetParent(__uuidof(IDXGIFactory2), reinterpret_cast<void **>(&f2));
+    ad->Release();
+    if (FAILED(hr) || !f2) { SAY("no IDXGIFactory2: %08x", unsigned(hr)); return 3; }
+    DXGI_SWAP_CHAIN_DESC1 sd = {};
+    sd.Width = 0; sd.Height = 0; sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    sd.Stereo = FALSE; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 2; sd.Scaling = DXGI_SCALING_STRETCH; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    hr = f2->CreateSwapChainForCoreWindow(dev, reinterpret_cast<IUnknown *>(coreWindow), &sd, nullptr, &g_uwp_swap);
+    f2->Release();
+    if (FAILED(hr) || !g_uwp_swap) { SAY("CreateSwapChainForCoreWindow: %08x", unsigned(hr)); g_uwp_swap = nullptr; return 4; }
+    SAY("CoreWindow swap chain created");
+    return 0;
+}
+#elif defined(_WIN64)
 #include "upscale.h"
 #endif

@@ -1,0 +1,22 @@
+--- a/libs/vkd3d-common/debug.c
++++ b/libs/vkd3d-common/debug.c
+@@ -499,7 +499,7 @@
+     return flags;
+ }
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) && !defined(MAD2_UWP)
+ 
+ static HRESULT (WINAPI *pfn_SetThreadDescription)(HANDLE, const WCHAR *);
+ static BOOL WINAPI resolve_SetThreadDescription(INIT_ONCE *once, void *param, void **context)
+@@ -519,7 +519,9 @@
+ 
+ void vkd3d_set_thread_name(const char *name)
+ {
+-#ifdef _WIN32
++#ifdef MAD2_UWP
++    (void)name;
++#elif defined(_WIN32)
+     static INIT_ONCE init_once = INIT_ONCE_STATIC_INIT;
+     WCHAR *wname;
+     int ret;
