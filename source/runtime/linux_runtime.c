@@ -734,6 +734,7 @@ static void mad2_icons_upload(u32 surf, u32 w, u32 h, u32 bits, int pitch);
 static void mad2_icons_presented(void);
 #include "native_pace.h"
 #include "native_framelog.h"
+#include "native_winprof.h"
 static void fx_drop(void); static void mad2_fx_run(u32 dev); static void gfx_card(u32 dev);
 #include "native_d3d9.h"
 static volatile int mad2_kb_used = 1, mad2_kb_set;                /* the keyboard was used last (set in mad2_fill_dik), its Key Prompts choice */
@@ -4842,6 +4843,9 @@ static void imported(XCtx *c, unsigned i) {
         return;
     }
     if (!strcasecmp(s->name, "RaiseException")) {
+#ifdef _WIN32
+        __atomic_fetch_add(&mad2_winprof_raise_calls, 1, __ATOMIC_RELAXED);
+#endif
         u32 code = stack_arg(c, 0), flags = stack_arg(c, 1), na = stack_arg(c, 2);
         u32 pa = stack_arg(c, 3);
         fprintf(stderr, "mad2-runtime: RaiseException(code=%08x flags=%08x nargs=%u) args@%08x:",

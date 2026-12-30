@@ -44,6 +44,7 @@ type Config struct {
 	FPSCap      int    `json:"fps_cap"`          // index into capNames; only applies with VSync on
 	Logic       int    `json:"logic_rate"`       // MAD2_TICK60: steps of the game's logic a second, with pictures in between (to compare); 0 = one for every picture
 	Tick60      bool   `json:"tick60"`           // up to rc5: 60 of them
+	Profile     bool   `json:"slow_profile"`     // Windows: MAD2_WINPROF=1, sample the game thread for the slow-PC log
 	Patch       bool   `json:"patch"`            // apply the patch packs in <root>/patches into the private override dir
 	HudWide     bool   `json:"hud_wide"`         // widescreen HUD: true = widen the 2D canvas, false = stretch it (vanilla)
 	AA          string `json:"anti_aliasing"`    // MAD2_AA: "", fxaa, taa, msaa2, msaa4, msaa8; Windows also fsr, xess, dlss (upscalers.go)
@@ -428,6 +429,7 @@ func launchEnv(root string, c Config) ([]string, error) {
 	opt("MAD2_WII_CAVES", map[bool]string{true: "1"}[c.WiiCaves])
 	opt("MAD2_LOOK", map[bool]string{true: "1"}[c.Shaders && c.Quality == len(qualityNames)-1])
 	env = setEnv(env, "MAD2_WS_HUD", sp(map[bool]string{true: "1", false: "0"}[c.HudWide]))
+	opt("MAD2_WINPROF", map[bool]string{true: "1"}[c.Profile])
 	env = setEnv(env, "MAD2_KEYBOARD_PAD", sp(map[bool]string{true: "1", false: "0"}[c.KeysAsPad]))
 	if !c.KeysAsPad && os.Getenv("MAD2_MOUSE_CAPTURE") == "" { // the mouse turns the camera: hold it while the game hides the pointer
 		env = setEnv(env, "MAD2_MOUSE_CAPTURE", sp("auto"))

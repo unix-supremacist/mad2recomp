@@ -72,6 +72,26 @@ func TestLaunchEnv(t *testing.T) {
 	}
 }
 
+func TestSlowProfileEnv(t *testing.T) {
+	root := fakeRoot(t, "#!/bin/sh\n")
+	c := plainConfig()
+	c.Profile = true
+	env, err := launchEnv(root, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := "\n" + strings.Join(env, "\n") + "\n"
+	if !strings.Contains(joined, "\nMAD2_WINPROF=1\n") {
+		t.Error("MAD2_WINPROF missing when the Slow-PC profile row is on")
+	}
+	c.Profile = false
+	env, _ = launchEnv(root, c)
+	joined = "\n" + strings.Join(env, "\n") + "\n"
+	if strings.Contains(joined, "\nMAD2_WINPROF=") {
+		t.Error("MAD2_WINPROF should be off when the row is off")
+	}
+}
+
 func waitFor(t *testing.T, r *runner, running bool) string {
 	for i := 0; i < 100; i++ {
 		if got, _, st := r.snapshot(); got == running {
@@ -161,17 +181,9 @@ func TestKeyboardNavigationAndPersistence(t *testing.T) {
 		t.Fatalf("sel = %d, want the demo button", u.sel)
 	}
 	u.handle(keyEv(scLeft)) // and back
-	u.handle(keyEv(scUp))   // -> Install
-	u.handle(keyEv(scUp))   // -> Install to
-	u.handle(keyEv(scUp))   // -> Android phone
-	u.handle(keyEv(scUp))   // -> Extra languages
-	u.handle(keyEv(scUp))   // -> First game level
-	u.handle(keyEv(scUp))   // -> First game
-	u.handle(keyEv(scUp))   // -> Game folder
-	u.handle(keyEv(scUp))   // -> Mods
-	u.handle(keyEv(scUp))   // -> Patches
-	u.handle(keyEv(scUp))   // -> HUD
-	u.handle(keyEv(scUp))   // -> Renderer
+	for i := 0; i < rPlay-rGPU; i++ {
+		u.handle(keyEv(scUp))
+	}
 	if u.sel != rGPU {
 		t.Fatalf("sel = %d, want %d", u.sel, rGPU)
 	}
