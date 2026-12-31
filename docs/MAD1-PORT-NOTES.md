@@ -358,7 +358,7 @@ back place and properties too, `remove` only the properties (0x42bca0). Scripts 
 
 **Who hears of a touch** (0x448c14): `hit actor` comes only from figures with a model; a trigger without one hears of others, but nobody hears of it. Two without a model never touch, and somebody who hangs on a joint does not touch its carrier.
 
-**`message value` with a property** (`message value.34`, the number is hexadecimal: 0x34 = ID) is that property of whoever sent the message, also with a component behind it (`message value.7:1`); alone it is the number sent, with a component only (`message value:4`) the place where it happened.
+**`message value` with a property** (`message value.34`, the number is hexadecimal: 0x34 = ID) is that property of whoever sent the message, also with a component behind it (`message value.7:1`); as a value it is the number sent, and with a component only (`message value:4`) the place where it happened. In object contexts (the target of `control`, `send ... to`, `remove` and `reset`, the target of `check fov`, and `spawn ... at` / `teleport to`) a plain `message value` is whoever sent the message, as in `ME_Pigeon.AI`'s `control message value` roar cone.
 
 **`[message senders]`** belongs to whoever is "my" at that moment (0x43bb70, called by `control` and `spawn`): Alex asks inside `control $my claw swipe` whom his claws touched.
 

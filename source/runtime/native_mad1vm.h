@@ -456,13 +456,14 @@ static int mv_exec(void)
             else { for (n = 0, i = 0; i < b->nit; i++) n += !!mv_in(a, b->it[i]); n = d[4] == 0 || d[4] == 3 ? n == b->nit : d[4] == 1 ? n == 0 : n > 0; }
             return n ? mv_block(r) : mv_skip(r);
         case O_CONTROL:
-            o = 0; if (mv_resolve(mv_u32(d), &s) && !s.v) o = mv_deref(s.o); if (!o || (o->kind == M1_ACTOR && o->state >= 2 && o != g_mv.me && o->stale && o->data)) return mv_skip(r);          /* a waypoint has no life of its own, but it can be directed */
+            o = mv_obj(mv_u32(d)); if (!o || (o->kind == M1_ACTOR && o->state >= 2 && o != g_mv.me && o->stale && o->data)) return mv_skip(r);          /* a waypoint has no life of its own, but it can be directed */
             if (o->kind == M1_ACTOR && o->frozen) mv_thaw(o);
             if (o->kind == M1_ACTOR && o->state == 2 && !o->stale && !o->proto && o != g_mv.me) mv_activate(o);          /* a sleeping one wakes up: 0x42d430 */
             if (r->len > 4 && !d[4] && o != g_mv.self && o->kind == M1_ACTOR) o->wait = 1;          /* 0x4319b0, 0x42d440 */
             goto in;
         case O_SPAWN: {
-            float at[3]; M1Obj *w; o = mv_obj(mv_u32(d)); if (!o) return mv_skip(r); if (o->kind == M1_SET && !(o = mv_deref(mv_pick(o, 3)))) return mv_skip(r); w = mv_resolve(mv_u32(d + 4), &s2) ? s2.o : 0; if (w) w = mv_deref(w);
+            float at[3]; M1Obj *w; uint32_t wr = mv_u32(d + 4); o = mv_obj(mv_u32(d)); if (!o) return mv_skip(r); if (o->kind == M1_SET && !(o = mv_deref(mv_pick(o, 3)))) return mv_skip(r); memset(&s2, 0, sizeof s2);
+            if (wr == 0x3fffbu << 14) w = g_mv.msg ? g_mv.msg->who : 0; else w = mv_resolve(wr, &s2) ? s2.o : 0; if (w) w = mv_deref(w);
             if (w && s2.v && s2.v->t == 0x40) memcpy(at, s2.v->v, 12); else if (w && w->kind == M1_VAR && w->val.t == 0x40) memcpy(at, w->val.v, 12); else if (w && w->kind == M1_SET && w->nit) memcpy(at, mv_pick(w, 3)->pos, 12); else memcpy(at, w ? w->pos : o->pos, 12);
             f = mv_angle(d + 8, r->len > 14, 1, &ok); if (!ok) f = 0;
             o = mv_spawn(o, at, f); i = r->len > 14 ? 19 : 13; if (r->len > i && !d[i] && o->kind == M1_ACTOR) o->wait = 1; }
@@ -504,7 +505,7 @@ static int mv_exec(void)
             if (w && w->by == r && w->self == g_mv.me && (memcmp(&w->b, &v[0], sizeof v[0]) == 0)) return mv_skip(r);
             q = w ? w : g_mv.nsl < 512 ? &g_mv.sl[g_mv.nsl++] : 0; if (!q) { mv_write(&s, v[0]); return mv_skip(r); }
             q->s = s; q->a = now; q->b = v[0]; q->t0 = mv_clock(g_mv.me); q->ms = (uint32_t)(f * 1000 + .5f); q->eout = (int)mv_u32(z); q->ein = (int)mv_u32(z + 4); q->by = r; q->self = g_mv.me; return mv_skip(r); }
-        case O_SEND: a = mv_resolve(mv_u32(d), &s) ? s.o : 0; b = mv_resolve(mv_u32(d + 4), &s2) && !s2.v ? mv_deref(s2.o) : 0; v[0] = mv_rhs(d + 9, r->len > 14, &ok); if (!a || !b || !ok) return r->flags & 7;
+        case O_SEND: a = mv_resolve(mv_u32(d), &s) ? s.o : 0; b = mv_obj(mv_u32(d + 4)); v[0] = mv_rhs(d + 9, r->len > 14, &ok); if (!a || !b || !ok) return r->flags & 7;
             if (b->kind == M1_SET) for (i = 0; i < b->nit; i++) mv_send(mv_deref(b->it[i]), a, g_mv.self, mv_num(v[0])); else mv_send(b, a, g_mv.self, mv_num(v[0])); return r->flags & 7;
         case O_CHECKMSG: {
             M1Msg *was = g_mv.msg, *hit = 0; a = mv_resolve(mv_u32(d), &s) ? s.o : 0; o = g_mv.self; b = 0; if (!a || !o || o->kind != M1_ACTOR) return mv_skip(r);
@@ -537,7 +538,7 @@ static int mv_exec(void)
             o->moving = 1; return mv_skip(r); }
         case O_TURN: o = g_mv.self; f = mv_angle(d, r->len > 6, 1, &ok); if (!o || o->kind != M1_ACTOR || !ok) return mv_skip(r); h = mv_wrap(f - o->face); if (d[r->len - 1]) { k = d[r->len - 1]; if (o->amap && k <= 64) k = o->amap[k - 1].i + 1; if (mvh_anim_ms(o, k)) { o->areq = k; mv_anim(o, k); } } o->tdiff = h; if (fabsf(h) < 1) { o->face = f; return mv_block(r); }
             f = (mv_num(o->p[15]) > 0 ? mv_num(o->p[15]) : 360) * (g_mv.now - g_mv.last) * .001f; o->face = mv_wrap(o->face + (h > f ? f : h < -f ? -f : h)); return mv_skip(r);
-        case O_TELEPORT: o = g_mv.self; if (!o || !mv_resolve(mv_u32(d), &s)) return r->flags & 7; b = mv_deref(s.o); if (!b && !s.v) return r->flags & 7;
+        case O_TELEPORT: o = g_mv.self; if (!o) return r->flags & 7; { uint32_t tr = mv_u32(d); memset(&s, 0, sizeof s); if (tr == 0x3fffbu << 14) { b = g_mv.msg ? g_mv.msg->who : 0; if (!b) return r->flags & 7; } else { if (!mv_resolve(tr, &s)) return r->flags & 7; b = mv_deref(s.o); if (!b && !s.v) return r->flags & 7; } }
             if (b && b->kind == M1_SET) { b = d[4] == 2 ? mv_pick(b, 3) : d[4] == 1 ? mv_pick(b, 2) : mv_pick(b, 1); if (!b) return r->flags & 7; }
             if (g_mv.trace > 1 && strstr(o->name, " Actor")) mv_log("%s teleports to %s (%s, record %d)", o->name, b ? b->name : "a place", g_mv.me->name, g_mv.pc - 1);
             o->att = b && b->hook && o->body && b->hookof != o ? b : 0;          /* from now on it hangs on that joint (0x42b250), until it is put somewhere else */
@@ -546,7 +547,7 @@ static int mv_exec(void)
               if (f > 0) { o->gt0 = g_mv.now; o->gms = (uint32_t)(f * 1000); memcpy(o->gfrom, o->pos, 12); memcpy(o->gto, q, 12); } else { o->gms = 0; memcpy(o->pos, q, 12); } o->face = h; o->moving = o->drive = 0; mvh_changed(o, 0); } return r->flags & 7;
         case O_CAMERA: o = mv_deref(mv_obj(mv_u32(d))); if (o && o->kind == M1_CAMERA) mv_curcam(o); mvh_camera(o, d[4], mv_f32(d + 5), d[9], d[9] ? mv_f32(d + 10) : 0); return r->flags & 7;
         case O_RESET: mv_reset(mv_obj(mv_u32(d))); return r->flags & 7;
-        case O_REMOVE: mv_resolve(mv_u32(d), &s); if (!s.o || s.v) return r->flags & 7; if (s.o->kind == M1_SET) { M1Obj *t = mv_newset(0, "t"); for (i = 0; i < s.o->nit; i++) mv_add(t, s.o->it[i]); for (i = 0; i < t->nit; i++) mv_remove(mv_deref(t->it[i])); free(t->it); free(t); } else mv_remove(mv_deref(s.o)); return r->flags & 7;
+        case O_REMOVE: o = mv_obj(mv_u32(d)); if (!o) return r->flags & 7; if (o->kind == M1_SET) { M1Obj *t = mv_newset(0, "t"); for (i = 0; i < o->nit; i++) mv_add(t, o->it[i]); for (i = 0; i < t->nit; i++) mv_remove(mv_deref(t->it[i])); free(t->it); free(t); } else mv_remove(o); return r->flags & 7;
         case O_BEHAVIOR: i = (int)(mv_u32(d) >> 14) - 0x3fc0d; o = i >= 0 && i < g_mv.sc->nloc && g_mv.me->loc ? g_mv.me->loc[i] : 0; if (o && o->kind == M1_VAR) o = o->ref; if (o && o->kind == M1_BEHAVIOR) { if (g_mv.trace > 1) mv_log("%s#%d -> %s", g_mv.me->name, g_mv.me->id, o->name); g_mv.me->beh = o->beh; } return r->flags & 7;
         case O_PLAY: o = mv_resolve(mv_u32(d), &s) ? s.o : 0; if (o && o->kind == M1_SET) o = mv_pick(o, 3); o = mv_deref(o); if (o && !o->many && mvh_sound_time(o, 1) > 0) for (i = 0; i < 8; i++) if (g_mv.self && o->who[i] == g_mv.self) return r->flags & 7;          /* this figure's is still running: it goes on (0x418fb0) */
             if (o) { o->who[o->whon++ & 7] = g_mv.self; o->who[o->whon++ & 7] = g_mv.me; mvh_play_sound(o); } return r->flags & 7;
@@ -557,7 +558,7 @@ static int mv_exec(void)
         case O_FOV: {
             int e1, e2, q = 0; o = g_mv.self; h = 0;
             for (e1 = 5; e1 <= 11 && !q; e1 += 6) for (e2 = 5; e2 <= 11 && !q; e2 += 6) { int w = e1 + e2 + 4, l = r->len - w - 2, x; if ((e1 == 11 && d[0] != 2) || (e2 == 11 && d[e1] != 2) || (l != 5 && l != 11) || (l == 11 && d[w + 1] != 2) || d[w] > 5 || d[r->len - 1] > 1) continue; x = (int)(mv_u32(d + e1 + e2) >> 14); if (!(x < g_mv.sc->next || (x >= 0x3fc0d && x - 0x3fc0d < g_mv.sc->nloc) || x >= 0x3fffa)) continue; q = 1;
-                h = mv_angle(d, e1 == 11, 1, &ok); v[1] = mv_rhs(d + e1, e2 == 11, &ok); v[2] = mv_rhs(d + w + 1, l == 11, &ok); b = mv_resolve(mv_u32(d + e1 + e2), &s) ? mv_deref(s.o) : 0; i = d[w]; }
+                h = mv_angle(d, e1 == 11, 1, &ok); v[1] = mv_rhs(d + e1, e2 == 11, &ok); v[2] = mv_rhs(d + w + 1, l == 11, &ok); i = d[w]; { uint32_t cr = mv_u32(d + e1 + e2); b = cr == 0x3fffbu << 14 ? (g_mv.msg ? g_mv.msg->who : 0) : mv_resolve(cr, &s) ? mv_deref(s.o) : 0; } }
             if (!q || !ok || !b || !o) return mv_skip(r);
             { M1Obj *was = g_mv.subset, *sub = mv_newset(M1_ACTOR, "subset"), *one[1]; float *keys = 0; M1Obj **l = b->kind == M1_SET ? b->it : one; one[0] = b; n = b->kind == M1_SET ? b->nit : 1;
               for (k = 0; k < n; k++) { a = mv_deref(l[k]); if (!a || a == o) continue; f = mv_dist(a->pos, o->pos) / 12; if (!mv_cmp(f, i, mv_num(v[2]))) continue; if (mv_num(v[1]) < 360 && fabsf(mv_wrap(atan2f(a->pos[0] - o->pos[0], a->pos[2] - o->pos[2]) * 57.29578f - h)) > mv_num(v[1]) / 2) continue; if (d[r->len - 1] && !mvh_seen(o, a)) continue; mv_addkey(sub, a, f, &keys); }
