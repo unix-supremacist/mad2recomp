@@ -750,7 +750,7 @@ static void mv_tick(uint32_t ms)
         if (o->state == 1 && g_mv.mode[g_mv.level] == 2) { float a = mv_num(o->p[11]), b = mv_num(o->p[12]); if (a + b > 0 && a + b < 1e30f && g_mv.players->nit && mv_near(o) > (a + b) * 12) { mv_home(o, 0); o->state = o->proto ? 3 : 2; } }
         if (o->state == 0) { o->state = 1; mv_run(o); if (o->state) mv_drop(g_mv.players, o); if (o->state == 1) o->wait = 1; /* not twice in one tick: 0x437fa7 */ } else { mv_run(o); if (o->state == 0) mv_add(g_mv.players, o); }
     }
-    for (i = 0; i < n && i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->nin && !o->frozen) mv_forget(o); }
+    if (g_mv.mode[g_mv.level] != 3) for (i = 0; i < n && i < g_mv.actors->nit; i++) { o = g_mv.actors->it[i]; if (o->nin && !o->frozen) mv_forget(o); }          /* a pause keeps messages: the card's hit tells the Camel scene after the card's cut-scene end thaws it, as in the original; the card's own script has already run during the pause */
     for (i = 0; i < g_mv.actors->nit; i++) {
         o = g_mv.actors->it[i]; if (o->kind != M1_ACTOR) { if (o->state == 3) { mv_drop(g_mv.actors, o); i--; } continue; } if (o->state < 2 || o->frozen) continue;
         if (o->started) { mv_run(o); if (o->state < 2) continue; o->started = 0; mv_drop(g_mv.players, o); if (o->proto) mv_drop(mv_propset(o->proto, 13), o); mvh_removed(o); o->stale |= o->proto ? 1 : 0; }

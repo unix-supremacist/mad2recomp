@@ -1037,10 +1037,12 @@ static int mp_play(void)
         mp_walker(mp.own);
     }
     {   /* a scene is on: this game's own displays go; B / Backspace runs through the rest of it with the script's own steps, up to a second a picture (the first game's scenes cannot be skipped) */
-        int scene = mp.nar > 1 && g_mv.mode[g_mv.level] < 2; static int b_was; int b = (bt & 0x2000) != 0;
+        int scene = mp.nar > 1 && g_mv.mode[g_mv.level] < 2; static int b_was, skip_hold; int b = (bt & 0x2000) != 0;
+        if (!b) skip_hold = 0;
         if (scene != mp_scene) mp_scene = scene;
-        if (scene && b && !b_was && !mp_ff) { mp_ff = 1; pthread_mutex_lock(&sb_mu); for (int i = 0; i < 12; i++) if (sb_v[i].d && !sb_v[i].music) sb_v[i].want = 0, sb_v[i].fade = .05f; pthread_mutex_unlock(&sb_mu); if (mp_trace()) fprintf(stderr, "mad1play %8.3f scene skipped\n", g_mv.now * .001f); }
+        if (scene && b && !b_was && !mp_ff) { mp_ff = 1; skip_hold = 1; pthread_mutex_lock(&sb_mu); for (int i = 0; i < 12; i++) if (sb_v[i].d && !sb_v[i].music) sb_v[i].want = 0, sb_v[i].fade = .05f; pthread_mutex_unlock(&sb_mu); if (mp_trace()) fprintf(stderr, "mad1play %8.3f scene skipped\n", g_mv.now * .001f); }
         b_was = b; if (mp_ff && (!scene || mp_ff > 120)) mp_ff = 0;
+        if (skip_hold) { mp_bits &= ~0x2000; for (int i = 0; i < 4; i++) mp_pbits[i] &= ~0x2000; }          /* the button that skips is not a talk/circle press, also while a script keeps going in the scene */
     }
     {   /* X turns the page of the song menu */
         static int was; int b = mvh_button(1, 4) != 0; if (b && !was && mp_songmenu()) { mp_songpage(!mp_page); if (mp_trace()) fprintf(stderr, "mad1play %8.3f songs of %s\n", g_mv.now * .001f, mp_page ? "Mad2" : "the first game"); } was = b;
