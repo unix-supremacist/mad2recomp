@@ -16,7 +16,8 @@ CODES = {'Character_Switch': (4, 8, 2, 1, 4, 8, 2, 1), 'Coin_Magnet': (9, 5, 9, 
          'Stop_72': (7, 2) * 4, 'Stop_Now': (7, 2, 2, 7) * 2, 'First_Golf': (0, 9) * 4, 'Monkey_Magnet': (5, 9, 5, 9, 4, 0, 4, 0), 'Give_Coins': (10, 9) * 4,
          'Marty_Kick': (8, 5) * 4, 'Skip_Monkeys': (5,) * 8, 'Mort_Mangoes': (1, 5) * 4,
          'Fruit_Magnet': (3, 8, 3, 8, 0, 4, 0, 4),
-         'Coin_Repulser': (4, 0, 4, 0, 5, 9, 5, 9), 'Monkey_Repulser': (0, 4, 0, 4, 9, 5, 9, 5), 'Fruit_Repulser': (4, 0, 4, 0, 8, 3, 8, 3), 'Free_Cam': (7, 1) * 4, 'Alex_Claws': (4, 3) * 4, 'Unlimited_Mangoes': (4, 4, 8, 8, 5, 5, 10, 10)}      # symbols: CHEAT-CODES.md
+         'Coin_Repulser': (4, 0, 4, 0, 5, 9, 5, 9), 'Monkey_Repulser': (0, 4, 0, 4, 9, 5, 9, 5), 'Fruit_Repulser': (4, 0, 4, 0, 8, 3, 8, 3), 'Free_Cam': (7, 1) * 4, 'Alex_Claws': (4, 3) * 4, 'Unlimited_Mangoes': (4, 4, 8, 8, 5, 5, 10, 10),
+         'Invuln_Mort': (5, 1, 5, 1, 2, 7, 2, 7), 'Invuln_Melman': (1, 4, 1, 4, 7, 10, 7, 10)}      # symbols: CHEAT-CODES.md
 e = Edit(f'{B}/title.level.bld'); u = e.u
 P = 'title_master.ai', 'title_cheat_entry_menus.ai'
 full = {u.name(a).split('/')[-1]: u.name(a) for a in u.find('ScriptInfo')}

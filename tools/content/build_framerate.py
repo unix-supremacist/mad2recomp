@@ -355,7 +355,7 @@ if __name__ == '__main__':
     B, O = sys.argv[1:3]
     for lv in sys.argv[3:] or list(dict.fromkeys([*ONCE, *GOLF, *RATES])):
         out = f'{O}/{lv}.level.bld'
-        src = out if (os.path.exists(out) and lv == 'FixThePlane') else f'{B}/{lv}.level.bld'      # (behind build_hats.py)
+        src = out if os.path.exists(out) else f'{B}/{lv}.level.bld'      # (behind build_mango.py, build_hats.py)
         if lv == 'Morts_Adventure': mort(src, out)
         elif lv in ONCE: once(src, out, ONCE[lv], CONSOLE.get(lv, 1))
         elif lv in GOLF: golf(src, out)

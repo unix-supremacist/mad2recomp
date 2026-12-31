@@ -70,6 +70,7 @@ class Appender:
         self.u = u; self.jobs = []; self.extra_arrays = []; self.posts = []
         self.extra_rofs = []   # sec1 offsets of pointer slots in EXISTING objects that a post() fills (were null, not in ROFS)
         self.drop_rext = set()   # sec1 offsets of external slots (of new objects too) that a post() turns into pointers (with extra_rofs)
+        self.ext_key_edit = {}   # ext-key table index -> replacement key (e.g. broken 0x7f087a3 placeholders bound to global assets)
         self.new_section_ok = False   # opt-in: no data-pool section has room for the new handles -> append a new one (flags 0xf)
         self.new_sec = None
         self.records_ok = False   # opt-in: copy lists of records as they are
@@ -251,7 +252,11 @@ class Appender:
         def intern_str(s):
             if s in tstr_map: return tstr_map[s]
             tstr_map[s] = len(tstr_list); tstr_list.append(s); new_strings.append(s); return tstr_map[s]
-        ext_list = list(u.ext_keys); ext_map = {}
+        ext_list = list(u.ext_keys)
+        for i, k in self.ext_key_edit.items():
+            if not (0 <= i < len(ext_list)): raise ValueError(f'ext key index {i} out of range')
+            ext_list[i] = k
+        ext_map = {}
         for i, k in enumerate(ext_list): ext_map.setdefault(k, i)
         new_ext = []
         def intern_ext(k):
@@ -381,6 +386,9 @@ class Appender:
         ntstr = bytearray(tstr_payload[:tstr_consumed])
         for s in new_strings: ntstr += s.encode('latin1') + b'\0'
         next_ = bytearray(u.chunks_by_type[2]['payload'])
+        for i, k in self.ext_key_edit.items():
+            if 4 * i + 4 > len(next_): raise ValueError(f'ext key index {i} outside chunk 2 payload')
+            struct.pack_into('<I', next_, 4 * i, k)
         for k in new_ext: next_ += struct.pack('<I', k)
         ntmhn = bytearray(u.chunks_by_type[11]['payload'])
         for job, hi, sw, no, size, where in new_handles: ntmhn += struct.pack('<II', sw, ((where - 1) << 24) | no)

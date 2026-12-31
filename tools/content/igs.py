@@ -175,6 +175,10 @@ class Edit:
 
     def poke(self, a, v): self.words.append((a, v))
 
+    def ext_key(self, idx, key):
+        """replace the external key at table index idx (used for unresolved placeholders bound to global assets)"""
+        self.app.ext_key_edit[idx] = key
+
     def retarget(self, owner, old, new):
         """every pointer word reachable from op `owner` that points at old -> new; the stacks must not be shared with other ops"""
         u = self.u; hit = 0

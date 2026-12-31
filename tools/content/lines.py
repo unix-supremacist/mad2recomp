@@ -31,7 +31,7 @@ class Lines:
         g = Level(retail_global)
         for i, a in enumerate(top_list(g)):
             if a in g.objects and g.name(a): cls.known.setdefault(g.name(a).split('/')[-1], glob_key(i))
-        new = json.load(open(index_json)); cls.known.update({k: glob_key(i) for k, i in {**new.pop('places', {}), **new}.items()})
+        new = json.load(open(index_json)); cls.known.update({k: glob_key(i) for k, i in {**new.pop('places', {}), **new}.items() if isinstance(i, int)})      # (skip nested maps such as 'mango')
 
     def __init__(self, e, sc):
         self.e, self.sc, self.u = e, sc, e.u; u = self.u

@@ -9,7 +9,8 @@
     "Cheat_MonkeyMagnet Cheat_MonkeyRepulser Cheat_FruitMagnet Cheat_FruitRepulser Cheat_CoinRepulser " \
     "Cheat_AlexClaws Cheat_MartyKick Cheat_SkipMonkeys Cheat_MortMangoes Cheat_PalMort DF_Photo_Album " \
     "DF_Minigames_Minigolf_Stop Cheat_Golf72Stop Cheat_GolfStopNow Cheat_Mad1Moves_Alex Cheat_Mad1Moves_Marty " \
-    "Cheat_Mad1Moves_Gloria Cheat_Mad1Moves_Melman Cheat_GiveCoins Cheat_UnlimitedMangoes"
+    "Cheat_Mad1Moves_Gloria Cheat_Mad1Moves_Melman Cheat_GiveCoins Cheat_UnlimitedMangoes DF_Invincible_Mort " \
+    "DF_Invincible_Melman"
 /* Shop-buyable goods (media, costumes, minigame/content unlocks). */
 #define ACH_GOODS "DF_Monkey_Gallery DF_Video_1 DF_Video_2 DF_Video_4 DF_Video_5 DF_Alex_Foam_Finger DF_Alex_Fruit_Hat " \
     "DF_Gloria_Snorkel DF_Gloria_Swimwear DF_Marty_Sunglasses DF_Marty_Hat DF_Melman_Witchdoctor " \

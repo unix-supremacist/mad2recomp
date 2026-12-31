@@ -45,7 +45,7 @@ block = meet.ops[at[0]:at[0] + 3]
 
 
 def build(level):
-    src = f'{B}/{level}.level.bld'; e = Edit(src if os.path.exists(src) else f'{R}/{level}.level.bld'); u = e.u; e.app.new_section_ok = True; made = {}
+    src = f'{O}/{level}.level.bld'; e = Edit(src if os.path.exists(src) else f'{R}/{level}.level.bld'); u = e.u; e.app.new_section_ok = True; made = {}
 
     def dress(who):
         """the clothing actor of one penguin"""

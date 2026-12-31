@@ -48,6 +48,7 @@ REPULSERS = ['Coin', 'Monkey', 'Durian', 'Cub', 'Fruit']
 for k in REPULSERS: more(k + '_Repulser', f'Cheat_{k}Repulser')      # (native_objects.h)
 more('Free_Cam', 'Cheat_FreeCam')      # the debug camera without the rest of Debug Mode (build_freecam.py)
 more('Alex_Claws', 'Cheat_AlexClaws')      # (native_claws.h)
+more('Invuln_Mort', 'DF_Invincible_Mort'); more('Invuln_Melman', 'DF_Invincible_Melman')      # (build_invincible.py) new invulnerability cheats
 LEVEL_TEXTS = ['Pause_Level_Free', 'Pause_Level_Hunt', 'Pause_Level_Chase']      # texts for levels (in global, so every language has them), behind all older new variables
 for n in LEVEL_TEXTS: e.clone(e.one('StringInfo', 'Menu_On'), name=n, top=True); e.strings.append(n)
 more('Unlimited_Mangoes', 'Cheat_UnlimitedMangoes')      # last: after the level texts, so every older place stays
@@ -58,7 +59,7 @@ for si in u.find('ScriptInfo'):                       # membership of the "Cheat
     try: sc = e.script(u.name(si))
     except (Exception, SystemExit): continue
     pc = e.pcs(sc, 'OpChangeMembership', mirror)
-    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes', 'Cub_Magnet', 'Fruit_Magnet'] + [n + '_Repulser' for n in REPULSERS] + ['Free_Cam', 'Alex_Claws'] + ['Moves_' + n for n in MOVES] + ['Unlimited_Mangoes']] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
+    if pc: e.insert(sc, pc[0] + 1, [e.op(sc.ops[pc[0]], {mirror: refs[k]}) for k in ['Character_Switch', 'Coin_Magnet', 'PAL_Mort', 'Stop_72', 'Stop_Now', 'First_Golf', 'Monkey_Magnet', 'Give_Coins', 'Durian_Magnet', 'Marty_Kick', 'Skip_Monkeys', 'Mort_Mangoes', 'Cub_Magnet', 'Fruit_Magnet'] + [n + '_Repulser' for n in REPULSERS] + ['Free_Cam', 'Alex_Claws'] + ['Moves_' + n for n in MOVES] + ['Unlimited_Mangoes', 'Invuln_Mort', 'Invuln_Melman']] + [e.op(sc.ops[pc[0]], {mirror: album})]); print('Cheats list in', u.name(si).split('/')[-1], pc)
 # pause menu: the Character Switch item only while its cheat is on and the level has a switcher running: IF Cheat_Switcher > 1 and Switcher_Here > 0 { items += Character Switch }
 item = e.one('StringInfo', 'DEBUG_SGEd_ToggleCompletes'); mode = e.one('ValueInfo', 'Minigame Launch Mode')
 one = None; done = 0

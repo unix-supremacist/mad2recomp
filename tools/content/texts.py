@@ -29,6 +29,8 @@ NEW = {      # new shop items
     'PAL_Mort': {'ENGLISH': 'Fast Mort', 'FRENCH': 'Mort rapide', 'GERMAN': 'Schneller Mort', 'ITALIAN': 'Mort veloce', 'SPANISH': 'Mort rápido', 'DUTCH': 'Snelle Mort', 'SWEDISH': 'Snabb Mort', 'CZECH': 'Rychlý Mort', 'POLISH': 'Szybki Mort', 'RUSSIAN': 'Быстрый Морт'},
     'AnimalChess_Technoblade': {'ENGLISH': 'Jungle Chess Technoblade A.I.', 'FRENCH': 'Échecs de la jungle I.A. Technoblade', 'GERMAN': "Dschungel-Schach-KI 'Technoblade'", 'ITALIAN': 'Scacchi nella giungla - I.A. Technoblade', 'SPANISH': 'IA Technoblade en Ajedrez selvático', 'DUTCH': 'Jungleschaak - Technoblade A.I.', 'SWEDISH': 'Djungelschack mot Technoblade', 'CZECH': 'Šachová divočina Technoblade A.I.', 'POLISH': 'Szachy w dżungli - SI Technoblade', 'RUSSIAN': 'Шахматный интеллект Техноблейд'},
     'Unlimited_Mangoes': {'ENGLISH': 'Unlimited Mangoes', 'FRENCH': 'Mangues illimitées', 'GERMAN': 'Unbegrenzte Mangos', 'ITALIAN': 'Mango illimitati', 'SPANISH': 'Mangos ilimitados', 'DUTCH': "Onbeperkte mango's", 'SWEDISH': 'Obegränsade mangos', 'CZECH': 'Neomezená manga', 'POLISH': 'Nielimitowane mango', 'RUSSIAN': 'Бесконечные манго'},
+    'Invuln_Mort': {'ENGLISH': 'Invulnerability - Mort', 'FRENCH': 'Invulnérabilité - Mort', 'GERMAN': 'Unbesiegbarkeit - Mort', 'ITALIAN': 'Invulnerabilità - Mort', 'SPANISH': 'Mort invulnerable', 'DUTCH': 'Onschendbaar - Mort', 'SWEDISH': 'Odödlighet - Mort', 'CZECH': 'Nezranitelnost – Mort', 'POLISH': 'Nietykalność - Mort', 'RUSSIAN': 'Неуязвимость - Морт'},
+    'Invuln_Melman': {'ENGLISH': 'Invulnerability - Melman', 'FRENCH': 'Invulnérabilité - Melman', 'GERMAN': 'Unbesiegbarkeit - Melman', 'ITALIAN': 'Invulnerabilità - Melman', 'SPANISH': 'Melman invulnerable', 'DUTCH': 'Onschendbaar - Melman', 'SWEDISH': 'Odödlighet - Melman', 'CZECH': 'Nezranitelnost – Melman', 'POLISH': 'Nietykalność - Melman', 'RUSSIAN': 'Неуязвимость - Мелман'},
 }
 NEW_COSTUMES = {}
 # One cheat per character / per penguin: (word per language, name per language). The penguins are called what the game's own texts call them there.
@@ -57,7 +59,12 @@ PAUSE = {k: dict(zip(LANGS, v)) for k, v in {
     'Shop':      ('Extras', 'Extras', 'Extras', 'Extra', 'Extras', "Extra's", 'Extra', 'Doplňky', 'Dodatki', 'Дополнения'),
     'Exit':      ('Exit', 'Quitter', 'Beenden', 'Esci', 'Salir', 'Afsluiten', 'Avsluta', 'Ukončit', 'Wyjdź', 'Выход'),
     'Cheats':    ('Cheats', 'Codes', 'Cheats', 'Trucchi', 'Trucos', 'Cheats', 'Fusk', 'Podvůdky', 'Kody', 'Коды'),
-    'Moves':     ('Character Moves', 'Coups des personnages', 'Figurenzüge', 'Mosse dei personaggi', 'Movimientos de personajes', 'Personagebewegingen', 'Figurrörelser', 'Pohyby postav', 'Ruchy postaci', 'Приёмы героев'),
+    'Alex':      ('Alex', 'Alex', 'Alex', 'Alex', 'Alex', 'Alex', 'Alex', 'Alex', 'Alex', 'Алекс'),
+    'Marty':     ('Marty', 'Marty', 'Marty', 'Marty', 'Marty', 'Marty', 'Marty', 'Marty', 'Marty', 'Марти'),
+    'Melman':    ('Melman', 'Melman', 'Melman', 'Melman', 'Melman', 'Melman', 'Melman', 'Melman', 'Melman', 'Мелман'),
+    'Gloria':    ('Gloria', 'Gloria', 'Gloria', 'Gloria', 'Gloria', 'Gloria', 'Gloria', 'Gloria', 'Gloria', 'Глория'),
+    'Mort':      ('Mort', 'Mort', 'Mort', 'Mort', 'Mort', 'Mort', 'Mort', 'Mort', 'Mort', 'Морт'),
+    'Cosmetics': ('Cosmetics', 'Cosmétiques', 'Kosmetik', 'Cosmetici', 'Cosméticos', 'Cosmetica', 'Kosmetika', 'Kosmetika', 'Kosmetyki', 'Косметика'),
     'Costumes':  ('Costumes', 'Costumes', 'Kostüme', 'Costumi', 'Trajes', 'Kostuums', 'Kläder', 'Kostýmy', 'Kostiumy', 'Костюмы'),
     'Minigames': ('Minigames', 'Mini-jeux', 'Minispiele', 'Minigiochi', 'Minijuegos', 'Minigames', 'Minispel', 'Minihry', 'Minigry', 'Мини-игры'),
     'Worn':      ('Costumes: worn after Restart', 'Costumes : après Redémarrer', 'Kostüme: nach dem Neustart', 'Costumi: dopo il riavvio', 'Trajes: tras reiniciar', 'Kostuums: na herstart', 'Kläder: efter omstart', 'Kostýmy: po novém startu', 'Kostiumy: po uruchomieniu od nowa', 'Костюмы: после перезапуска'),

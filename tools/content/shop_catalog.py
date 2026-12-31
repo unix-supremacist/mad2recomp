@@ -34,6 +34,8 @@ BUYABLE_CHEATS = {
     'Cheat_Golf72Stop': 25, 'Cheat_GolfStopNow': 25,
     'Cheat_Mad1Moves_Alex': 25, 'Cheat_Mad1Moves_Marty': 25, 'Cheat_Mad1Moves_Gloria': 25, 'Cheat_Mad1Moves_Melman': 25,
     'Cheat_GiveCoins': 100, 'Cheat_UnlimitedMangoes': 25,
+    # Added with the menu reorganization (2026-12-31): Mort and Melman invulnerability.
+    'DF_Invincible_Mort': 25, 'DF_Invincible_Melman': 25,
 }
 
 # ---- code-only cheats: never sold, must stay out of All Shop/all_cheats and master unlock ---
@@ -84,6 +86,7 @@ NEW_KEY_VARS = {
     'Moves_Alex': 'Cheat_Mad1Moves_Alex', 'Moves_Marty': 'Cheat_Mad1Moves_Marty',
     'Moves_Gloria': 'Cheat_Mad1Moves_Gloria', 'Moves_Melman': 'Cheat_Mad1Moves_Melman',
     'AnimalChess_Technoblade': 'DF_Minigames_Animal_Chess_Technoblade',
+    'Invuln_Mort': 'DF_Invincible_Mort', 'Invuln_Melman': 'DF_Invincible_Melman',
 }
 COSTUME_KEY_VARS = {
     'Hat_Skipper': 'Cheat_Hat_Skipper', 'Hat_Private': 'Cheat_Hat_Private',
@@ -102,6 +105,7 @@ GLOB_KEY = {
     'Cheat_AlexClaws': 'Alex_Claws', 'Cheat_MartyKick': 'Marty_Kick', 'Cheat_SkipMonkeys': 'Skip_Monkeys',
     'Cheat_MortMangoes': 'Mort_Mangoes', 'Cheat_UnlimitedMangoes': 'Unlimited_Mangoes',
     'DF_Minigames_Animal_Chess_Technoblade': 'AnimalChess_Technoblade',
+    'DF_Invincible_Mort': 'Invuln_Mort', 'DF_Invincible_Melman': 'Invuln_Melman',
 }
 
 assert not (set(BUYABLE_CHEATS) & set(CODE_ONLY_CHEATS))
@@ -117,10 +121,17 @@ for _v in RETIRED_CHEATS:
     assert _v not in NEW_KEY_VARS.values()
 
 
-# ---- shared pause-menu categories (PLAN-POST-RC20 §3.2): labels/order come from texts.PAUSE with these same names.
+# ---- shared pause-menu categories (PLAN-POST-RC20 §3.2 + user's menu notes 2026-12-31): labels/order come from texts.PAUSE.
 # Every buyable, code-only cheat and every buyable good belongs to exactly one category.
-CATEGORY_ORDER = ('Cheats', 'Moves', 'Costumes', 'Minigames')
-_MOVE_VARS = {'Cheat_Mad1Moves_Alex', 'Cheat_Mad1Moves_Marty', 'Cheat_Mad1Moves_Gloria', 'Cheat_Mad1Moves_Melman'}
+CATEGORY_ORDER = ('Cheats', 'Alex', 'Marty', 'Melman', 'Gloria', 'Mort', 'Cosmetics', 'Costumes', 'Minigames')
+_CHARACTER_VARS = {
+    'Alex': {'Cheat_AlexClaws', 'DF_Alex_Fast_Mango', 'Cheat_UnlimitedMangoes', 'DF_Invincible_Alex', 'Cheat_Mad1Moves_Alex'},
+    'Marty': {'Cheat_MartyKick', 'Cheat_Marty_SprintJuice', 'DF_Invincible_Marty', 'Cheat_Mad1Moves_Marty'},
+    'Melman': {'Cheat_Mad1Moves_Melman', 'DF_Invincible_Melman'},
+    'Gloria': {'DF_Gloria_Pepper_Charge', 'DF_Gloria_Buttbounce', 'DF_Invincible_Gloria', 'Cheat_Mad1Moves_Gloria'},
+    'Mort': {'Cheat_PalMort', 'DF_Invincible_Mort'},
+}
+_COSMETIC_VARS = {'DF_Giant_Frogs', 'DF_Gloria_swims_backwards', 'Cheat_GiantMangoes', 'Cheat_Penguin_Mangoes', 'Cheat_MortMangoes'}
 _COSTUME_VARS = {'DF_Alex_Foam_Finger', 'DF_Alex_Fruit_Hat', 'DF_Gloria_Snorkel', 'DF_Gloria_Swimwear',
                  'DF_Marty_Sunglasses', 'DF_Marty_Hat', 'DF_Melman_Witchdoctor', 'DF_Melman_Clockhead',
                  'DF_MotoMoto_Mustache', 'DF_Julien_Crown'} | set(COSTUME_KEY_VARS.values())
@@ -130,16 +141,19 @@ _MINIGAME_VARS = {'DF_Minigames_Diving_Extra_1', 'DF_Minigames_Diving_Extra_2',
                   'DF_Minigames_Volcano_Rave_Song_3', 'DF_Minigames_Volcano_Rave_Song_4', 'DF_Minigames_CardMatch_Extra_1',
                   'Cheat_Mad1Golf', 'DF_Minigames_Minigolf_Stop', 'Cheat_Golf72Stop', 'Cheat_GolfStopNow',
                   'Cheat_Golf_Hole10', 'Cheat_Golf_Hole11', 'Cheat_Golf_Hole12', 'Cheat_Debug_MinigameFix'}
+_CATEGORY_BUCKETS = [('Cosmetics', _COSMETIC_VARS), ('Costumes', _COSTUME_VARS), ('Minigames', _MINIGAME_VARS)] + list(_CHARACTER_VARS.items())
 
 
 def category(var):
     """Pause category of a cheat/good variable (also used by tests and docs)."""
-    if var in _MOVE_VARS: return 'Moves'
-    if var in _COSTUME_VARS: return 'Costumes'
-    if var in _MINIGAME_VARS: return 'Minigames'
+    for name, members in _CATEGORY_BUCKETS:
+        if var in members: return name
     return 'Cheats'
 
 COIN_SUPPLY = 1600  # sum of the 18 levels' CoinValue values in global.bld (13_Minigolf is 0)
+# The user's 2026-12-31 menu additions (Mort and Melman invulnerability, 25 each) take the permanent buyable total over
+# 1600 by this amount on purpose; the issue #1 economy pass is deferred and must not change prices or coin supply yet.
+ECONOMY_PENDING_OVERAGE = 45
 
 
 def total_cost():

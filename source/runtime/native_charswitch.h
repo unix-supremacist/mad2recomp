@@ -33,6 +33,7 @@ static int ch_isactor(u32 p) {      /* an ActorInfo or something made from it; r
     u32 vt = rd32(p); if (vt == mad2_ch.vt_actor) return 1;
     if (vt >= 0x80000000u || !t60_ok(vt, 4 * mad2_ch.metaslot + 4)) return 0;
     for (int i = 0; i < n; i++) if (seen[i].vt == vt) return seen[i].yes;
+    if (!ch_sp) return 0;      /* no guest call stack yet: do not cache a failed lookup */
     int yes = 0; u32 want = rd32(mad2_ch.meta), get = rd32(vt + 4 * mad2_ch.metaslot), m = translation_of(get) ? CH_CALL(get, p, 0, 0) : 0;
     for (int i = 0; m && t60_ok(m, 0x44) && i < 24; i++) { if (m == want) { yes = 1; break; } m = CH_CALL(mad2_ch.f_parent, m, 0, 0); }
     if (n < 256) { seen[n].vt = vt; seen[n++].yes = yes; }

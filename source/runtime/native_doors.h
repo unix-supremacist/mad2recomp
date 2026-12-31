@@ -152,6 +152,7 @@ static void mad2_door_place(XCtx *c, u32 mgr) {      /* the engine is about to g
     static int watch = 1, before = 0x7fffffff; static unsigned loads; (void)c; (void)mgr;
     if (mad2_door_var && t60_ok(mad2_door_var, 4) && rd32(mad2_door_var) && !watch) { watch = 1; before = 0x7fffffff; loads = (unsigned)mad2_cv_loads; }
     if (!watch) return; ch_init(); if (!mad2_ch.ready) return;
+    ch_sp = (c->esp - 0x800) & ~15u;      /* ch_isactor may need a guest call for a non-actor object in the list */
     dl_asleep = 0; ch_walk(dl_count); int more = dl_asleep > before; before = dl_asleep; if (!more || !mad2_level_file[0] || loads == (unsigned)mad2_cv_loads) return;
     watch = 0; loads = (unsigned)mad2_cv_loads;
     if (!dl.cl || !t60_ok(dl.cl, 0x28) || rd32(dl.cl + 8) != dl.cls) dl.cl = mad2_cv_find("Change Level", -1, &dl.cls); if (!dl.ll || !t60_ok(dl.ll, 0x28) || rd32(dl.ll + 8) != dl.lls) dl.ll = mad2_cv_find("loaded level", -1, &dl.lls);
