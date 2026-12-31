@@ -626,6 +626,7 @@ static int mp_carry_over(int k, float *M, u32 bones)
     float w = mp_our[k].w; mp_joints(v, G); memset(now[0], 0, 36); now[0][0] = now[0][4] = now[0][8] = 1; for (c = 0; c < 3; c++) { float at = r->pos[c] + r->scale * (G[r->root][9 + c] - N[r->root][9 + c]); M[16 + 12 + c] += w * (at - M[16 + 12 + c]); }
     for (i = 0; i < r->n; i++) { const struct m1rj *j = r->j + i; float a[16], b[9], l[9], q[4], g[4], *m = M + 16 * j->bone; m1_q2m(j->rest, a); float n[9] = {a[0], a[1], a[2], a[4], a[5], a[6], a[8], a[9], a[10]}; mp_m3(b, N[j->from], G[j->from], 1); mp_m3(now[j->bone], n, b, 0);
         float t[9]; for (c = 0; c < 9; c++) t[c] = now[j->parent][c / 3 + 3 * (c % 3)]; mp_m3(l, now[j->bone], t, 0); for (c = 0; c < 9; c++) a[c / 3 * 4 + c % 3] = l[c]; m1_m2q(a, q); if (w < 1) { m1_m2q(m, g); m1_nlerp(g, q, w); m1_q2m(g, m); } else m1_q2m(q, m); }
+    m1_follow(r->who, (int)bones, M, w);
     return 1;
 }
 int mad2_mp_pose(u32 comb, float *M, u32 bones) { for (int k = 0; k < 5; k++) if (mp_our[k].comb == comb && comb && mp_our[k].o) return mp_carry_over(k, M, bones); return 0; }

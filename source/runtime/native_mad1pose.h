@@ -5,6 +5,7 @@
  * 'M1AN' u32 version, u32 clips; clip: char who[8], name[16]; u32 bones, mapped, frames; f32 fps, offset[3]; u8 bone[mapped], padded to 4; frames x (f32 root[3], mapped x f32 quat[4]) */
 #ifndef MAD2_NATIVE_MAD1POSE_H
 #define MAD2_NATIVE_MAD1POSE_H
+#include "native_mad1rig.h"
 struct m1clip { char who[9], name[17]; u32 bones, mapped, frames; float fps, off[3]; const u8 *bone; const float *data; };
 static struct m1clip m1_clip[64]; static int m1_clips = -1;
 u32 mad2_pose_for;                                         /* the combiner to pose, 0 = none */
@@ -51,6 +52,28 @@ static void m1_nlerp(float *a, const float *b, float u) {
     float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = d < 0 ? -u : u, l = 0;
     for (int i = 0; i < 4; i++) { a[i] = a[i] * (1 - u) + b[i] * s; l += a[i] * a[i]; } l = 1 / sqrtf(l); for (int i = 0; i < 4; i++) a[i] *= l;
 }
+/* Alex's game skeleton has g_head (54) under g_root, not under the neck (53); his clips turn the head in root space, so its place has to be carried by the neck too. */
+struct m1carry { const char *who; short bone, follow; float off[3]; };
+static const struct m1carry m1_carry[] = { { "Alex", 54, 53, { 0, 0.1483921f, 0.0262157f } } };
+static int m1_bparent(const struct m1rig *r, int b) { for (int i = 0; i < r->n; i++) if (r->j[i].bone == b) return r->j[i].parent; return -1; }
+static void m1_bworld(const struct m1rig *r, const float *M, int b, float R[9], float t[3], int d) {
+    const float *m = M + 16 * b; int p = d < 32 ? m1_bparent(r, b) : -1;
+    if (p <= 0) { R[0] = m[0]; R[1] = m[1]; R[2] = m[2]; R[3] = m[4]; R[4] = m[5]; R[5] = m[6]; R[6] = m[8]; R[7] = m[9]; R[8] = m[10]; t[0] = m[12]; t[1] = m[13]; t[2] = m[14]; return; }
+    float Rp[9], tp[3]; m1_bworld(r, M, p, Rp, tp, d + 1);
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) R[3 * i + j] = m[4 * i] * Rp[j] + m[4 * i + 1] * Rp[3 + j] + m[4 * i + 2] * Rp[6 + j];
+    for (int j = 0; j < 3; j++) t[j] = m[12] * Rp[j] + m[13] * Rp[3 + j] + m[14] * Rp[6 + j] + tp[j];
+}
+static void m1_follow(const char *who, int bones, float *M, float w) {
+    const struct m1rig *r = NULL; for (int i = 0; i < 4; i++) if (!strcmp(who, m1_rig[i].who)) r = m1_rig + i; if (!r) return;
+    for (unsigned k = 0; k < sizeof m1_carry / sizeof m1_carry[0]; k++) {
+        const struct m1carry *q = m1_carry + k; if (strcmp(who, q->who) || bones <= q->bone || bones <= q->follow) continue;
+        float Rn[9], tn[3]; m1_bworld(r, M, q->follow, Rn, tn, 0);
+        float d[3]; for (int j = 0; j < 3; j++) d[j] = q->off[0] * Rn[j] + q->off[1] * Rn[3 + j] + q->off[2] * Rn[6 + j] + tn[j];
+        int par = m1_bparent(r, q->bone); float Rp[9], tp[3]; m1_bworld(r, M, par > 0 ? par : 0, Rp, tp, 0);
+        float v[3] = { d[0] - tp[0], d[1] - tp[1], d[2] - tp[2] }, l[3]; for (int j = 0; j < 3; j++) l[j] = v[0] * Rp[3 * j] + v[1] * Rp[3 * j + 1] + v[2] * Rp[3 * j + 2];
+        float *m = M + 16 * q->bone; for (int j = 0; j < 3; j++) m[12 + j] += w * (l[j] - m[12 + j]);
+    }
+}
 static void m1_apply(const struct m1clip *c, float t, int loop, float w, const float *off, float *M) {
     float len = m1_len(c); if (loop && len > 0) t = fmodf(t, len); if (t > len) t = len; if (t < 0) t = 0;
     float f = t * c->fps; u32 i = (u32)f; if (i > c->frames - 1) i = c->frames - 1; u32 j = i + 1 < c->frames ? i + 1 : i; f -= i;
@@ -60,6 +83,7 @@ static void m1_apply(const struct m1clip *c, float t, int loop, float w, const f
         float q[4], g[4], *m = M + 16 * c->bone[n]; memcpy(q, a + 3 + 4 * n, 16); m1_nlerp(q, b + 3 + 4 * n, f);
         if (w < 1) { m1_m2q(m, g); m1_nlerp(g, q, w); m1_q2m(g, m); } else m1_q2m(q, m);
     }
+    m1_follow(c->who, c->bones, M, w);
 }
 int mad2_sb_pose(u32 comb, float *M, u32 bones);          /* native_mad1shuffle.h: the riders */
 static int cw_pose(u32 comb);                              /* native_claws.h */
