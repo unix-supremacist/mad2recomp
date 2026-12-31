@@ -1,4 +1,4 @@
-"""build_checkpoints.py BASE_DIR RETAIL_DIR OUT_DIR [LEVEL...]: checkpoints of IslandFever ("Madagascar"), Prepare2Launch and Prepare2Launch_Plane.
+"""build_checkpoints.py BASE_DIR RETAIL_DIR OUT_DIR [LEVEL...]: checkpoints of IslandFever ("Madagascar"), Prepare2Launch, Prepare2Launch_Plane and Welcome to Africa (BraveNewWild).
 
 - The launch levels count in one saved number, Save_Point_P2L: 0-4 below, 5-10 at the plane. Below, the level's master takes a chosen checkpoint (start_point) over at the
   start; the plane's master never looked at it. It gets the same three ops, plus the step of Alex's climb (Alex_Platforming_Pt: 0 for checkpoint 5 and 6, done after).
@@ -262,6 +262,21 @@ def slingshot(out):
     e.save(out)
 
 
+def brave(src, out):
+    """Welcome to Africa (BraveNewWild): a chosen checkpoint (start_point from the pause Restart list) goes before the saved one and before the completed level's
+    checkpoint 6. The original checks Wilds_Complete after start_point and copies 6 over Save Point, so Checkpoint Select did nothing in a saved game that had
+    finished the level. The order is now: saved index, Wilds_Complete = 6, chosen start_point (still reset to 0). Continue and the normal story keep 1-6."""
+    e = Edit(src); e.app.new_section_ok = True; u = e.u; sc = script(e, '/ACTIVATOR_BNW.ai')
+    expect(e, sc, {4: 'CheckValue', 5: 'SetValue', 6: 'CheckValue', 7: 'SetValue', 8: 'SetValue', 9: 'CheckValue', 10: 'SetValue', 11: 'SetValue'})
+    ext = lambda pc: [u.ext_keys[i] for i in igs.ext_words(e, sc.ops[pc])]
+    if ext(4) != [glob('Save_game_Index_BNW')] or ext(6) != [glob('start_point')] or ext(9) != [glob('Wilds_Complete')]:
+        raise SystemExit(f'BraveNewWild startup: unexpected globals {ext(4)} {ext(6)} {ext(9)}')
+    blk = e.ops(sc, 9, 12); blk[0].br = ('rel', 3)      # IF Wilds_Complete > 0 { Save_game_Index_BNW = 6; Save Point = 6 }; then the start_point block
+    flow = next(o for o in sc.ops if u.obj_class(o) == 'OpFlow')
+    e.insert(sc, 6, blk); e.insert(sc, 9, [e.op(flow, br=('pc', 12))])      # (the old Wilds_Complete block is left behind the jump)
+    e.save(out); print('BraveNewWild: chosen checkpoint before completed save point')
+
+
 CROSS = {'Prepare2Launch': ((-9.0, -4.6, -1.5), 'MasterLower.ai', 'filename_PrepareToLaunch', 'filename_PrepareToLaunch_Plane', KICK, FREE + 1),
          'Prepare2Launch_Plane': ((-1386.0, 63.0, 2.0), 'MasterUpper.ai', 'filename_PrepareToLaunch_Plane', 'filename_PrepareToLaunch', SLING, FREE)}
 
@@ -287,9 +302,10 @@ def crossing(out, level):
 
 B, R, O = sys.argv[1:4]
 old = lambda l: next(p for p in (f'{O}/{l}.level.bld', f'{B}/{l}.level.bld', f'{R}/{l}.level.bld') if os.path.exists(p))
-do = sys.argv[4:] or ['IslandFever', 'Prepare2Launch', 'Prepare2Launch_Plane']
+do = sys.argv[4:] or ['IslandFever', 'Prepare2Launch', 'Prepare2Launch_Plane', 'BraveNewWild']
 if 'IslandFever' in do: island(old('IslandFever'), f'{O}/IslandFever.level.bld')
 if 'Prepare2Launch' in do: lower(old('Prepare2Launch'), f'{O}/Prepare2Launch.level.bld')
 if 'Prepare2Launch_Plane' in do: plane(old('Prepare2Launch_Plane'), f'{R}/Prepare2Launch.level.bld', f'{O}/Prepare2Launch_Plane.level.bld')
+if 'BraveNewWild' in do: brave(old('BraveNewWild'), f'{O}/BraveNewWild.level.bld')
 for l in CROSS:
     if l in do: crossing(f'{O}/{l}.level.bld', l)
