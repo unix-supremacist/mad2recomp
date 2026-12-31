@@ -4,7 +4,14 @@ Native logic cannot see a throw reliably: the script changes Alex_MangoCount and
 the count (and a saved game or an achievement) exactly as it was. Instead the three lines of Player_Alex.ai that care are put behind the cheat variable:
     where the count is tested for 0 (normal and Fast Mangoes): off -> the game's own test; on -> straight to the throw
     where the count is decreased on release: off -> the game's own line; on -> skipped
-Dodgeball's own writes to the count (take all, give them back) and the pickups (+5) are not touched."""
+Dodgeball's own writes to the count (take all, give them back) and the pickups (+5) are not touched.
+
+Audit of every level with a playable Player_Alex.ai: only Waterhole, BraveNewWild and RitesOfPassage contain
+the mango system at all (local ValueInfo Alex_MangoCount, Mango_Throw/Mango_Pickup assets and mango HUD).  The
+other Alex levels (IslandFever, Prepare2Launch, Prepare2Launch_Plane, FixThePlane, Dam_Busters) have the shared
+4083-op script but every mango reference is the unresolved key 0x7f087a3 (AbstractScriptGroup.undefined) and the
+level has no mango count, throw, pickup or HUD objects; there is no throw to make free.  IslandFever is the
+butterfly-net level and its script has no usable mango subsystem either, so the net exception is vacuous there."""
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from igs import Edit, glob_key, is_const
