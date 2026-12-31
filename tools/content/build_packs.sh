@@ -26,7 +26,7 @@ if [ -f "$HERE/build_rave.py" ]; then python3 "$HERE/build_rave.py" "$W/base" "$
 python3 "$HERE/build_hats.py" "$W/base" "$W/retail" "$W/out" & P4=$!; python3 "$HERE/build_chairs.py" "$W/base" "$W/out"; wait $P4; wait $P1; wait $P2
 python3 "$HERE/build_card.py" "$W/base" "$W/out"      # behind build_hats.py (FixThePlane)
 python3 "$HERE/build_convoy.py" "$W/base" "$W/out"      # behind build_hats.py (ConvoyChase)
-for l in $FR FixThePlane; do echo $l; done | xargs -P 6 -I{} python3 "$HERE/build_framerate.py" "$W/base" "$W/out" {}      # behind build_hats.py (FixThePlane)
+for l in $FR ConvoyChase FixThePlane MartyRace BraveNewWild RitesOfPassage Waterhole; do echo $l; done | xargs -P 6 -I{} python3 "$HERE/build_framerate.py" "$W/base" "$W/out" {}      # behind build_hats.py/build_card.py/build_convoy.py
 python3 "$HERE/build_voices.py" "$W/base" "$W/out"      # behind build_framerate.py (golf)
 python3 "$HERE/build_sprint.py" "$W/base" "$W/retail" "$W/out"      # behind build_hats.py (Waterhole)
 python3 "$HERE/build_convoy.py" "$W/base" "$W/out" jeep      # behind build_sprint.py (Waterhole)

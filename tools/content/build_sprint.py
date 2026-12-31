@@ -4,7 +4,7 @@
 - Waterhole, RitesOfPassage and BraveNewWild (the New Wild) get the sprint while that cheat is on. Player_Marty.ai is the same script in every level (1369 ops); in levels without carrots the links to the
   meter, its pictures, the sounds and the flames are cut (all lead to one missing name). So Marty gets Island Fever's copy of the script with
   everything it needs; whatever the level has under the same name is used from there. Without the cheat it behaves as before (there are no carrots).
-Waterhole and RitesOfPassage are read from OUT_DIR (build_hats.py writes them), the others from the base."""
+Each level is read from OUT_DIR when present (behind build_hats.py / build_framerate.py), otherwise from the base."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from igs import Edit, Op, Ref, ext_words, glob_key      # noqa: E402
@@ -100,7 +100,6 @@ def splice(e, job, sc, w, ins):
 
 GRAFT = ('Waterhole', 'RitesOfPassage', 'BraveNewWild')
 for l in sys.argv[4:] or ('IslandFever', 'MartyRace') + GRAFT:
-    first = (f'{O}/{l}.level.bld',) if l in GRAFT[:2] else ()      # (behind build_hats.py)
-    src = next(p for p in first + (f'{B}/{l}.level.bld', f'{R}/{l}.level.bld') if os.path.exists(p))
+    src = next(p for p in (f'{O}/{l}.level.bld', f'{B}/{l}.level.bld', f'{R}/{l}.level.bld') if os.path.exists(p))      # (behind build_hats.py / build_framerate.py)
     if l in GRAFT: graft(src, f'{O}/{l}.level.bld', l); continue
     e = Edit(src); print(l, 'carrot meter filled by the cheat at', fill(e, marty(e))[1]); e.save(f'{O}/{l}.level.bld')

@@ -183,6 +183,160 @@ def copter(path):
     e.save(path); print('FixThePlane copter: turn', turn, 'edge', edge, back, 'start', lift, 'push', push, 'slower', slow)
 
 
+
+# ---- The seven levels of PLAN-AFTER-RC20 item 4: fixed per-frame arithmetic without the frame time --------------------
+# System.Frame Rate Scale is 1 at 60 fps. These lines were found by reading the scripts; the selector keys are the
+# fields of the stacks from tools/test/script_fields.json (hashes computed here so the names stay visible).
+ORIENT = {ihash(n) for n in ('MatrixMeasurement.orientation', 'OrientationMeasurement.facing',
+                             'OrientationMeasurement.relative facing', 'OrientationMeasurement.relative roll',
+                             'OrientationMeasurement.relative tilt', 'OrientationMeasurement.roll',
+                             'OrientationMeasurement.tilt', 'SpriteMatrixMeasurement.orientation')}
+FACING = {ihash('OrientationMeasurement.facing')}
+REL_FACING = {ihash('OrientationMeasurement.relative facing')}
+ROLL = {ihash('OrientationMeasurement.relative roll'), ihash('OrientationMeasurement.roll')}
+REL_TILT = {ihash('OrientationMeasurement.relative tilt')}
+VEL_LEN = {ihash('VectorMeasurement.length')}
+VEL_HEADING = {ihash('VectorMeasurement.heading')}
+HORIZ_LEN = {ihash('VectorMeasurement.horizontal length')}
+VERT_DIFF = {ihash('VectorMeasurement.vertical difference')}
+AIR_MAX = {ihash('ActorPhysics.air max speed')}
+VERT_OFF = {ihash('PositionMeasurement.vertical offset')}
+ALPHA = {ihash('ColorMeasurement.alpha')}
+KICK_RESERVED = {'kick state', 'kick target', 'play_kick_AirHit', 'play_kick_nohit', 'play_kick_AirNoHit',
+                 'kick midair spin val', 'play_kick_AirWindup', 'edge climb timer'}      # (build_kick.py)
+RATES = ('ConvoyChase', 'FixThePlane', 'MartyRace', 'BraveNewWild', 'RitesOfPassage', 'Waterhole',
+         'Prepare2Launch', 'Prepare2Launch_Plane')
+
+
+class Rates:
+    def __init__(self, path):
+        self.e = Edit(path); self.u = self.e.u; self.f = frametime.Scaler(self.e)
+
+    def S(self, suffix):
+        hits = [x for x in self.u.objects if self.u.obj_class(x) == 'ScriptInfo' and (self.u.name(x) or '').endswith('/' + suffix)]
+        if len(hits) != 1: raise SystemExit(f'{suffix}: {len(hits)} scripts')
+        return self.e.script(self.u.name(hits[0]))
+
+    def tmp(self, sc, reserved=()): return self.f.scratch(sc, reserved)
+
+    def addlit(self, sc, vals, count=None, **kw):
+        pcs = []
+        for v in (vals if isinstance(vals, (list, tuple)) else [vals]):
+            pcs += self.f.select_set(sc, ops=(ADD, MINUS), literal=v, **kw)
+        pcs = list(dict.fromkeys(pcs))
+        if count is not None: assert len(pcs) == count, (self.path, len(pcs), count, vals, pcs)
+        for pc in pcs: self.f.scale_add(sc, pc, self.tmp(sc))
+        return pcs
+
+    def addvar(self, sc, target_any, count=None, **kw):
+        pcs = self.f.select_set(sc, ops=(ADD, MINUS), variable_rhs=True, target_any=target_any, **kw)
+        if count is not None: assert len(pcs) == count, (self.path, len(pcs), count, pcs)
+        for pc in pcs: self.f.scale_add(sc, pc, self.tmp(sc))
+        return pcs
+
+    def mul(self, sc, vals, count=None, **kw):
+        pcs = []
+        for v in (vals if isinstance(vals, (list, tuple)) else [vals]):
+            pcs += self.f.select_set(sc, ops=(MULT,), literal=v, **kw)
+        pcs = list(dict.fromkeys(pcs))
+        if count is not None: assert len(pcs) == count, (self.path, len(pcs), count, vals, pcs)
+        for pc in pcs: self.f.scale_mul(sc, pc, self.tmp(sc))
+        return pcs
+
+    def inc(self, sc, target_any=None, count=None, which='both'):
+        pcs = self.f.select_incdec(sc, target_any=target_any, which=which)
+        if count is not None: assert len(pcs) == count, (self.path, len(pcs), count, pcs)
+        for pc in pcs: self.f.scale_incdec(sc, pc, self.tmp(sc))
+        return pcs
+
+    def displ(self, sc, expression, count=None, lit=None):
+        pcs = []
+        for pc, op in enumerate(sc.ops):
+            if self.u.obj_class(op) != 'OpDisplace': continue
+            r = next((self.u.ptr(op + o) for o in range(0x24, self.u.osize(op), 4)
+                      if self.u.ptr(op + o) in self.u.objects and self.u.obj_class(self.u.ptr(op + o)) == 'ValueRHSVariant'), None)
+            if not r: continue
+            oc = self.u.word(r + 0xc)
+            if (oc != NO_OP) != expression: continue
+            if lit is not None and (oc != NO_OP or not self.f.lit_is(self.u.ptr(r + 8), lit)): continue
+            pcs.append(pc)
+        if count is not None: assert len(pcs) == count, (self.path, len(pcs), count, expression, lit, pcs)
+        for pc in pcs: self.f.scale_displace(sc, pc, self.tmp(sc), expect_expression=expression)
+        return pcs
+
+    def apply(self, lv):
+        self.path = lv; S = self.S; n = 0
+        if lv == 'ConvoyChase':
+            sc = S('BoxScript.ai'); n += len(self.mul(sc, .996, 1, recursive=True))       # box drag after its first second
+            sc = S('WaterParticleController.ai'); n += len(self.mul(sc, .95, 1))          # water slows a fast car
+            sc = S('Patrol_Temp.ai'); n += len(self.mul(sc, [.95, 1.1], 2))               # patrol cars' speed limits
+            n += len(self.addlit(sc, 4, 2, target_any=VEL_HEADING))                       # collision heading kick
+            n += len(self.displ(sc, True, 2))                                             # collision push (8 + 8)
+            sc = S('CollisionBox.ai'); n += len(self.displ(sc, True, 2)) + len(self.addlit(sc, 5, 2))
+            sc = S('Racer_Script.ai'); n += len(self.displ(sc, True, 2)) + len(self.addlit(sc, 5, 2))
+            sc = S('Player_Temp.ai'); n += len(self.addlit(sc, [2.5, .5, .75, .4], 4))   # throttle and drag
+            n += len(self.inc(sc, None, 3, which='dec'))                                  # throttle decay at low speed
+            sc = S('Jeep_Guard1.ai'); n += len(self.addlit(sc, 5, 2, target_any=FACING))  # thrown guard tumbling
+        elif lv == 'FixThePlane':
+            sc = S('Mort_Lander_Easy.ai')
+            n += len(self.mul(sc, [1.02, .99, 1.1], 6))                                   # rotor spin-up / spin-down
+            n += len(self.addlit(sc, .1, 1, recursive=True))                              # neutral TiltBuffer drift
+            n += len(self.mul(sc, [1.05, .975], 3, target_none=HORIZ_LEN))                # reticle particle pulse (visual)
+            sc = S('Copter_Crash.ai'); n += len(self.mul(sc, .8, 1))                      # vertical speed loss on the bounce
+            sc = S('Bouncy_Wheel.ai')
+            n += len(self.addlit(sc, 7, 3, target_any=ORIENT))                            # loose wheel rolling
+            n += len(self.addvar(sc, ORIENT, 2))                                          # SpinValue / TiltValue
+            sc = S('Lander_Bullseye.ai'); n += len(self.addlit(sc, [.5, 10], 8, target_any=FACING))
+            sc = S('Rico_Jeep_Axle.ai'); n += len(self.addlit(sc, 13, 3, target_any=ORIENT))
+        elif lv == 'MartyRace':
+            sc = S('RhinoRacer.ai'); n += len(self.mul(sc, .9, 1)) + len(self.addlit(sc, [7, 30], 2, target_any=FACING))
+            sc = S('EnemyRacer.ai'); n += len(self.addlit(sc, [7, 30], 2, target_any=FACING))
+            sc = S('RACEWaterTrap.ai'); n += len(self.mul(sc, .95, 1))                    # player slowed in the water trap
+        elif lv == 'BraveNewWild':
+            sc = S('BoulderChunk.ai'); n += len(self.mul(sc, .95, 2))
+            sc = S('Boulder_MiniChunk.ai'); n += len(self.mul(sc, .95, 1))
+            sc = S('BoulderNew.ai'); n += len(self.addlit(sc, 1, 2, target_any=FACING))   # shaking boulder
+            sc = S('BeeFlower.ai'); n += len(self.mul(sc, .8, 1)) + len(self.displ(sc, False, 1, lit=.1))
+            sc = S('CS_Melman.ai'); n += len(self.addlit(sc, 17, 2, target_any=FACING))
+            sc = S('Chunk_Any_Color.ai'); n += len(self.addvar(sc, REL_FACING, 1)) + len(self.inc(sc, REL_TILT, 1))
+        elif lv == 'RitesOfPassage':
+            sc = S('RoP_DodgeballMango.ai'); n += len(self.addlit(sc, .125, 1, target_any=VEL_LEN)) + len(self.addvar(sc, REL_TILT, 2))
+            sc = S('RoP_CanyonPondFish.ai'); n += len(self.addlit(sc, 5, 1, target_any=ROLL))
+            sc = S('Rings_Alex_Master.ai'); n += len(self.addlit(sc, 6, 1, target_any=ROLL)) + len(self.inc(sc, ORIENT, 10))
+            sc = S('Rings_Alex_collectable.ai'); n += len(self.inc(sc, ORIENT, 3))
+            sc = S('RoP_Chairs_Player.ai'); n += len(self.addlit(sc, 2.5, 10))
+            sc = S('RoP_Chunk_Any_Color.ai'); n += len(self.addvar(sc, REL_FACING, 1)) + len(self.inc(sc, REL_TILT, 1))
+        elif lv == 'Waterhole':
+            sc = S('Croc_Boss_Fruit_Thrower.ai'); n += len(self.addlit(sc, .7, 1, target_any=VEL_LEN))
+            sc = S('Geyser.ai'); n += len(self.mul(sc, .85, 1, target_any=HORIZ_LEN)) + len(self.addlit(sc, 15, 1, target_any=VERT_DIFF))
+            sc = S('Item_Pickup.ai'); n += len(self.addvar(sc, FACING, 2)) + len(self.addlit(sc, .2, 2, target_any=FACING))
+            sc = S('MonkeyMover.ai'); n += len(self.addlit(sc, 10, 1, target_any=FACING))
+            sc = S('Fish_ambient.ai'); n += len(self.addlit(sc, .2, 1, target_any=AIR_MAX)) + len(self.addlit(sc, 1, 1, target_any=AIR_MAX))
+            sc = S('Water_Patrolling_Crocs.ai')
+            n += len(self.addlit(sc, [.05, .01], 3, target_any=VERT_OFF)) + len(self.addlit(sc, 1, 1, target_any=ALPHA))
+            sc = S('Wirecutter_pickup.ai'); n += len(self.addlit(sc, .2, 1, target_any=VERT_OFF))
+            sc = S('Tools_to_pickup.ai'); n += len(self.addlit(sc, .2, 1, target_any=VERT_OFF))
+            sc = S('Chunk_Any_Color.ai'); n += len(self.addvar(sc, REL_FACING, 1)) + len(self.inc(sc, REL_TILT, 1))
+            sc = S('Plant_Barrier_Explode.ai'); n += len(self.addvar(sc, REL_FACING, 1)) + len(self.inc(sc, REL_TILT, 1))
+        elif lv == 'Prepare2Launch':
+            sc = S('Player_Marty.ai')
+            pcs = self.f.select_set(sc, ops=(ADD, MINUS), literal=2, target_any=ROLL)
+            assert len(pcs) == 2, pcs
+            for pc in pcs: self.f.scale_add(sc, pc, self.tmp(sc, KICK_RESERVED))          # roll while held by the tip
+            n = len(pcs)
+        elif lv == 'Prepare2Launch_Plane':
+            sc = S('Rings_Alex_Master.ai'); n += len(self.addlit(sc, 6, 1, target_any=ROLL)) + len(self.inc(sc, ORIENT, 10))
+            sc = S('Rings_Alex_collectable.ai'); n += len(self.inc(sc, ORIENT, 3))
+            sc = S('Rivet_Collectible.ai'); n += len(self.addlit(sc, 3, 1, target_any=FACING))
+        else: raise SystemExit('Rates: unknown level ' + lv)
+        self.e.save(self.out)
+        print(os.path.basename(self.out), 'framerate lines', n)
+
+
+def rates(path, out, lv):
+    r = Rates(path); r.out = out; r.apply(lv)
+
+
 GOLF = ['Golf_minigame', 'golf_3holes', 'golf_baggagecheck', 'golf_cake', 'golf_cratercrossing', 'golf_crossedpaths', 'golf_foosaBall', 'golf_junkyard',
         'golf_lovelylumps', 'golf_maze', 'golf_ravenousRhinos', 'golf_targetTree']
 ONCE = {
@@ -199,8 +353,14 @@ WALK = {'Prepare2Launch': {'MoleCarryingCrate': ((12.0, 60.0, 50.0), (10.0, 200.
 CONSOLE = {'Prepare2Launch': 2}
 if __name__ == '__main__':
     B, O = sys.argv[1:3]
-    for lv in sys.argv[3:] or [*ONCE, *GOLF]:
-        src = f'{O}/{lv}.level.bld' if os.path.exists(f'{O}/{lv}.level.bld') and lv == 'FixThePlane' else f'{B}/{lv}.level.bld'      # (behind build_hats.py)
-        if lv == 'Morts_Adventure': mort(src, f'{O}/{lv}.level.bld')
-        else: (once(src, f'{O}/{lv}.level.bld', ONCE[lv], CONSOLE.get(lv, 1)) if lv in ONCE else golf(src, f'{O}/{lv}.level.bld'))
-        if lv == 'FixThePlane': copter(f'{O}/{lv}.level.bld')
+    for lv in sys.argv[3:] or list(dict.fromkeys([*ONCE, *GOLF, *RATES])):
+        out = f'{O}/{lv}.level.bld'
+        src = out if (os.path.exists(out) and lv == 'FixThePlane') else f'{B}/{lv}.level.bld'      # (behind build_hats.py)
+        if lv == 'Morts_Adventure': mort(src, out)
+        elif lv in ONCE: once(src, out, ONCE[lv], CONSOLE.get(lv, 1))
+        elif lv in GOLF: golf(src, out)
+        elif lv not in RATES: raise SystemExit('build_framerate: unknown level ' + lv)
+        if lv in RATES:
+            src = out if os.path.exists(out) else f'{B}/{lv}.level.bld'      # (behind build_hats.py/build_card.py/build_convoy.py)
+            rates(src, out, lv)
+            if lv == 'FixThePlane': copter(out)

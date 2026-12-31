@@ -62,6 +62,20 @@ Two causes, both gone in the ordinary way of running (nothing to do with a fixed
 
 Opening scene of Waterhole at 120 fps, time between two poses: 33 ms on average, 95 % within 50 ms; now 8.3 and 9.1 ms, the camera likewise. Switches: `MAD2_SCENE_BLEND=0`, `MAD2_SOUND_CLOCK=0`.
 
+## 3c. Fixed per-frame script arithmetic in the eight levels (2026-12-31)
+`tools/content/frametime.py` (`Scaler`) and `tools/content/build_framerate.py` (`Rates`) now multiply the fixed per-frame amounts in ConvoyChase, FixThePlane, MartyRace, BraveNewWild, RitesOfPassage, Waterhole, Prepare2Launch and Prepare2Launch_Plane by `System.Frame Rate Scale` (1 at 60 fps). Multiplicative decay `x = x * k` becomes `tmp = x * (1-k); tmp = tmp * scale; x = x - tmp` (or `+` for `k > 1`); additive `x = x +/- c` and `IncValue` / `DecValue` scale the delta; a `Displace` strength that is an expression is evaluated into a scratch value and scaled before use. The scratch variable must have the script-number type (`OpCreateVariable` +0x24/+0x28 external keys `0x310cf053`/`0xf0185e33`): putting arithmetic into an object-typed variable such as `SoundRef` crashes the typed setter. Free number-typed variables are reused, otherwise a number-typed declaration is cloned; `check_scopes.py` verifies no script takes another script's variables.
+
+- **ConvoyChase (25 lines):** BoxScript drag (`0.996`); WaterParticleController water drag (`0.95`); Patrol_Temp speed limits (`0.95`, `1.1`), collision heading kick (`4`) and collision `Displace` push; CollisionBox and Racer_Script `Displace` pushes and `+/-5` heading; Player_Temp throttle/drag (`2.5`, `0.5`, `0.75`, `0.4`) and three `DecValue` throttle-decay lines; Jeep_Guard1 thrown tumble facing (`5`).
+- **FixThePlane (27 lines here, after the existing `copter` fix):** Mort_Lander_Easy rotor spin-up/down (`1.02`, `0.99`, `1.1`, 6 lines), neutral TiltBuffer drift (`0.1`), reticle particle pulse (`1.05`, `0.975`, 3 visual lines; the `0.975` horizontal-length line stays with `copter`); Copter_Crash bounce speed loss (`0.8`); Bouncy_Wheel loose-wheel rolling (`7`, 3 lines) and variable SpinValue/TiltValue additions; Lander_Bullseye facing (`0.5`, `10`, 8 lines); Rico_Jeep_Axle rolling (`13`, 3 lines).
+- **MartyRace (6 lines):** RhinoRacer speed loss (`0.9`) and facing (`7`, `30`); EnemyRacer facing (`7`, `30`); RACEWaterTrap water drag (`0.95`).
+- **BraveNewWild (11 lines):** BoulderChunk/Boulder_MiniChunk breaking drag (`0.95`, 3 lines); BoulderNew shaking facing (`1`, 2 lines); BeeFlower drag (`0.8`) and plain `Displace` strength (`0.1`); CS_Melman facing (`17`, 2 lines); Chunk_Any_Color variable facing addition and relative-tilt increment.
+- **RitesOfPassage (30 lines):** RoP_DodgeballMango speed change (`0.125`) and variable relative-tilt additions; RoP_CanyonPondFish roll (`5`); Rings_Alex_Master roll (`6`) and orientation increments (10 lines); Rings_Alex_collectable orientation increments (3 lines); RoP_Chairs_Player (`2.5`, 10 lines); RoP_Chunk_Any_Color variable facing addition and tilt increment.
+- **Waterhole (20 lines):** Croc_Boss_Fruit_Thrower speed (`0.7`); Geyser horizontal speed (`0.85`) and vertical-difference (`15`); Item_Pickup variable facing additions and facing `0.2` (2 lines); MonkeyMover facing (`10`); Fish_ambient air max speed (`0.2`, `1`); Water_Patrolling_Crocs vertical offsets (`0.05`, `0.01`, 3 lines) and alpha (`1`); Wirecutter_pickup/Tools_to_pickup vertical offset (`0.2`); Chunk_Any_Color and Plant_Barrier_Explode variable facing addition and tilt increment.
+- **Prepare2Launch (2 lines):** Player_Marty roll (`+/-2`) while held by the tip (the kick script's reserved variables are excluded).
+- **Prepare2Launch_Plane (15 lines):** Rings_Alex_Master roll (`6`) and orientation increments; Rings_Alex_collectable orientation increments; Rivet_Collectible facing (`3`).
+
+Headless Linux checks: all eight levels run (18-20 s each, no crashes), repeated ConvoyChase chases at 60 fps with the pad held are crash-free (24 runs), and a ConvoyChase trace with the same held input gave distance after the 64 m start teleport of 216.7 m at 60 fps before the change and 216.4 m after; at 6 s the old build was 222.2 m at 120 fps and 222.5 m at 240 fps, while the fixed build was 217.3 m and 217.0 m. 60 fps positions stayed within the run-to-run timing variation before collisions. Real Windows, phone and Xbox verification remains.
+
 ## 4. For comparison: a fixed number of logic steps a second (`source/runtime/native_tick60.h`, off by default, 2026-12-26)
 setlore's fix for the mod loader (mad2fps), rebuilt: the game's events and scripts run only when a 60th of a second is over, however many pictures are drawn; the pictures between two steps are moved on by the last movement.
 `MAD2_TICK60=N` (N steps a second, 10 to 1000; 1 = 60; launcher: Game logic, Graphics page: "Fixed rate, whatever the frame rate"; with fewer pictures than about N + 8 % there is one step for every picture, as without it), `MAD2_TICK60_SMOOTH=0` without the movement in between. It cures every fixed amount per frame at once, also those not known yet,
@@ -75,9 +89,8 @@ and costs the smoothness and quick answer of a real high frame rate. The fixes a
 
 The **debug camera** moved a fixed amount per frame in every level; `tools/content/build_freecam.py` multiplies it with the frame time.
 
-## Known, not changed (fixed amounts per frame, found by a search of all levels)
-ConvoyChase car (speed * 0.996 / 0.95, heading +-4 / 5), FixThePlane (0.975, 0.95), MartyRace (0.9, 0.95), BraveNewWild (0.95), RitesOfPassage (- 0.125), Waterhole (- 0.7),
-the spin of flying objects in Prepare2Launch (5 degrees per frame).
+## Remaining fixed-per-frame items
+The audited gameplay values and clear per-frame object spins above are converted in those eight levels. Left unchanged in this pass: shared common-script camera smoothing, timer-gated or event one-shots, paired state-machine UI animations, and cutscene/camera edge cases that were not verified. `MAD2_TICK60` (section 4) remains the blanket fixed-rate option, and another search can still find such lines in these and other levels.
 
 ## Measuring
 `T=dir PADS=.. EX="VAR=.." tools/test/physics.sh LEVEL SECS "KEYS" FPS...` then `physics.py FPS...`. `MAD2_POSTRACE=file` (time and position of the player; `MAD2_POSBALL=1`: the golf ball; `MAD2_POSACTOR=name`: an actor. Stick bits in
