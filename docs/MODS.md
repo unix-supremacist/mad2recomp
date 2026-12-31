@@ -40,10 +40,10 @@ Shared libraries:
 ## More Players
 
 Off by default; the mod's page is "Players" in the recomp menu. Up to four play in one picture, in every level where Alex, Marty, Melman, Gloria or Private walks. The camera follows the first player; whoever is
-more than 25 m away (adjustable) is brought along, and F8 puts everybody next to the first. The others are the same kind of animal with another body: lions, hippos, giraffes. (There is only one other giraffe, so
-the third and fourth have another colour. Zebras and penguins all look alike.) Health is shared. When the first player becomes another character, so do the others.
+more than 25 m away (adjustable) is brought along, and F8 puts everybody next to the first. The others are the same kind of animal with another body: Alex gets the lions from Waterhole and Rites of Passage, Gloria the two hippos and Moto, Melman the one other giraffe (players 3 and 4 repeat it with a tint), and
+Private gets Skipper, Kowalski and Rico. Zebras all look alike: Marty's doubles keep his own body. Each character has a fixed priority order; a body whose rig does not map is logged and rejected, and the next body is tried (with none left the double keeps player 1's looks). The global bodies stay usable after restarts and level transitions. Health is shared. When the first player becomes another character, so do the others.
 Controls: with fewer controllers than players the first one has the keyboard; the page can fix either way. The plane, the jeep and the arcade's minigames, which have players of their own, are left as they are.
-Code: `source/runtime/native_twoplayers.h` (the doubles), `native_figures.h` (the bodies; they are in `global.bld`, `tools/fold/figures_global.py`), Lua: `characters.players{on, players, leash, pads, call}`.
+Code: `source/runtime/native_twoplayers.h` (the doubles), `native_figures.h` (the bodies; they are in `global.bld`, `tools/fold/figures_global.py`, from Waterhole, Rites of Passage, Wooing Gloria and penguins), Lua: `characters.players{on, players, leash, pads, call}`.
 
 ## Mods menu (Nuklear)
 

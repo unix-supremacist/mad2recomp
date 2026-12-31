@@ -54,7 +54,7 @@ static struct fg_map *fg_pair(const struct fg_rig *s, const struct fg_rig *t) {
 static u32 fg_comb(u32 a) { u32 h = a ? ch_rd(a + CH_BODY) : 0; return h ? ch_rd(h + 0x6c) : 0; }
 void mad2_tp_posehook(u32 comb) {
     for (int k = 0; k < 3; k++) { struct fg_one *o = &fg_one[k]; if (!o->comb || !o->figcomb || (comb != o->comb && comb != o->figcomb)) continue;
-        u32 sk = rd32(comb + 0xc), arr = rd32(comb + 0x14); const struct fg_rig *r = sk && arr ? fg_get(sk) : 0; if (!r) return; float *M = (float *)(xrc_mem + arr);
+        u32 sk = rd32(comb + 0xc), arr = rd32(comb + 0x14); const struct fg_rig *r = sk && arr ? fg_get(sk) : 0; if (!r) { o->bad = 1; return; } float *M = (float *)(xrc_mem + arr);
         if (comb == o->comb) {
             static const float one[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }; memcpy(o->w[0], one, 36); for (int i = 1; i < r->n; i++) { const float *m = M + 16 * i; float l[9] = { m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10] }; fg_unit(l); fg_mul(l, o->w[r->parent[i]], o->w[i]); }
             memcpy(o->root, M + 28, 12); o->src = r; o->have = 1; if (o->ok) for (int i = 1; i < r->n; i++) for (int j = 0; j < 11; j++) M[16 * i + j] = 0;      /* itself not seen */
@@ -66,13 +66,52 @@ void mad2_tp_posehook(u32 comb) {
             for (int a = 0; a < 3; a++) memcpy(D + 4 * a, L + 3 * a, 12); memcpy(D + 12, r->off[i], 12); }
         float up = o->src->at[1][1] > .01f ? r->at[1][1] / o->src->at[1][1] : 1; for (int a = 0; a < 3; a++) M[28 + a] = r->off[1][a] + (o->root[a] - o->src->off[1][a]) * up; return; }
 }
-/* the figures for a character: actors without a script whose model is another lion, hippo or giraffe, a different one for each player as far as there are any. Zebras all look the same anyway */
+/* the figures for a character: actors without a script whose model is another lion, hippo, giraffe or penguin, a different one for each player as far as there are any.
+ * Exact priority order per character (model filenames in global.bld):
+ *   Alex: Lion_Waterhole_Cutscene, Zuba_RitesOfPassage, Makunga_RitesOfPassage, Lion1_RitesOfPassage, Lion2_RitesOfPassage
+ *   Gloria: Hippo1_WG_Cutscene, Hippo2_WG_Cutscene, Moto_WG_Cutscene, Moto_Waterhole_Cutscene
+ *   Melman: Giraffe_Waterhole_Cutscene (the only other giraffe; repeated with a tint once the list is exhausted)
+ *   Private: Skipper_PenguinSafari_Cutscene, Kowalski_PenguinSafari_Cutscene, Rico_PenguinSafari_Cutscene
+ * Marty is the documented exception: no entry, so his doubles keep player 1's zebra body and are never cloned or tinted from another zebra variant.
+ * An incompatible rig rejects that body and the next candidate is tried; with none left the double keeps the first player's looks. */
+static const char *const fg_models[][8] = { { "Player_Alex", "Lion_Waterhole_Cutscene.mdl", "Zuba_RitesOfPassage.mdl", "Makunga_RitesOfPassage.mdl", "Lion1_RitesOfPassage.mdl", "Lion2_RitesOfPassage.mdl", 0 },
+    { "Player_Gloria", "Hippo1_WG_Cutscene.mdl", "Hippo2_WG_Cutscene.mdl", "Moto_WG_Cutscene.mdl", "Moto_Waterhole_Cutscene.mdl", 0 },
+    { "Player_Melman", "Giraffe_Waterhole_Cutscene.mdl", 0 },
+    { "Player_Private", "Skipper_PenguinSafari_Cutscene.mdl", "Kowalski_PenguinSafari_Cutscene.mdl", "Rico_PenguinSafari_Cutscene.mdl", 0 } };
 static const char *fg_want; static u32 fg_got;
-static void fg_look(u32 a) { if (fg_got || !ch_isactor(a) || rd32(a + CH_SCRIPT) || !rd32(a + CH_MODEL)) return; if (!strncasecmp(ch_base(ch_name(rd32(a + CH_MODEL))), fg_want, strlen(fg_want))) fg_got = a; }
-static u32 fg_template(u32 p1, int k, int *again) {      /* again: how many before this one have the same body */
-    static const char *const W[][6] = { { "Player_Alex", "Lion_Waterhole_C", "Zuba_RitesOfPassage", "Makunga_RitesOfPassage", "Lion1_RitesOfPassage", "Lion2_RitesOfPassage" }, { "Player_Gloria", "Hippo1_WG", "Hippo2_WG", "Moto_W" }, { "Player_Melman", "Giraffe_Waterhole_C" } };
-    const char *s = ch_base(ch_name(rd32(p1 + CH_SCRIPT))); u32 have[5]; int n = 0;
-    for (int i = 0; i < 3; i++) if (!strncasecmp(s, W[i][0], strlen(W[i][0]))) for (int j = 1; j < 6 && W[i][j]; j++) { fg_got = 0; fg_want = W[i][j]; ch_walk(fg_look); if (fg_got) have[n++] = fg_got; }
-    *again = n ? k / n : 0; return n ? have[k % n] : 0; }
+static struct { char nm[64]; u32 a; } fg_seen[24]; static int fg_nseen;
+static u32 fg_cached(const char *nm) { for (int i = 0; i < fg_nseen; i++) if (!strcasecmp(fg_seen[i].nm, nm)) return fg_seen[i].a; return 0; }
+static void fg_remember(const char *nm, u32 a) { for (int i = 0; i < fg_nseen; i++) if (!strcasecmp(fg_seen[i].nm, nm)) { fg_seen[i].a = a; return; } if (fg_nseen < 24) { snprintf(fg_seen[fg_nseen].nm, sizeof fg_seen[fg_nseen].nm, "%s", nm); fg_seen[fg_nseen++].a = a; } }
+static int fg_valid(const char *nm, u32 a) { return a && ch_isactor(a) && !rd32(a + CH_SCRIPT) && rd32(a + CH_MODEL) && !strcasecmp(ch_base(ch_name(rd32(a + CH_MODEL))), nm); }
+static void fg_look(u32 a) { if (fg_got || !ch_isactor(a) || rd32(a + CH_SCRIPT) || !rd32(a + CH_MODEL)) return;
+    for (int j = 0; j < TP_MAX; j++) if (a == mad2_tp.one[j].fig || a == mad2_tp.one[j].ges) return;      /* never take a clone we made as the template */
+    if (!strcasecmp(ch_base(ch_name(rd32(a + CH_MODEL))), fg_want)) fg_got = a; }
+/* The engine drops the global file's actor instances from the level's placement lists on every level load (their objects stay in global.bld, state 4).
+ * Remember the pointers once, from the start on, so every later level can still clone them; a level's own copies are only templates until then. */
+static void fg_find_one(const char *nm) { if (fg_valid(nm, fg_cached(nm))) return; fg_got = 0; fg_want = nm; ch_walk(fg_look); if (fg_got) fg_remember(nm, fg_got); }
+static void mad2_fg_cache_service(void) {
+    static unsigned calls; if (!mad2_ch.ready || !mad2_place_mgr) return;
+    int missing = 0; for (int r = 0; r < 4 && !missing; r++) for (int j = 1; j < 8 && fg_models[r][j]; j++) if (!fg_valid(fg_models[r][j], fg_cached(fg_models[r][j]))) { missing = 1; break; }
+    if (!missing || ++calls % 15 != 1) return;
+    for (int r = 0; r < 4; r++) for (int j = 1; j < 8 && fg_models[r][j]; j++) fg_find_one(fg_models[r][j]);
+}
+static u32 fg_template(u32 p1, int k, int *again, u8 rej, u32 *slot, const u32 *used) {      /* again: how many other players already use this same body */
+    const char *s = ch_base(ch_name(rd32(p1 + CH_SCRIPT))); int row = -1;
+    for (int i = 0; i < 4; i++) if (!strncasecmp(s, fg_models[i][0], strlen(fg_models[i][0]))) { row = i; break; }
+    if (row < 0) return 0;
+    u32 have[7]; int pri[7], n = 0;
+    for (int j = 1; j < 8 && fg_models[row][j]; j++) { const char *nm = fg_models[row][j]; u32 c = fg_cached(nm);
+        if (!fg_valid(nm, c)) { fg_find_one(nm); c = fg_cached(nm); }
+        if (c) { have[n] = c; pri[n] = j; n++; } }
+    if (!n) return 0;
+    int start = k % n;
+    for (int pass = 0; pass < 2; pass++) for (int step = 0; step < n; step++) {
+        int i = (start + step) % n; if (rej & (1u << (pri[i] - 1))) continue;
+        const char *m = ch_base(ch_name(rd32(have[i] + CH_MODEL))); int cnt = 0;
+        for (int j = 0; j < TP_MAX; j++) if (j != k && used && used[j] && !strcasecmp(ch_base(ch_name(rd32(used[j] + CH_MODEL))), m)) cnt++;
+        if (!pass && cnt) continue;      /* first pass: a model nobody else uses; then repeat with a tint */
+        *again = cnt; *slot = (u32)(pri[i] - 1); return have[i];
+    }
+    return 0; }
 static void fg_forget(void) { fg_rigs = fg_maps = 0; memset(fg_one, 0, sizeof fg_one); mad2_tp_pose = 0; }
 #endif

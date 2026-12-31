@@ -8,7 +8,7 @@
 #ifndef NATIVE_TWOPLAYERS_H
 #define NATIVE_TWOPLAYERS_H
 enum { TP_MAPPING = 0x4a0a2024, TP_RECEIVER = 0x4a0a25c8, TP_MAX = 3 };      /* ScriptController::_logicalMapping: which of the machine's controllers is number 1, 2 ...; OpCode::_opCodeReceiver */
-struct tp_one { u32 a, fig, ges; int idle, good, frames, gone, away, done, nofig, geswait; };
+struct tp_one { u32 a, fig, ges, tpl; u8 rej, slot; int idle, good, frames, gone, away, done, nofig, geswait; };
 static struct { volatile int on, call, players, figures; float leash; int lg; u32 f[4], c[4], var, facing, vk, vu, f_clone, base; struct tp_one one[TP_MAX]; int wait, lost, fails; unsigned loads; u32 mgr; int oldmap[4], mapped; char msg[120]; } mad2_tp = { .leash = 25, .players = 2, .figures = 1 };
 static u32 dl_var(const char *name);      /* native_doors.h */
 #include "native_figures.h"
@@ -66,12 +66,16 @@ static void tp_gesture(int k) {
     u32 g = tp_clone(tp_ges1, tp_ges1, ob_at(tp_ges1)); if (!ch_isactor(g)) return; if (!(q = tp_geslot(g))) { fprintf(stderr, "mad2-two: a gesture evaluator without a controller\n"); ch_remove(g); o->geswait = 1 << 30; return; }
     ch_assign(q, mad2_tp.c[k + 1]); wr32(g + 0x12c, 0); o->ges = g; if (mad2_tp.lg) fprintf(stderr, "mad2-two: gestures of player %d: %08x\n", k + 2, g); }
 static void tp_figure(int k, u32 p1) {
-    struct tp_one *o = &mad2_tp.one[k]; struct fg_one *g = &fg_one[k]; if (!mad2_tp.figures) { if (o->fig) { u32 f = o->fig; o->fig = 0; memset(g, 0, sizeof *g); if (tp_there(f) && ch_state(f) < 3) ch_remove(f); } return; }
-    if (!o->fig) { static unsigned looked; if (o->nofig) return; int again; u32 t = fg_template(p1, k, &again); if (!t) { o->nofig = 1; if (looked != mad2_tp.loads) { looked = mad2_tp.loads; fprintf(stderr, "mad2-two: no other body for %s in this level\n", ch_name(p1)); } return; }
-        u32 f = tp_clone(t, o->a, ob_at(o->a)); if (!ch_isactor(f)) { o->nofig = 1; return; } o->fig = f; if (again) { static const u8 tint[2][4] = { { 172, 112, 72, 128 }, { 92, 104, 132, 128 } }; static u32 set; if (!set) set = mad2_oob_export("ScriptInfoLib.dll", "?setTint@Placement@TFBScriptInfo@Gap@@QAEXABVigVec4uc@Math@3@@Z"); memcpy(xrc_mem + mad2_tp.var, tint[(again - 1) & 1], 4); if (translation_of(set)) CH_CALL(set, f, mad2_tp.var, 0); }      /* the same body a second time (there is only one other giraffe): another colour, 128 = as it is */
+    struct tp_one *o = &mad2_tp.one[k]; struct fg_one *g = &fg_one[k]; if (!mad2_tp.figures) { if (o->fig) { u32 f = o->fig; o->fig = 0; o->tpl = 0; memset(g, 0, sizeof *g); if (tp_there(f) && ch_state(f) < 3) ch_remove(f); } return; }
+    if (!o->fig) { if (o->nofig) return; u32 used[3] = { 0, 0, 0 }; for (int j = 0; j < TP_MAX; j++) if (j != k && mad2_tp.one[j].fig) used[j] = mad2_tp.one[j].tpl;
+        int again; u32 slot = 0; u32 t = fg_template(p1, k, &again, o->rej, &slot, used);
+        if (!t) { o->nofig = 1; fprintf(stderr, "mad2-two: no other body for %s in this level; player %d keeps the first one's looks\n", ch_base(ch_name(rd32(p1 + CH_SCRIPT))), k + 2); return; }
+        u32 f = tp_clone(t, o->a, ob_at(o->a)); if (!ch_isactor(f)) { fprintf(stderr, "mad2-two: body %s for player %d could not be cloned; trying the next\n", ch_base(ch_name(rd32(t + CH_MODEL))), k + 2); o->rej |= (u8)(1u << slot); return; }
+        o->fig = f; o->tpl = t; o->slot = (u8)slot; if (again) { static const u8 tint[2][4] = { { 172, 112, 72, 128 }, { 92, 104, 132, 128 } }; static u32 set; if (!set) set = mad2_oob_export("ScriptInfoLib.dll", "?setTint@Placement@TFBScriptInfo@Gap@@QAEXABVigVec4uc@Math@3@@Z"); memcpy(xrc_mem + mad2_tp.var, tint[(again - 1) & 1], 4); if (translation_of(set)) CH_CALL(set, f, mad2_tp.var, 0); }      /* the same body another time (there is only one other giraffe): another colour, 128 = as it is */
         wr32(f + 0x12c, 0);      /* always awake: a double that falls asleep far from the first player is deleted */
-        fprintf(stderr, "mad2-two: player %d looks like %s\n", k + 2, ch_base(ch_name(rd32(t + CH_MODEL)))); }
-    if (g->bad) { u32 f = o->fig; tp_say("player %d keeps the first one's looks: another kind of body", k + 2); o->fig = 0; o->nofig = 1; memset(g, 0, sizeof *g); if (tp_there(f) && ch_state(f) < 3) ch_remove(f); return; }
+        fprintf(stderr, "mad2-two: player %d looks like %s%s\n", k + 2, ch_base(ch_name(rd32(t + CH_MODEL))), again ? " (repeated tint)" : ""); }
+    if (g->bad) { u32 f = o->fig; const char *m = o->tpl ? ch_base(ch_name(rd32(o->tpl + CH_MODEL))) : "?"; fprintf(stderr, "mad2-two: body %s for player %d rejected: rig does not fit; trying the next\n", m, k + 2);
+        o->rej |= (u8)(1u << o->slot); o->fig = 0; o->tpl = 0; memset(g, 0, sizeof *g); if (tp_there(f) && ch_state(f) < 3) ch_remove(f); return; }
     memcpy(xrc_mem + o->fig + CH_ORIGIN, xrc_mem + o->a + CH_WORLD, 64); memcpy(xrc_mem + o->fig + CH_WORLD, xrc_mem + o->a + CH_WORLD, 64); u32 f = ch_state(o->fig) < 2 ? fg_comb(o->fig) : 0; if (f != g->figcomb) g->have = g->ok = 0; g->comb = fg_comb(o->a); g->figcomb = f; mad2_tp_pose = 1;
 }
 /* only walking characters get doubles (not the plane and the jeep), and none in the minigames of the arcade, which have players of their own */
@@ -86,6 +90,7 @@ static void tp_add(int k, u32 p1) {
     if (mad2_tp.lg) { u32 l = ch_rd(p1 + CH_VARS), n = ch_rd(a + CH_VARS); fprintf(stderr, "mad2-two: double %d %08x of %08x: state %d, body %08x/%08x, variables %08x/%08x, first %08x/%08x\n", k + 2, a, p1, ch_state(a), rd32(a + CH_BODY), rd32(p1 + CH_BODY), n, l, ch_get(n, 0), ch_get(l, 0)); }
 }
 static void mad2_tp_service(XCtx *c) {      /* before every handleEvents of the main loop, behind mad2_ch_service */
+    mad2_fg_cache_service();
     { static double off = -1; if (off < 0) { const char *e = getenv("MAD2_TWO_OFF"); off = e ? atof(e) : 1e9; } if (mad2_game_clock > off) { off = 1e9; mad2_tp.on = 0; } }      /* test */
     { static double at = -2; static const char *who; if (at == -2) { const char *e = getenv("MAD2_TWO_FIRST"); at = e ? atof(e) : -1; who = e && strchr(e, ':') ? strchr(e, ':') + 1 : 0; if (!who) at = -1; }      /* test: SEC:NAME, the first player becomes NAME */
       if (at >= 0 && mad2_game_clock > at && mad2_ch.ready && !mad2_ch.req) { mad2_ch.all = 0; for (int i = 0; i < mad2_ch.n; i++) if (!strcasecmp(mad2_ch.c[i].name, who)) { mad2_ch.req_a = mad2_ch.c[i].a; mad2_ch.req = CHR_ACTOR; at = -1; break; } if (at >= 0) at += 1; } }
@@ -119,7 +124,7 @@ static void mad2_tp_service(XCtx *c) {      /* before every handleEvents of the 
         if (k + 2 > mad2_tp.players) { if (o->a) tp_drop(k); continue; }
         if (!o->a) { tp_add(k, p1); mad2_tp.wait = mad2_tp.wait > 20 ? mad2_tp.wait : 20; return; }
         if (o->ges && (!(tp_found >> (2 * TP_MAX + k) & 1) || !ch_isactor(o->ges))) o->ges = 0;
-        if (o->fig && (!(tp_found >> (TP_MAX + k) & 1) || !ch_isactor(o->fig))) { o->fig = 0; memset(&fg_one[k], 0, sizeof fg_one[k]); }
+        if (o->fig && (!(tp_found >> (TP_MAX + k) & 1) || !ch_isactor(o->fig))) { o->fig = 0; o->tpl = 0; memset(&fg_one[k], 0, sizeof fg_one[k]); }
         if (!(tp_found >> k & 1) || !ch_isactor(o->a)) { memset(o, 0, sizeof *o); mad2_tp_who[k] = 0; tp_say("player %d is gone", k + 2); mad2_tp.wait = 60; mad2_tp.fails++; return; }
         int st = ch_state(o->a); if (rd32(o->a + CH_CTRL) == mad2_tp.c[0]) ch_assign(o->a + CH_CTRL, mad2_tp.c[k + 1]);
         /* Private's script begins with "inactive controller" and the level gives the first player's back; nobody does so for a double */

@@ -46,7 +46,7 @@ python3 "$HERE/build_progress.py" "$W/out" IslandFever Prepare2Launch Prepare2La
 python3 "$HERE/build_gloria.py" "$W/base" "$W/out" check      # (still there behind all the others)
 for l in $ALL; do echo $l; done | xargs -P 5 -I{} python3 "$HERE/check_scopes.py" "$W/base/{}.level.bld" "$W/out/{}.level.bld" || { echo "a copied script line uses another script's variables (above)"; exit 1; }
 mv -f "$W/out/global.level.bld" "$W/out/global.plain.bld"; python3 -I "$HERE/../fold/figures_global.py" "$W/out/global.plain.bld" "$W/retail" "$W/out/global.level.bld"      # behind everything: bodies for players 2 to 4, at the end of global's list
-echo '[{"archive":"Content/Streams/win/Waterhole.bld","entry":"level.bld"},{"archive":"Content/Streams/win/RitesOfPassage.bld","entry":"level.bld"},{"archive":"Content/Streams/win/Wooing_Gloria.bld","entry":"level.bld"}]' > "$W/out/global.level.bld.also.json"
+echo '[{"archive":"Content/Streams/win/Waterhole.bld","entry":"level.bld"},{"archive":"Content/Streams/win/RitesOfPassage.bld","entry":"level.bld"},{"archive":"Content/Streams/win/Wooing_Gloria.bld","entry":"level.bld"},{"archive":"Content/Streams/win/penguins.bld","entry":"level.bld"}]' > "$W/out/global.level.bld.also.json"
 for l in $LEVELS; do for f in "$W/out/$l".level.bld "$W/out/$l".*.pak; do
     [ -f "$f" ] || continue; e=${f##*/$l.}; case $e in CZECH.pak|POLISH.pak|RUSSIAN.pak) continue;; esac; cmp -s "$f" "$W/retail/$l.$e" || "$ML" --root "$ROOT" --make-patch new-cheats --patch-game retail $S/$l.bld "$e" "$f" $([ -f "$f.also.json" ] && echo "$f.also.json") | tail -1
 done; done

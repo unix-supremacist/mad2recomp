@@ -1,5 +1,6 @@
 -- More Players: up to four on one screen, in every level where one of the four friends or a penguin walks. The others are the same kind of animal
--- with another body: Alex plays with other lions, Gloria with other hippos, Melman with other giraffes. All zebras look alike anyway.
+-- with another body: Alex plays with other lions, Gloria with other hippos, Melman with another giraffe (repeated with a tint when exhausted),
+-- Private with Skipper, Kowalski and Rico. Zebras stay alike (Marty's documented exception).
 -- The work is native (source/runtime/native_twoplayers.h, characters.players).
 local mod = { id = "two_players", name = "More Players", version = "1.0" }
 
