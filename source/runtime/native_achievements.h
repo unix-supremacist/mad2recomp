@@ -360,6 +360,7 @@ static int ach_foreign(void) {      /* the first game's levels are played inside
 }
 void mad2_ach_set(u32 n) {      /* a script has set System.Game Achievement */
     ach_init(); if (ach.off || !n || ach_foreign()) return; if (ach.lg) fprintf(stderr, "mad2-ach: the game gives number %u\n", n);
+    if (n == 51) ach_add("monkey_match_10", 1, "a Monkey Match round");      /* each finished Match_Card_Game result branch (build_match.py) */
     ach_award((int)n); for (int i = 0; i < ach_mad2; i++) if (ach_a[i].award == (int)n) { char w[32]; snprintf(w, sizeof w, "the game, %u", n); ach_give(i, w); }
 }
 static void mad2_ach_service(XCtx *c) {      /* before every handleEvents of the main loop, on the game's thread */

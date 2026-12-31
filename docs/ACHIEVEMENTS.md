@@ -1,7 +1,7 @@
 # Achievements
 
-115: the 49 of the Xbox 360 game with their names, texts and points, then 33 from the players' set for the PS2 game on RetroAchievements. That set has 47; the 14 left out are the same thing as one of the 49 (11 finished levels, all
-monkeys, all coins, Sun-Tzu). The PlayStation 3 version has none: there is no trophy data on its disc, and the lists of "PS3 trophies" around are the Xbox list. Then 33 of this version's own; the last four are about the first game's minigames and are only listed when the player's copy of that game is set up.
+116: the 49 of the Xbox 360 game with their names, texts and points, then 33 from the players' set for the PS2 game on RetroAchievements. That set has 47; the 14 left out are the same thing as one of the 49 (11 finished levels, all
+monkeys, all coins, Sun-Tzu). The PlayStation 3 version has none: there is no trophy data on its disc, and the lists of "PS3 trophies" around are the Xbox list. Then 34 of this version's own; the last four are about the first game's minigames and are only listed when the player's copy of that game is set up.
 
 In the game: a notice at the top of the picture, and a window of its own with the list, dates and progress. **Tab** on the keyboard or **Select** (Back / View) on a controller opens and closes it. In it: Up / Down or a stick and
 the D-pad scroll, Left / Right or LB / RB choose all, unlocked or still to get, N or Y switches the notices, Esc or B closes. The game gets no input meanwhile, but it goes on: pause first if that matters. `MAD2_ACH_KEY` names another
@@ -61,6 +61,7 @@ What exactly counts:
 | Hard Currency, Not So Fast, Cub Catcher, Stubborn Durian, Hot Pursuit, Carrot Thief, Mango Tango | collect a coin, monkey, cub, durian, pepper, carrot or mango while the matching repulser (Coin, merged Monkey family or merged Fruit family) is switched on and not lent. A repulser merely switched on does not unlock them; the collection events are the game's real pickups/catches |
 | Monkey Stylist | every one of the 101 monkeys has something in its room or something on |
 | Technoblade Never Dies | beat the Technoblade AI on Jungle Chess: a human win (either side) against who_controls = 14; AI-vs-AI/self-play, draws, losses, test grants and other difficulties do not unlock it. Its defeat also counts toward BestDifficulty_AnimalChess / Arcade Emperor (who_controls >= 12) |
+| Monkey Match Marathon | 10 completed Monkey Match rounds (not games), counted over all saved games; every finished single-player win/tie/loss and multiplayer win/tie counts once, while starting a round or leaving before the cards are exhausted does not |
 | I Like to Move It | a song counts when it is finished, on medium or hard |
 | Smooth Slider | one player against the computer on hard, once on each of the three boards |
 
