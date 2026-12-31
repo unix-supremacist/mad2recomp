@@ -2,24 +2,24 @@
 #ifndef NATIVE_SHOPLIST_H
 #define NATIVE_SHOPLIST_H
 /* Buyable cheats: sold in Duty Free / pause; a code is just another unlock method. */
-#define ACH_CHEATS "Cheat_Marty_SprintJuice DF_Invincible_Alex DF_Invincible_Gloria DF_Invincible_Marty" \
-    "DF_Gloria_Pepper_Charge DF_Giant_Frogs DF_Gloria_swims_backwards DF_Invisible_Zooster DF_Alex_Fast_Mango" \
-    "Cheat_GiantMangoes Cheat_Penguin_Mangoes DF_Gloria_Buttbounce Cheat_Debug_FixThePlane" \
-    "Cheat_Debug_VolcanoRave Cheat_Debug_Upwarp Cheat_MirrorMode Cheat_Switcher Cheat_CoinMagnet" \
-    "Cheat_MonkeyMagnet Cheat_MonkeyRepulser Cheat_FruitMagnet Cheat_FruitRepulser Cheat_CoinRepulser" \
-    "Cheat_AlexClaws Cheat_MartyKick Cheat_SkipMonkeys Cheat_MortMangoes Cheat_PalMort DF_Photo_Album" \
-    "DF_Minigames_Minigolf_Stop Cheat_Golf72Stop Cheat_GolfStopNow Cheat_Mad1Moves_Alex Cheat_Mad1Moves_Marty" \
+#define ACH_CHEATS "Cheat_Marty_SprintJuice DF_Invincible_Alex DF_Invincible_Gloria DF_Invincible_Marty " \
+    "DF_Gloria_Pepper_Charge DF_Giant_Frogs DF_Gloria_swims_backwards DF_Invisible_Zooster DF_Alex_Fast_Mango " \
+    "Cheat_GiantMangoes Cheat_Penguin_Mangoes DF_Gloria_Buttbounce Cheat_Debug_FixThePlane " \
+    "Cheat_Debug_VolcanoRave Cheat_Debug_Upwarp Cheat_MirrorMode Cheat_Switcher Cheat_CoinMagnet " \
+    "Cheat_MonkeyMagnet Cheat_MonkeyRepulser Cheat_FruitMagnet Cheat_FruitRepulser Cheat_CoinRepulser " \
+    "Cheat_AlexClaws Cheat_MartyKick Cheat_SkipMonkeys Cheat_MortMangoes Cheat_PalMort DF_Photo_Album " \
+    "DF_Minigames_Minigolf_Stop Cheat_Golf72Stop Cheat_GolfStopNow Cheat_Mad1Moves_Alex Cheat_Mad1Moves_Marty " \
     "Cheat_Mad1Moves_Gloria Cheat_Mad1Moves_Melman Cheat_GiveCoins Cheat_UnlimitedMangoes"
 /* Shop-buyable goods (media, costumes, minigame/content unlocks). */
-#define ACH_GOODS "DF_Monkey_Gallery DF_Video_1 DF_Video_2 DF_Video_4 DF_Video_5 DF_Alex_Foam_Finger DF_Alex_Fruit_Hat" \
-    "DF_Gloria_Snorkel DF_Gloria_Swimwear DF_Marty_Sunglasses DF_Marty_Hat DF_Melman_Witchdoctor" \
-    "DF_Melman_Clockhead DF_MotoMoto_Mustache DF_Julien_Crown Cheat_Hat_Skipper Cheat_Hat_Private" \
-    "Cheat_Hat_Kowalski Cheat_Hat_Rico DF_Minigames_Diving_Extra_1 DF_Minigames_Diving_Extra_2" \
-    "DF_Minigames_Minigolf_Hole_1 DF_Minigames_Minigolf_Hole_2 DF_Minigames_Minigolf_Hole_3" \
-    "DF_Minigames_Animal_Chess_SunTzu DF_Minigames_Animal_Chess_Technoblade DF_Minigames_Volcano_Rave_Song_1" \
-    "DF_Minigames_Volcano_Rave_Song_2 DF_Minigames_Volcano_Rave_Song_3 DF_Minigames_Volcano_Rave_Song_4" \
+#define ACH_GOODS "DF_Monkey_Gallery DF_Video_1 DF_Video_2 DF_Video_4 DF_Video_5 DF_Alex_Foam_Finger DF_Alex_Fruit_Hat " \
+    "DF_Gloria_Snorkel DF_Gloria_Swimwear DF_Marty_Sunglasses DF_Marty_Hat DF_Melman_Witchdoctor " \
+    "DF_Melman_Clockhead DF_MotoMoto_Mustache DF_Julien_Crown Cheat_Hat_Skipper Cheat_Hat_Private " \
+    "Cheat_Hat_Kowalski Cheat_Hat_Rico DF_Minigames_Diving_Extra_1 DF_Minigames_Diving_Extra_2 " \
+    "DF_Minigames_Minigolf_Hole_1 DF_Minigames_Minigolf_Hole_2 DF_Minigames_Minigolf_Hole_3 " \
+    "DF_Minigames_Animal_Chess_SunTzu DF_Minigames_Animal_Chess_Technoblade DF_Minigames_Volcano_Rave_Song_1 " \
+    "DF_Minigames_Volcano_Rave_Song_2 DF_Minigames_Volcano_Rave_Song_3 DF_Minigames_Volcano_Rave_Song_4 " \
     "DF_Minigames_CardMatch_Extra_1 Cheat_Mad1Golf"
 /* Code-only cheats: never sold, excluded from All Shop/all_cheats and the unlock-all code. */
-#define ACH_CODE_CHEATS "Cheat_Debug_Checkpoint Cheat_Debug_MinigameFix Cheat_Golf_Hole10 Cheat_Golf_Hole11 Cheat_Golf_Hole12" \
+#define ACH_CODE_CHEATS "Cheat_Debug_Checkpoint Cheat_Debug_MinigameFix Cheat_Golf_Hole10 Cheat_Golf_Hole11 Cheat_Golf_Hole12 " \
     "Cheat_Supercheat DEBUG_CHEATS_ENABLED Cheat_Heads Cheat_FreeCam Cheat_Test Cheat_Wii_2ndPointer"
 #endif

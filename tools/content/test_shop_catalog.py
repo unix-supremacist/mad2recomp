@@ -80,6 +80,15 @@ def main():
     for v in c.COSTUME_KEY_VARS.values():
         if v not in rows or c.category(v) != 'Costumes':
             fail('penguin costume %s is not a Costume row' % v)
+    # C concatenates adjacent string literals verbatim (no inserted spaces): the runtime sees the same word lists.
+    h = open(os.path.join(ROOT, 'source', 'runtime', 'native_shoplist.h')).read()
+    def c_words(name):
+        m = re.search(r'^#define ' + re.escape(name) + r'((?:[^\n]*\\\n)*[^\n]*)$', h, re.M)
+        if not m:
+            fail('missing macro ' + name)
+        return ''.join(re.findall(r'"([^"]*)"', m.group(1))).split()
+    if c_words('ACH_CHEATS') != list(c.BUYABLE_CHEATS) or c_words('ACH_GOODS') != list(c.GOODS) or c_words('ACH_CODE_CHEATS') != list(c.CODE_ONLY_CHEATS):
+        fail('C string concatenation of a shop macro changes its word list')
     import texts
     for lang in texts.LANGS:
         if not texts.PAUSE['Exit'].get(lang):

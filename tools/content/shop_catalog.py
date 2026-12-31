@@ -160,7 +160,9 @@ def _c_string(words, width=105):
             line += add
     if line:
         out.append(line)
-    return ' \\\n    '.join('"%s"' % s for s in out)
+    # Adjacent C string literals are concatenated without a separator, so every line but the last needs a trailing space.
+    parts = ['"%s "' % s for s in out[:-1]] + ['"%s"' % out[-1]]
+    return ' \\\n    '.join(parts)
 
 
 def header_text():
