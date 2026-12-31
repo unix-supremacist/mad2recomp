@@ -65,15 +65,26 @@ static void (*mad2_sdl_pump)(void);
 extern void *mad2_uwp_core_window(void);
 extern int mad2_uwp_window_bounds(int *w, int *h);
 #endif
+/* SDL is not safe to drive from several guest/loader threads at once. The
+ * render thread pumps SDL in Present while a loader/input thread can poll
+ * keys, mouse or boot progress (SDL_PumpEvents, SDL_PollEvent, SDL_SetWindowTitle)
+ * on the same X11 connection. Keep every such call behind one lock: a mixed
+ * pump can corrupt the XCB request stream or leave the presenter waiting. */
+static pthread_mutex_t mad2_sdl_mu = PTHREAD_MUTEX_INITIALIZER;
+static void mad2_sdl_lock(void) { pthread_mutex_lock(&mad2_sdl_mu); }
+static void mad2_sdl_unlock(void) { pthread_mutex_unlock(&mad2_sdl_mu); }
 /* The guest polls keyboard/mouse/pad many times per frame and every poll pumped SDL (a poll(2) syscall each time).
  * Input state only needs to be fresh to ~2ms. MAD2_SDL_PUMP_US=0 restores pump-on-every-poll. */
 static void mad2_sdl_pump_throttled(void) {
     static long long last_ns; static long gap_ns = -1;
     if (gap_ns < 0) { const char *e = getenv("MAD2_SDL_PUMP_US"); gap_ns = (e ? atol(e) : 2000) * 1000L; }
+    mad2_sdl_lock();
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     long long now = t.tv_sec * 1000000000LL + t.tv_nsec;
-    if (now - last_ns < gap_ns) return;
-    last_ns = now; double wh = wh_in(); mad2_sdl_pump(); wh_out(WH_EVENTS, wh);
+    if (now - last_ns >= gap_ns) {
+        last_ns = now; double wh = wh_in(); mad2_sdl_pump(); wh_out(WH_EVENTS, wh);
+    }
+    mad2_sdl_unlock();
 }
 static const char *(*mad2_sdl_error)(void);
 static unsigned mad2_native_presents;
@@ -341,12 +352,11 @@ static int mad2_native_set_title(const char *title) {
     if (!live) return 1;
     bool (*set_title)(void *, const char *) = dlsym(mad2_native_sdl, "SDL_SetWindowTitle");
     if (!set_title) return 0;
-    /* Serialise: guest threads call SetWindowTextA while the render thread
-     * updates boot progress. */
-    static pthread_mutex_t title_mu = PTHREAD_MUTEX_INITIALIZER;
-    pthread_mutex_lock(&title_mu);
+    /* Same lock as the event pumps: guest/loader threads call SetWindowTextA
+     * while the render thread presents on the same SDL/X11 connection. */
+    mad2_sdl_lock();
     int ok = set_title(MAD2_SDLWIN, title);
-    pthread_mutex_unlock(&title_mu);
+    mad2_sdl_unlock();
     return ok;
 }
 
@@ -948,7 +958,7 @@ static int mad2_native_dispatch(XCtx *c, u32 target) {
     if (kind == 1 && slot == 17) {
         mad2_view_poll();
         if (args[3]) args[3] = mad2_native_hwnd;
-        if (mad2_sdl_pump) { double wh = wh_in(); mad2_sdl_pump(); wh_out(WH_EVENTS, wh); }   /* once per Present: always pump */
+        if (mad2_sdl_pump) { mad2_sdl_lock(); double wh = wh_in(); mad2_sdl_pump(); wh_out(WH_EVENTS, wh); mad2_sdl_unlock(); }   /* once per Present: always pump */
     }
     if (kind == 1 && slot == 16 && args[1]) { /* Reset */
         { int w, h; mad2_native_window_size(&w, &h); wr32(args[1], (u32)w); wr32(args[1] + 4, (u32)h); }      /* 0x0 = like the window, but in the fullscreen modes that is bigger than the picture */

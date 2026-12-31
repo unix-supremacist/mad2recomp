@@ -26,9 +26,10 @@ export MAD2_WINDOW_SIZE=${SIZE:-1280x720} MAD2_KEY_SCRIPT=$KEYS MAD2_MOUSE_SCRIP
 [ -n "$AT" ] && export MAD2_D3D_DUMP_BB=1 MAD2_D3D_DUMP_BB_DIR=$O/shots MAD2_D3D_DUMP_BB_AT=$AT
 cd "$R" && setsid ${RUN_SHELL:-sh} ${RUN:-./run-retail.sh} > "$O/log" 2>&1 & P=$!
 for ((i=0;i<T;i++)); do sleep 1; kill -0 $P 2>/dev/null || break; done
-# a run that is still alive but drew (almost) nothing: keep every thread's stack, the stall is rare (seen once in ~60 boots, during loading)
+# a run that is still alive but drew (almost) nothing: keep every thread's stack, the stall is rare (seen once in ~60 boots, during loading).
+# Check even short runs (15 s or less): the rc20 review stall sat at PRESENT 1 and was killed before the old 20 s check could look.
 F=$(grep -a 'PRESENT [0-9]*$' "$O/log" | tail -1 | grep -o '[0-9]*$')
-if [ "$i" -ge 20 ] && [ "${F:-999}" -lt 300 ] && kill -0 $P 2>/dev/null; then
+if [ "${F:-0}" -lt 60 ] && kill -0 $P 2>/dev/null; then
     G=$(pgrep -g $P -f mad2-retail | tail -1); [ -n "$G" ] && timeout 20 gdb -p "$G" -batch -ex "thread apply all bt 12" > "$O/stall.txt" 2>&1; echo "[$N] STALLED at frame $F, stacks in $O/stall.txt"
 fi
 kids(){ for c in $(pgrep -P $1); do kids $c; echo $c; done; }

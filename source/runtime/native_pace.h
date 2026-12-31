@@ -69,6 +69,12 @@ static double mad2_pace_limit_hz(double cap_hz) {
     }
     if (off) return cap_hz;
     if (!l) return cap_hz;
+    { static int tr_phase = -1;
+      int phase = mad2_pace.clearing ? 1 : 2;
+      if (phase != tr_phase) {
+          tr_phase = phase;
+          mad2_load_trace("pace %s level=%08x cap=%.0f", phase == 1 ? "clearing" : "loading", l, cap_hz);
+      } }
     if (mad2_pace.clearing) return 0;
     return cap_hz > 0 && cap_hz <= 60 ? 60 : 240;
 }

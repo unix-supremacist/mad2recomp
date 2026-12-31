@@ -171,6 +171,7 @@ static void on_debug_alarm(int sig, siginfo_t *si, void *ctx) {
 #define MAX_IMPORTS_PER_MODULE 4096u
 
 u8 *xrc_mem = (u8 *)(uintptr_t)GUEST_BASE;
+static pthread_t g_guest_main_tid;
 #include "native_host64.h"
 volatile int xrc_gil_waiters;
 XRC_THREAD u32 xrc_seg_fs, xrc_seg_gs;
@@ -3516,10 +3517,14 @@ static void imported(XCtx *c, unsigned i) {
     g_cur_guest_eip = c->eip;
 #ifdef MAD2_NATIVE32
     /* Safe point: we are already in guest context here, same as SendMessage.
-     * Drains keys queued by the per-frame sampler in Present. */
-    if (g_keyq_head != g_keyq_tail && !g_pump_seen) mad2_keyq_drain(c->esp - 0x4000);   /* later: only inside the engine's own pump, see PeekMessage */
-    /* The same goes for the app's hotkeys: run by a loader thread in the middle of a level load they crashed or stalled it (2 of ~120 boots). */
-    if (g_bootq_head != g_bootq_tail && !g_pump_seen) mad2_bootq_drain(c->esp - 0x800);
+     * Drains keys queued by the per-frame sampler in Present. Until the
+     * engine's own message pump has been seen, only the guest main thread may
+     * deliver them: a loader thread running the app's hotkeys in the middle
+     * of a level load crashed or stalled it (2 of ~120 boots). */
+    if (!g_pump_seen && pthread_equal(pthread_self(), g_guest_main_tid)) {
+        if (g_keyq_head != g_keyq_tail) mad2_keyq_drain(c->esp - 0x4000);
+        if (g_bootq_head != g_bootq_tail) mad2_bootq_drain(c->esp - 0x800);
+    }
 #endif
     Stub *s = &stubs[i];
     g_stub_calls[i]++;
@@ -6363,14 +6368,14 @@ static void imported(XCtx *c, unsigned i) {
                     rd32(0x40a020u), peek_count);
 #ifdef MAD2_NATIVE32
         if (mad2_native_window && mad2_sdl_pump) {
-            /* ONE serialized SDL service per few ms. Raw per-call pumping from
-             * arbitrary guest threads raced the DXVK presenter on SDL's shared
-             * non-blocking XCB socket and corrupted the request stream (XIO
-             * 11/14 = the "X connection broken" deaths). */
-            static pthread_mutex_t svc_mu = PTHREAD_MUTEX_INITIALIZER;
+            /* ONE serialized SDL service per few ms, on the same lock as
+             * Present's pump and title updates: pumping from arbitrary guest
+             * threads raced the DXVK presenter on SDL's shared non-blocking
+             * XCB socket and corrupted the request stream (XIO 11/14 = the
+             * "X connection broken" deaths). */
             static unsigned long long svc_last;
             unsigned long long now = mad2_sync_now_ms();
-            pthread_mutex_lock(&svc_mu);
+            mad2_sdl_lock();
             if (now - svc_last >= 4) {
                 svc_last = now;
                 mad2_mouse_apply_capture(); double wh = wh_in();
@@ -6380,7 +6385,7 @@ static void imported(XCtx *c, unsigned i) {
                 if (poll) while (poll(ev)) mad2_close_event(ev);
                 wh_out(WH_EVENTS, wh);
             }
-            pthread_mutex_unlock(&svc_mu);
+            mad2_sdl_unlock();
             /* One shared keyboard snapshot drives menus, DirectInput and the
              * pad mapping; transitions are queued and drained at a safe
              * import boundary. (X keymap sampling: no SDL involved.) */
@@ -6389,7 +6394,7 @@ static void imported(XCtx *c, unsigned i) {
         /* Window messages reach the engine's window proc only from inside igWin32Window's pump (2a009720), as on Windows. It sets the manager,
          * window and mouse objects the proc uses (2a03a498/49c/4a0) before the loop and clears them after it: delivered from any import on any
          * thread, a mouse move could find them cleared halfway (null write at 2a00bac7, a crash when the mouse moved while a level loaded). */
-        if (rd32(c->esp) - 0x2a009720u < 0x110u) {
+        if (rd32(c->esp) - 0x2a009720u < 0x110u && pthread_equal(pthread_self(), g_guest_main_tid)) {
             g_pump_seen = 1;
             if (g_keyq_head != g_keyq_tail) mad2_keyq_drain(c->esp - 0x4000u);
             if (g_bootq_head != g_bootq_tail) mad2_bootq_drain(c->esp - 0x4000u);
@@ -9640,7 +9645,8 @@ __attribute__((constructor(101))) static void mad2_win_claim(void) {
 #endif
 #include "native_pc.h"
 static void *guest_main_thread(void *arg) {
-    (void)arg; mad2_lod_setup();
+    (void)arg; g_guest_main_tid = pthread_self();
+    mad2_lod_setup();
     mad2_fmod_init();
     const char *ha = getenv("MAD2_HANG_ALARM");
     if (ha && atoi(ha) > 0) {

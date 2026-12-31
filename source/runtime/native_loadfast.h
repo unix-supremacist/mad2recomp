@@ -188,6 +188,8 @@ static int mad2_lf_big(XCtx *c, u32 archive, u32 item) {
     if (!mad2_lf_resolve(gstr(rd32(ap + 8)), host, sizeof host)) return 0;   /* .bld.pieces: the pool reader handles it */
     u32 first = from / LF_PIECE, last = (from + size - 1) / LF_PIECE, nb = last - first + 1;
     if (nb > (1u << 20)) return 0;
+    { const char *bn = strrchr(host, '/'); bn = bn ? bn + 1 : host;
+      mad2_load_trace("fastread begin %s from=%u size=%u %u blocks -> %08x", bn, from, size, nb, to); }
     u8 *packed = malloc(nb);
     u32 *where = malloc((size_t)nb * sizeof *where);
     if (!packed || !where) { free(packed); free(where); return 0; }
