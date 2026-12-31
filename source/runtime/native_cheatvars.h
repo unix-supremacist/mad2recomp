@@ -26,7 +26,7 @@ static void mad2_save_dir(char *out, size_t n);
 static volatile int mad2_save_open;      /* a save file is being written (its handle + 1) */
 
 enum { CV_FIXPLANE, CV_VOLCANO, CV_CHECKPOINT, CV_UPWARP, CV_MINIGAMEFIX, CV_GOLF10, CV_GOLF11, CV_GOLF12, CV_MIRROR, CV_SWITCHER, CV_COINMAGNET, CV_SONG4, CV_PIETRO, CV_PALMORT, CV_GOLF72, CV_GOLFNOW, CV_MAD1GOLF, CV_MONKEYMAGNET, CV_GIVECOINS, CV_MARTYKICK, CV_SKIPMONKEYS, CV_MORTMANGOES, CV_FRUITMAGNET, CV_COINREPULSER, CV_MONKEYREPULSER, CV_FRUITREPULSER, CV_FREECAM, CV_ALEXCLAWS,
-       CV_UNLIMITEDMANGOES, CV_MOVES, /* Alex, Marty, Gloria, Melman */ CV_HATS = CV_MOVES + 4, /* Skipper, Private, Kowalski, Rico */ CV_MAP = CV_HATS + 4, /* places of the map, no cheats (below) */ CV_N = CV_MAP + 14 };
+       CV_UNLIMITEDMANGOES, CV_MOVES, /* Alex, Marty, Gloria, Melman */ CV_HATS = CV_MOVES + 4, /* Skipper, Private, Kowalski, Rico */ CV_MAP = CV_HATS + 4, /* places of the map, no cheats (below) */ CV_TECHNO = CV_MAP + 14, CV_N = CV_TECHNO + 1 };
 static struct Mad2CV {
     const char *name;
     volatile u32 obj, strp;
@@ -53,6 +53,7 @@ static struct Mad2CV {
     { "Cheat_Hat_Skipper" }, { "Cheat_Hat_Private" }, { "Cheat_Hat_Kowalski" }, { "Cheat_Hat_Rico" },                      /* tools/content/build_hats.py */
     { "Map_Open_1" }, { "Map_Open_2" }, { "Map_Open_3" }, { "Map_Open_4" }, { "Map_Open_5" }, { "Map_Open_6" }, { "Map_Open_7" }, { "Map_Open_8" }, { "Map_Open_9" }, { "Map_Open_10" }, { "Map_Open_11" },
     { "Map_Open_12" }, { "Map_Open_13" }, { "Map_Open_14" },      /* 1 = the level was entered (tools/content/build_map.py) */
+    { "DF_Minigames_Animal_Chess_Technoblade" },      /* not a cheat: Animal Chess Technoblade unlock (tools/content/build_chess.py) */
 };
 
 /* "Effective" variables: what a feature reads = (owned in the shop) OR (its cheat is ON). The golf levels read Golf_Eff_HoleNN instead of

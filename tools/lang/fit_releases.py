@@ -54,7 +54,7 @@ def by_english(want, eng, own):
 def prep(W, dirs):
     L = f'{W}/lang'
     for lang, d in dirs.items():
-        for l in ('title', 'global', 'DutyFree', 'Waterhole', 'ConvoyChase', 'IslandFever') + FIX + LAUNCH:
+        for l in ('title', 'global', 'DutyFree', 'animal_chess', 'Waterhole', 'ConvoyChase', 'IslandFever') + FIX + LAUNCH:
             for g in (lang, 'ENGLISH'): put(f'{L}/{lang}/{l}.{g}.pak', entry(d, l, g + '.pak'))
         src = lambda l, g=lang: f'{L}/{lang}/{l}.{g}.pak'
         # new-cheats' base: the texts the base pack replaces, and global in retail order
@@ -69,6 +69,7 @@ def prep(W, dirs):
         p.texts = by_english(want, Pak(src('global', 'ENGLISH')).texts, p.texts)
         for i, t in BASE_GLOBAL.items(): p.texts[i] = rel(t, lang)
         p.texts += tail; p.save(f'{W}/base/global.{lang}.pak')
+        shutil.copy(src('animal_chess'), f'{W}/base/')      # build_chess.py adds the Technoblade difficulty text
         print('language', lang, 'read')
 
 
@@ -115,7 +116,8 @@ def finish(W, demo):
     for lang in RELEASES:
         S = f'{L}/{lang}'
         if not os.path.exists(f'{S}/title.{lang}.pak'): continue
-        for l in ('title', 'DutyFree') + LAUNCH: shutil.copy(f'{W}/out/{l}.{lang}.pak', O)
+        for l in ('title', 'DutyFree', 'animal_chess') + LAUNCH:
+            if os.path.exists(f'{W}/out/{l}.{lang}.pak'): shutil.copy(f'{W}/out/{l}.{lang}.pak', O)
         for l in FIX: drop_extra(f'{S}/{l}.{lang}.pak', f'{L}/{l}.ENGLISH.pak', f'{O}/{l}.{lang}.pak')
         for l in DEMO:
             put(f'{L}/{l}_Demo.ENGLISH.pak', entry(demo, l + '_Demo', 'ENGLISH.pak'))

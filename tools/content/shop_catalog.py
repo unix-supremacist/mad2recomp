@@ -63,6 +63,7 @@ GOODS = {
     'DF_Minigames_Diving_Extra_1': 25, 'DF_Minigames_Diving_Extra_2': 25,
     'DF_Minigames_Minigolf_Hole_1': 25, 'DF_Minigames_Minigolf_Hole_2': 25, 'DF_Minigames_Minigolf_Hole_3': 25,
     'DF_Minigames_Animal_Chess_SunTzu': 25,
+    'DF_Minigames_Animal_Chess_Technoblade': 25,
     'DF_Minigames_Volcano_Rave_Song_1': 25, 'DF_Minigames_Volcano_Rave_Song_2': 25,
     'DF_Minigames_Volcano_Rave_Song_3': 25, 'DF_Minigames_Volcano_Rave_Song_4': 25,
     'DF_Minigames_CardMatch_Extra_1': 10,
@@ -82,6 +83,7 @@ NEW_KEY_VARS = {
     'First_Golf': 'Cheat_Mad1Golf', 'PAL_Mort': 'Cheat_PalMort', 'Unlimited_Mangoes': 'Cheat_UnlimitedMangoes',
     'Moves_Alex': 'Cheat_Mad1Moves_Alex', 'Moves_Marty': 'Cheat_Mad1Moves_Marty',
     'Moves_Gloria': 'Cheat_Mad1Moves_Gloria', 'Moves_Melman': 'Cheat_Mad1Moves_Melman',
+    'AnimalChess_Technoblade': 'DF_Minigames_Animal_Chess_Technoblade',
 }
 COSTUME_KEY_VARS = {
     'Hat_Skipper': 'Cheat_Hat_Skipper', 'Hat_Private': 'Cheat_Hat_Private',
@@ -99,6 +101,7 @@ GLOB_KEY = {
     'Cheat_Mad1Moves_Melman': 'Moves_Melman', 'Cheat_GiveCoins': 'Give_Coins',
     'Cheat_AlexClaws': 'Alex_Claws', 'Cheat_MartyKick': 'Marty_Kick', 'Cheat_SkipMonkeys': 'Skip_Monkeys',
     'Cheat_MortMangoes': 'Mort_Mangoes', 'Cheat_UnlimitedMangoes': 'Unlimited_Mangoes',
+    'DF_Minigames_Animal_Chess_Technoblade': 'AnimalChess_Technoblade',
 }
 
 assert not (set(BUYABLE_CHEATS) & set(CODE_ONLY_CHEATS))
@@ -123,7 +126,7 @@ _COSTUME_VARS = {'DF_Alex_Foam_Finger', 'DF_Alex_Fruit_Hat', 'DF_Gloria_Snorkel'
                  'DF_MotoMoto_Mustache', 'DF_Julien_Crown'} | set(COSTUME_KEY_VARS.values())
 _MINIGAME_VARS = {'DF_Minigames_Diving_Extra_1', 'DF_Minigames_Diving_Extra_2',
                   'DF_Minigames_Minigolf_Hole_1', 'DF_Minigames_Minigolf_Hole_2', 'DF_Minigames_Minigolf_Hole_3',
-                  'DF_Minigames_Animal_Chess_SunTzu', 'DF_Minigames_Volcano_Rave_Song_1', 'DF_Minigames_Volcano_Rave_Song_2',
+                  'DF_Minigames_Animal_Chess_SunTzu', 'DF_Minigames_Animal_Chess_Technoblade', 'DF_Minigames_Volcano_Rave_Song_1', 'DF_Minigames_Volcano_Rave_Song_2',
                   'DF_Minigames_Volcano_Rave_Song_3', 'DF_Minigames_Volcano_Rave_Song_4', 'DF_Minigames_CardMatch_Extra_1',
                   'Cheat_Mad1Golf', 'DF_Minigames_Minigolf_Stop', 'Cheat_Golf72Stop', 'Cheat_GolfStopNow',
                   'Cheat_Golf_Hole10', 'Cheat_Golf_Hole11', 'Cheat_Golf_Hole12', 'Cheat_Debug_MinigameFix'}

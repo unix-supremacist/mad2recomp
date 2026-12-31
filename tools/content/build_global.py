@@ -51,6 +51,7 @@ more('Alex_Claws', 'Cheat_AlexClaws')      # (native_claws.h)
 LEVEL_TEXTS = ['Pause_Level_Free', 'Pause_Level_Hunt', 'Pause_Level_Chase']      # texts for levels (in global, so every language has them), behind all older new variables
 for n in LEVEL_TEXTS: e.clone(e.one('StringInfo', 'Menu_On'), name=n, top=True); e.strings.append(n)
 more('Unlimited_Mangoes', 'Cheat_UnlimitedMangoes')      # last: after the level texts, so every older place stays
+more('AnimalChess_Technoblade', 'DF_Minigames_Animal_Chess_Technoblade')      # (build_chess.py) after everything else: buyable Animal Chess AI
 album = e.one('ValueInfo', 'DF_Photo_Album')
 for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
 for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
@@ -199,8 +200,8 @@ at = [x for x in at if u.obj_class(pc.ops[x - 2]) == 'OpCheckValue' and u.obj_cl
 Lines(e, pc).insert(at - 2, f'GOTO @{at}')
 ix = e.save(f'{O}/global.level.bld')
 T = [u.name(a) if a in u.objects else '' for a in top_list(u)]
-NL = len(e.values) - 1      # (the values before the level texts; the last one, Unlimited_Mangoes, was added behind them)
-idx = {**{n: len(top_list(u)) + NL + i for i, n in enumerate(LEVEL_TEXTS)}, 'Mirror_Mode': 1559, 'Photo_Album': T.index('DF_Photo_Album'), **{k: ix[n] for k, n in new.items()}, 'Unlimited_Mangoes': len(top_list(u)) + NL + len(LEVEL_TEXTS)}
+NL = len(e.values) - 2      # (the values before the level texts; Unlimited_Mangoes and AnimalChess_Technoblade were added behind them)
+idx = {**{n: len(top_list(u)) + NL + i for i, n in enumerate(LEVEL_TEXTS)}, 'Mirror_Mode': 1559, 'Photo_Album': T.index('DF_Photo_Album'), **{k: ix[n] for k, n in new.items() if n != 'DF_Minigames_Animal_Chess_Technoblade'}, 'Unlimited_Mangoes': len(top_list(u)) + NL + len(LEVEL_TEXTS), 'AnimalChess_Technoblade': len(top_list(u)) + NL + len(LEVEL_TEXTS) + 1}
 idx['places'] = {n: T.index(n) for n in ('Coins Spent', 'MonkeyIDs', 'Minigame_Levels', 'levelName_Credits', 'levelName_animal_chess_minigame', 'Monkey_CubeConfigs', 'Monkey_ClothingConfigs', 'MonkeyGallery_Initialized', 'Reward Sequence State', 'Minigame Launch Mode', 'Tournament Mode Active',
                                        'DF_Minigames_Minigolf_Stop', 'option_bonusHoles_disable', 'Player_1_Golfer_ID', 'filename_golf_minigame', 'filename_golf_lovelylumps')}
 json.dump(idx, open(f'{O}/global_index.json', 'w')); print(idx)

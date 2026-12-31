@@ -1,0 +1,13 @@
+# Technoblade Animal Chess AI: wrap AI::service (0x64001590) so depth == 6 (Technoblade, who_controls 14)
+# runs the native stronger randomized search on the game thread once and lets the manager consume its move.
+# Every other depth (Sun-Tzu is 5) runs the original service unchanged. source/runtime/native_chess.h.
+file page_6400.c
+<<<<
+    XRC_FN_ENTER(0x64001590u)
+    /* 64001590 sub sub esp, 0xc */
+====
+    XRC_FN_ENTER(0x64001590u)
+    { extern int mad2_chess_service(XCtx *c, XEA_T esp, u32 self);
+      if (mad2_chess_service(c, r_esp, r_ecx)) { r_eax = 0; XRC_RETURN(8); } }
+    /* 64001590 sub sub esp, 0xc */
+>>>>

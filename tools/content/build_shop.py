@@ -20,11 +20,12 @@ e = Edit(f'{B}/DutyFree.level.bld'); u = e.u
 sc = e.script('C:/TFB/Content/Levels/DutyFree/scripts/DutyFree_master.ai')
 S = lambda n: e.one('StringInfo', n)
 icon_rave, icon_card = e.one('SpriteInfo', 'Item_Icon_Volcano_Rave'), e.one('SpriteInfo', 'Item_Icon_Card_Match')
+icon_chess = e.one('SpriteInfo', 'Item_Icon_Animal_Chess')
 song3 = S('lemurLoot_item_VRave_Song3'); facts = [S('Fact(%02d)' % i) for i in range(15)]
 SLOW = [n for n in map(u.name, u.find('StringInfo')) if not (n or '').startswith('^')].index('lemurLoot_item_Minigolf_Stop')
 n0 = len([a for a in u.find('StringInfo') if not (u.name(a) or '').startswith('^')])
 s3 = e.pc1(sc, 'OpCheckReference', song3); s3e = sc.br(s3); a3 = e.pc1(sc, 'OpChangeMembership', song3)
-icon_ops = lambda: e.ops(sc, s3 + 1, s3 + 8, repl={icon_rave: icon_card})   # hide, set icon, show, FIND-VAR { x, y, FLOW }
+icon_ops = lambda icon=icon_card: e.ops(sc, s3 + 1, s3 + 8, repl={icon_rave: icon})   # hide, set icon, show, FIND-VAR { x, y, FLOW }
 SLOW_COST = e.one('ValueInfo', 'cost_Minigolf_stop'); COST100 = e.value('cost_Give_Coins', 100, src=SLOW_COST)
 cost_values = {}
 def cost_for(var, name=None):
@@ -60,11 +61,14 @@ pay = [pc for pc in e.pcs(sc, 'OpSetValue', CI) if SPENT in ext_words(e, sc.ops[
 minus1 = next(x for x in sorted(u.objects) if u.obj_class(x) == 'ValueRHSVariant' and u.word(x + 0xc) == 1 and u.ptr(x + 0x10) in u.objects and u.word(u.ptr(x + 0x10) + 8) == 0 and u.word(u.ptr(x + 0x10) + 0x20) == 1)
 back = e.op(sc.ops[pay[0]]); less = e.clone(minus1); e.poke((less, 8), e.clone(u.ptr(u.ptr(sc.ops[pay[0]] + 0x28) + 8))); e.poke((back.ref, 0x28), less)
 e.insert(sc, pay[0] + 1, [e.op(sc.ops[chk], {f: new['Give_Coins']}, br=('rel', 2)), back])
-e.insert(sc, add + 1, [e.op(sc.ops[add], {f: r}) for r in new.values()])
+TECH = 'AnimalChess_Technoblade'
+sun_item = S('lemurLoot_item_AnimalChess_SunTzu'); a_sun = e.pc1(sc, 'OpChangeMembership', sun_item)
+if TECH in new: e.insert(sc, a_sun + 1, [e.op(sc.ops[a_sun], {sun_item: new[TECH]})])      # beside Sun-Tzu in the shop list
+e.insert(sc, add + 1, [e.op(sc.ops[add], {f: r}) for k, r in new.items() if k != TECH])
 for k, r in new.items():
     var = NEW_KEY_VARS[k]; cost = cost_for(var)
     o = e.ops(sc, chk, end, repl={f: r, **({SLOW_COST: cost} if cost is not SLOW_COST else {})}, ext={UPWARP: glob_key(GLOB[k])})
-    o[0].br = ('rel', len(o) + 7); o[1:1] = icon_ops()
+    o[0].br = ('rel', len(o) + 7); o[1:1] = icon_ops(icon_chess if k == TECH else icon_card)
     e.insert(sc, end, o)
 song4 = e.string('Shop_VRave_Song4', src=song3)
 e.insert(sc, a3 + 1, [e.op(sc.ops[a3], {song3: song4})])

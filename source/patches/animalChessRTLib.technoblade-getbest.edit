@@ -1,0 +1,13 @@
+# Technoblade Animal Chess AI first move when Technoblade is RED: before getBestMove (0x64001490) reads the board's
+# move stack, seed a synthetic ply-0 history node so the board's active side is RED while the script's whose_turn? is
+# TEAM_RED (source/runtime/native_chess.h mad2_chess_getbest_hook).  Every other AI / BLUE start is unchanged.
+file page_6400.c
+<<<<
+    XRC_FN_ENTER(0x64001490u)
+    /* 64001490 push push ebx */
+====
+    XRC_FN_ENTER(0x64001490u)
+    { extern void mad2_chess_getbest_hook(XCtx *c, XEA_T esp, u32 self);
+      mad2_chess_getbest_hook(c, r_esp, r_ecx); }
+    /* 64001490 push push ebx */
+>>>>

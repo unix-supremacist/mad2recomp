@@ -38,8 +38,9 @@ COSTUMES = [(v, PRICE[v], (D, 'lemurLoot_item_' + s)) for v, s in (('DF_Alex_Foa
             ('DF_Gloria_Swimwear', 'Gloria_Swimsuit'), ('DF_Marty_Sunglasses', 'Marty_Sunglasses'), ('DF_Marty_Hat', 'Marty_Hat'), ('DF_Melman_Witchdoctor', 'Melman_DrGear'),
             ('DF_Melman_Clockhead', 'Melman_Clockhead'), ('DF_MotoMoto_Mustache', 'MotoMoto_Mustache'), ('DF_Julien_Crown', 'CardMatch_2'))] + [('Cheat_Hat_' + n, PRICE['Cheat_Hat_' + n], 'Hat_' + n) for n in HATS]
 GAMES = [(v, PRICE[v], (D, 'lemurLoot_item_' + s)) for v, s in (('DF_Minigames_Diving_Extra_1', 'Diver_1'), ('DF_Minigames_Diving_Extra_2', 'Diver_2'), ('DF_Minigames_Minigolf_Hole_1', 'Minigolf_Hole1'),
-         ('DF_Minigames_Minigolf_Hole_2', 'Minigolf_Hole2'), ('DF_Minigames_Minigolf_Hole_3', 'Minigolf_Hole3'), ('DF_Minigames_Animal_Chess_SunTzu', 'AnimalChess_SunTzu'),
-         ('DF_Minigames_Volcano_Rave_Song_1', 'VRave_Song1'), ('DF_Minigames_Volcano_Rave_Song_2', 'VRave_Song2'), ('DF_Minigames_Volcano_Rave_Song_3', 'VRave_Song3'),
+         ('DF_Minigames_Minigolf_Hole_2', 'Minigolf_Hole2'), ('DF_Minigames_Minigolf_Hole_3', 'Minigolf_Hole3'), ('DF_Minigames_Animal_Chess_SunTzu', 'AnimalChess_SunTzu'))] + \
+        [('DF_Minigames_Animal_Chess_Technoblade', PRICE['DF_Minigames_Animal_Chess_Technoblade'], 'AnimalChess_Technoblade')] + \
+        [(v, PRICE[v], (D, 'lemurLoot_item_' + s)) for v, s in (('DF_Minigames_Volcano_Rave_Song_1', 'VRave_Song1'), ('DF_Minigames_Volcano_Rave_Song_2', 'VRave_Song2'), ('DF_Minigames_Volcano_Rave_Song_3', 'VRave_Song3'),
          ('DF_Minigames_Volcano_Rave_Song_4', 'VRave_Song4'), ('DF_Minigames_CardMatch_Extra_1', 'CardMatch_1'))] + [('Cheat_Mad1Golf', PRICE['Cheat_Mad1Golf'], 'First_Golf')]
 assert all((p is None) != (v in PRICE) and (p is None or PRICE[v] == p) for g in (CHEATS, COSTUMES, GAMES) for v, p, _ in g)
 assert len({v for g in (CHEATS, COSTUMES, GAMES) for v, _, _ in g}) == len(CHEATS) + len(COSTUMES) + len(GAMES)

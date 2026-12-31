@@ -74,7 +74,7 @@ def main():
             if c.category(v) not in c.CATEGORY_ORDER:
                 fail('%s has no pause category' % v)
     for v in ('DF_Minigames_CardMatch_Extra_1', 'DF_Minigames_Diving_Extra_1', 'DF_Minigames_Minigolf_Hole_1',
-              'DF_Minigames_Animal_Chess_SunTzu', 'DF_Minigames_Volcano_Rave_Song_4', 'Cheat_Mad1Golf'):
+              'DF_Minigames_Animal_Chess_SunTzu', 'DF_Minigames_Animal_Chess_Technoblade', 'DF_Minigames_Volcano_Rave_Song_4', 'Cheat_Mad1Golf'):
         if v not in rows:
             fail('minigame good %s is missing from pause Minigames' % v)
     for v in c.COSTUME_KEY_VARS.values():
@@ -84,6 +84,8 @@ def main():
     for lang in texts.LANGS:
         if not texts.PAUSE['Exit'].get(lang):
             fail('Pause_Exit text is missing for %s' % lang)
+        if not texts.NEW.get('AnimalChess_Technoblade', {}).get(lang) or not texts.CHESS_AI.get(lang):
+            fail('Technoblade texts are missing for %s' % lang)
     ach = open(os.path.join(ROOT, 'source', 'runtime', 'native_achlist.h')).read()
     he_line = next((ln for ln in ach.splitlines() if 'A("he_cheated"' in ln), '')
     if 'ach_t_cheat' not in he_line or 'ACH_CODE_CHEATS' not in he_line:

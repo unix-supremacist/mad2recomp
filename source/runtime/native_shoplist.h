@@ -16,9 +16,9 @@
     "DF_Melman_Clockhead DF_MotoMoto_Mustache DF_Julien_Crown Cheat_Hat_Skipper Cheat_Hat_Private" \
     "Cheat_Hat_Kowalski Cheat_Hat_Rico DF_Minigames_Diving_Extra_1 DF_Minigames_Diving_Extra_2" \
     "DF_Minigames_Minigolf_Hole_1 DF_Minigames_Minigolf_Hole_2 DF_Minigames_Minigolf_Hole_3" \
-    "DF_Minigames_Animal_Chess_SunTzu DF_Minigames_Volcano_Rave_Song_1 DF_Minigames_Volcano_Rave_Song_2" \
-    "DF_Minigames_Volcano_Rave_Song_3 DF_Minigames_Volcano_Rave_Song_4 DF_Minigames_CardMatch_Extra_1" \
-    "Cheat_Mad1Golf"
+    "DF_Minigames_Animal_Chess_SunTzu DF_Minigames_Animal_Chess_Technoblade DF_Minigames_Volcano_Rave_Song_1" \
+    "DF_Minigames_Volcano_Rave_Song_2 DF_Minigames_Volcano_Rave_Song_3 DF_Minigames_Volcano_Rave_Song_4" \
+    "DF_Minigames_CardMatch_Extra_1 Cheat_Mad1Golf"
 /* Code-only cheats: never sold, excluded from All Shop/all_cheats and the unlock-all code. */
 #define ACH_CODE_CHEATS "Cheat_Debug_Checkpoint Cheat_Debug_MinigameFix Cheat_Golf_Hole10 Cheat_Golf_Hole11 Cheat_Golf_Hole12" \
     "Cheat_Supercheat DEBUG_CHEATS_ENABLED Cheat_Heads Cheat_FreeCam Cheat_Test Cheat_Wii_2ndPointer"

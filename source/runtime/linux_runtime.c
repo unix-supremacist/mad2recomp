@@ -2241,6 +2241,9 @@ static u32 guest_free(u32 p) {
 #include "native_modsound.h"
 #include "native_claws.h"
 #include "native_achievements.h"
+#define MAD2_CHESS_LIVE 1
+#include "native_chess.h"
+#undef MAD2_CHESS_LIVE
 #include "native_doors.h"
 #include "native_loadfast.h"
 #include "native_sliders.h"

@@ -5,7 +5,7 @@
 #   CZECH=DIR POLISH=DIR RUSSIAN=DIR  Content/Streams/win of those releases: needed for patches/languages (their texts build on these packs, so give all three every time)
 set -e
 R=$(cd "$1" && pwd); D=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); S=Content/Streams/win
-ALL="global title DutyFree"; [ -f "$HERE/build_rave.py" ] && ALL="$ALL VolcanoRave"; ALL="$ALL ConvoyChase FixThePlane Waterhole RoP_MusicalChairs RitesOfPassage IslandFever MartyRace BraveNewWild DrMelman map Watercaves Wooing_Gloria DivingLocation_IslandFever DivingLocation_PrepareToLaunch DivingLocation_RitesOfPassage DivingLocation_Waterhole"
+ALL="global title DutyFree animal_chess"; [ -f "$HERE/build_rave.py" ] && ALL="$ALL VolcanoRave"; ALL="$ALL ConvoyChase FixThePlane Waterhole RoP_MusicalChairs RitesOfPassage IslandFever MartyRace BraveNewWild DrMelman map Watercaves Wooing_Gloria DivingLocation_IslandFever DivingLocation_PrepareToLaunch DivingLocation_RitesOfPassage DivingLocation_Waterhole"
 FR="Morts_Adventure Prepare2Launch Prepare2Launch_Plane Golf_minigame golf_3holes golf_baggagecheck golf_cake golf_cratercrossing golf_crossedpaths golf_foosaBall golf_junkyard golf_lovelylumps golf_maze golf_ravenousRhinos golf_targetTree"      # (build_framerate.py)
 ALL="$ALL $FR Dam_Busters"; SRC="penguins"; LEVELS=${LEVELS:-$ALL}
 export XDG_CONFIG_HOME=$W/cfg MAD2_GAME_DIR=$R; ML=$ROOT/launcher/mad2launcher; mkdir -p "$W/cfg" "$W/base" "$W/retail" "$W/out" "$W/root"
@@ -18,6 +18,7 @@ RELS=(); for x in CZECH POLISH RUSSIAN; do [ -n "${!x}" ] && RELS+=("$x=${!x}");
 [ ${#RELS[@]} = 0 ] || { mkdir -p "$W/lang"; python3 "$HERE/../lang/fit_releases.py" prep "$W" "${RELS[@]}"; }
 MONKEYS="Waterhole BraveNewWild ConvoyChase DrMelman MartyRace Watercaves RitesOfPassage DivingLocation_RitesOfPassage Wooing_Gloria"; for l in $ALL; do cp "$W/base/$l.level.bld" "$W/out/"; done      # (anew every time: some steps go on with what is in out, and lines of an earlier run would stay)
 python3 "$HERE/build_global.py" "$W/base" "$W/out"            # first: the others need its list positions
+python3 "$HERE/build_chess.py" "$W/base" "$W/out"      # Animal Chess Technoblade: needs global_index.json
 python3 "$HERE/build_freecam.py" "$W/out"      # behind build_global.py
 python3 "$HERE/build_map.py" "$W/retail" "$W/out"
 python3 "$HERE/build_title.py" "$W/base" "$W/out" & P1=$!; python3 "$HERE/build_shop.py" "$W/base" "$W/retail" "$W/out" & P2=$!

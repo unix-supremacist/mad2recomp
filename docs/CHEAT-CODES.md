@@ -104,7 +104,7 @@ Pause > Extras > Cheats lists every row of Toggle Cheats. Only behind their code
 
 ## Duty Free shop unlocks (Minigames list, after Ball Stop's slot)
 Each of these cheats can also be bought in Duty Free > Minigames (the item labels reuse unused Monkey Gallery fun-fact lines, Fact(00)-Fact(14)).
-All buyable cheats cost 25 or 10 coins (Give Coins 100, Photo Album 10, Fruit Magnet 10, all repulsers 10, Monkey Match bonus card 10, Melman's Trash 10); the cheapest fair-play completion costs 1570 of the 1600 coins in the 18 levels. A purchase sets the cheat's variable to 1 (unlocked, off); it then appears in Extras where it is switched on (2). Codes still work too.
+All buyable cheats cost 25 or 10 coins (Give Coins 100, Photo Album 10, Fruit Magnet 10, all repulsers 10, Monkey Match bonus card 10, Melman's Trash 10); the cheapest fair-play completion costs 1595 of the 1600 coins in the 18 levels. A purchase sets the cheat's variable to 1 (unlocked, off); it then appears in Extras where it is switched on (2). Codes still work too.
 Infinite Sprint, Invulnerability - Alex/Gloria/Marty, Peppers at Will, Giant Frogs, Swim Backwards, Invisible New York Pals, Fast Mangoes, Super Mangoes,
 Penguin Projectiles, Gloria Super-Buttbounce (Super Butt Bounce), Melman's Trash, Song Skip, Upwarp. Since 2026-12-22 also Character Switch, Coin Magnet and Mirror Mode.
 

@@ -117,6 +117,7 @@ A("durian_repulsed", "Stubborn Durian", "Get a durian with the Fruit Repulser on
 A("pepper_repulsed", "Hot Pursuit", "Get a pepper with the Fruit Repulser on.", 5, 0, 0, 0)
 A("carrot_repulsed", "Carrot Thief", "Pick up a carrot with the Fruit Repulser on.", 5, 0, 0, 0)
 A("mango_repulsed", "Mango Tango", "Collect a mango with the Fruit Repulser on.", 5, 0, 0, 0)
+A("technoblade_never_dies", "Technoblade Never Dies", "Beat the Technoblade AI on Jungle Chess.", 25, 50, 0, 0)
 /* ---- the first game's minigames: M(id, name, what to do, points, test, argument), listed when the player's copy of it is there */
 M("lemur_rave_songs", "I Like to Move It", "Finish all 10 songs of Lemur Rave on medium or harder, this game's five too.", 30, ach_t_bits, "10")
 M("shuffleboard_hard", "Smooth Slider", "Beat the computer on hard on all three shuffleboards.", 20, ach_t_bits, "3")
