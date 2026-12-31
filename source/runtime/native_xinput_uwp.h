@@ -243,9 +243,11 @@ static u32 mad2_xi_get_state_ex(u32 index, u32 output, int apply_overrides) {
     DWORD result = mad2_uwp_xinput_get_state((DWORD)index, &xs);
     static volatile LONG last[4];
     LONG status = result == ERROR_SUCCESS ? 1 : 2;
-    if (InterlockedExchange(&last[index], status) != status)
+    if (InterlockedExchange(&last[index], status) != status) {
         fprintf(stderr, "mad2-xinput: pad %u %s (GetState=%lu)\n", index,
                 status == 1 ? "connected" : "unavailable", (unsigned long)result);
+        mad2_xi_pad_count = (int)((last[0] == 1) + (last[1] == 1) + (last[2] == 1) + (last[3] == 1));
+    }
     if (result != ERROR_SUCCESS) {
         if (apply_overrides) memset(&mad2_ui_pad[index], 0, sizeof mad2_ui_pad[index]);
         return result;
@@ -273,6 +275,15 @@ static u32 mad2_xi_get_state_ex(u32 index, u32 output, int apply_overrides) {
     u8 state[16] = {0};
     mad2_xi_put32(state, xs.dwPacketNumber ? xs.dwPacketNumber : 1);
     memcpy(state + 4, gp, 12);
+    {   /* the first game's level host reads the pads and their sticks itself (native_mad1play.h / native_mad1shuffle.h) */
+        extern u16 mad2_m1_pad[4], mad2_m1_hide[4]; extern int mad2_m1_hold, mad2_mp_own; extern int mad2_sb_own; extern s16 mad2_sb_stick[4][3];
+        u16 bm; memcpy(&bm, gp, 2); mad2_m1_pad[index & 3] = bm;
+        for (int i = 0; i < 3; i++) mad2_sb_stick[index & 3][i] = mad2_xi_lds16(gp + 4 + 2 * i);
+        if (mad2_m1_hold) mad2_m1_hide[index & 3] = 0xf000; else mad2_m1_hide[index & 3] &= bm;
+        if (mad2_mp_own) mad2_m1_hide[index & 3] |= bm & 0xe000;
+        if (mad2_m1_hide[index & 3]) mad2_xi_put16(state + 4, bm & (u16)~mad2_m1_hide[index & 3]);
+        if (mad2_sb_own) mad2_xi_put16(state + 4, bm & 0x10);
+    }
     memcpy(xrc_mem + output, state, sizeof(state));   /* directly: see native_xinput.h */
     if (index == 0 && mad2_pad_family != ICON_XBOX) mad2_pad_family = ICON_XBOX;
     return 0u;

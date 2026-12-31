@@ -41,6 +41,7 @@ typedef struct { M1Slot s; M1Val a, b; uint32_t t0, ms; int eout, ein; const M1R
 typedef struct {
     M1Obj *all; int nobj; M1Obj *hash[4096]; uint32_t now, last; M1Script *scripts[512]; int nscripts; int mode[5], level;          /* game mode: 0 cutscene, 1 one that can be skipped, 2 play, 3 pause; a pause in a cutscene goes one level up */ uint8_t *file; int nfile;
     M1Obj *self, *ctl, *each, *found, *me; M1Obj *subset; M1Msg *msg; M1Script *sc; int pc; M1Slide sl[512]; int nsl; M1Obj *players, *actors; int unknown; int trace; M1Obj *garbage;
+    M1Obj *gvar[128]; int ngvar;          /* the value variables of global.stream, in file order: what a memory card save holds */
 } M1Vm;
 static M1Vm g_mv;
 
@@ -52,6 +53,8 @@ static uint32_t mvh_anim_ms(M1Obj *actor, int anim);                      /* len
 static float mvh_button(int pad, int prop);                                /* pad 1 or 2; prop 1.. = M1_PAD; buttons 0/1, sticks 0..100, 27 = connected */
                                                                            static void mvh_size(M1Obj *sprite, float *wh); static void mvh_camera(M1Obj *cam, int in, float tin, int out, float tout); static float mvh_camera_value(M1Obj *cam, int prop);
 static void mvh_player(M1Obj *actor); static void mvh_changed(M1Obj *o, int prop); static void mvh_log(const char *s); static int mvh_seen(M1Obj *a, M1Obj *b);
+static int mvh_save_enabled(void);                                         /* the host has a memory card (a story level's save file) */
+static void mvh_save_write(void);                                          /* write the value variables of global.stream to it */
 static int mvh_own(M1Obj *o);                                             /* the game itself moves this figure (the player's body); 2 = and it is told to run */
 static void mvh_hooks(M1Obj *o);                                           /* puts the attach points of a figure where its joints are now */
 static int mvh_face(M1Obj *o);                                            /* it stands on ground that tells it so (water, slippery) */
@@ -162,6 +165,7 @@ static M1Val mv_read(M1Slot *s)
     }
     return s->comp >= 0 ? mv_part(*s->v, s->comp) : *s->v;
 }
+static void mv_memcard_changed(M1Obj *o, int p);
 static void mv_write(M1Slot *s, M1Val v)
 {
     M1Obj *o = s->o;
@@ -183,7 +187,42 @@ static void mv_write(M1Slot *s, M1Val v)
     else if (o && s->p && s->v->t == 0 && v.t == 0x10 && o->kind != M1_SPRITE) *s->v = mv_int((int)v.f);
     else *s->v = v;
     if (o && o->kind == M1_ACTOR && (s->p == 5 || s->p == 6)) o->face = mv_num(*s->v);
+    if (o && s->p && o->kind == M1_MISC && !strcmp(o->name, "MemCard")) mv_memcard_changed(o, s->p);
     if (o && s->p) mvh_changed(o, s->p);
+}
+
+/* ---- the memory card of the first game: only a place where its save game comes from (native_mad1play.h): verify succeeds at once, a save writes the globals named above ---- */
+static int mv_mc_on, mv_mc_verify, mv_mc_saving, mv_mc_needsave; static uint32_t mv_mc_verify_at, mv_mc_save_at;
+static void mv_memcard_changed(M1Obj *o, int p)
+{
+    if (!mv_mc_on) return;
+    if (p == 3) {                                  /* status: 1 = verifying, answered with 0 (ok) a moment later */
+        if (mv_num(o->p[3]) == 1) { mv_mc_verify = 1; mv_mc_verify_at = g_mv.now + 100; } else mv_mc_verify = 0;
+    } else if (p == 4) {                           /* auto-save: 1 = saving, answered with 0 after a moment */
+        int v = (int)mv_num(o->p[4]);
+        if (v == 1) { if (!mv_mc_saving) { mv_mc_saving = mv_mc_needsave = 1; mv_mc_save_at = g_mv.now + 250; } }
+        else if (v == 0) { mv_mc_saving = mv_mc_needsave = 0; }
+    }
+}
+static void mv_memcard_init(void)
+{
+    M1Obj *mc = mv_global(M1_MISC, "MemCard"); int i;
+    mv_mc_verify = mv_mc_saving = mv_mc_needsave = 0; mv_mc_on = mvh_save_enabled();
+    if (!mv_mc_on) return;
+    memset(mc->p, 0, sizeof mc->p);
+    for (i = 1; i <= 14; i++) mc->p[i] = mv_int(0);
+    mc->p[2] = mv_int(1024); mc->p[7] = mv_int(1);          /* free space, slot size */
+}
+static void mv_memcard_tick(void)
+{
+    M1Obj *mc; if (!mv_mc_on) return; mc = mv_get(M1_MISC, "MemCard"); if (!mc) return;
+    if (mv_mc_needsave) { mv_mc_needsave = 0; mvh_save_write(); if (g_mv.trace) mv_log("MemCard: auto-save written"); }
+    if (mv_mc_verify && (int32_t)(g_mv.now - mv_mc_verify_at) >= 0) { mv_mc_verify = 0; if (mv_num(mc->p[3]) == 1) { mc->p[3] = mv_int(0); if (g_mv.trace) mv_log("MemCard: verify succeeded"); } }
+    if (mv_mc_saving && (int32_t)(g_mv.now - mv_mc_save_at) >= 0) {
+        mv_mc_saving = 0; if (mv_num(mc->p[4]) == 1) mc->p[4] = mv_int(0);
+        { M1Obj *ie = mv_get(M1_VAR, "IO_Error"); if (ie) ie->val = mv_int(0); }
+        if (g_mv.trace) mv_log("MemCard: auto-save finished");
+    }
 }
 
 /* ---- references: property, element of a set, property of that ---- */
@@ -295,8 +334,9 @@ static void mv_home(M1Obj *o, int how)          /* 0 asleep, 1 removed, 2 reset 
 }
 static void mv_reset(M1Obj *o)
 {
-    if (!o || o->kind != M1_ACTOR || (o->proto && o->state >= 2)) return;
-    if (o->proto) { o->state = 3; o->stale = 1; return; }
+    if (!o || (o->kind != M1_ACTOR && o->kind != M1_PARTICLE) || (o->proto && o->state >= 2)) return;
+    if (o->proto) { o->state = 3; o->stale = 1; if (o->kind == M1_PARTICLE && o->host) mvh_removed(o); return; }
+    if (o->kind == M1_PARTICLE) { mv_home(o, 2); o->state = 1; o->stale = 0; mv_add(g_mv.actors, o); mvh_changed(o, -1); return; }
     mv_home(o, 2); o->state = 2; o->stale = 0;
 }
 static void mv_remove(M1Obj *o)
@@ -718,6 +758,7 @@ static void mv_tick(uint32_t ms)
         if (o->state == 3 || o->proto) { mv_drop(g_mv.actors, o); i--; continue; }
         if (!o->stale) { float a = mv_num(o->p[11]), b = mv_num(o->p[12]); if (a > 0 ? g_mv.mode[g_mv.level] == 2 && (a > 1e30f || (g_mv.players->nit && mv_near(o) < a * 12)) : b == 0) mv_activate(o); }
     }
+    mv_memcard_tick();
 }
 
 /* ---- the level file ---- */
@@ -761,6 +802,43 @@ static const uint8_t *mv_set(const uint8_t *b, int n, const char *cls, uint32_t 
         i += (int)z;
     } return 0;
 }
+/* CFXPartSpray settings: engine keys to the properties of a particle (the names of the script's particle table) */
+static int mv_ps_u(const uint8_t *b, int n, uint32_t key, uint32_t *v) { int l; const uint8_t *q = mv_set(b, n, "CFXPartSpray", key, 0, &l); if (!q || l < 4) return 0; *v = mv_u32(q); return 1; }
+static int mv_ps_f(const uint8_t *b, int n, uint32_t key, float *v) { int l; const uint8_t *q = mv_set(b, n, "CFXPartSpray", key, 0, &l); if (!q || l < 4) return 0; *v = mv_f32(q); return 1; }
+static M1Val mv_ps_color(uint32_t u) { M1Val v; memset(&v, 0, sizeof v); v.t = 0x20; v.c[0] = (u >> 16) & 255; v.c[1] = (u >> 8) & 255; v.c[2] = u & 255; v.c[3] = (u >> 24) & 255; return v; }
+static int mv_has_class(const uint8_t *b, int n, const char *cls) { int i = 4; while (i + 8 <= n) { uint32_t z = mv_u32(b + i), k = mv_u32(b + i + 4); if (z < 8 || i + (int)z > n) break; if (k == 0x80000000u && !strcmp((const char *)b + i + 8, cls)) return 1; i += (int)z; } return 0; }
+static void mv_load_particle(M1Obj *x, const uint8_t *b, int n)
+{
+    uint32_t u; float f; int l, i; const uint8_t *q; x->data = b; x->ndata = n;
+    memset(x->p, 0, sizeof x->p);
+    x->p[1] = mv_int(0); x->p[2] = mv_int(0); x->p[3] = mv_flt(.5f); x->p[4] = mv_flt(0); x->p[8] = mv_flt(0); x->p[9] = mv_flt(0); x->p[10] = mv_flt(0); x->p[11] = mv_flt(0);
+    x->p[12] = mv_ps_color(0xffffffffu); x->p[13] = mv_ps_color(0); x->p[14] = mv_flt(5); x->p[15] = mv_flt(0); x->p[16] = mv_flt(0); x->p[17] = mv_flt(0); x->p[18] = mv_flt(0); x->p[19] = mv_flt(0);
+    x->p[20] = mv_ps_color(0xffffffffu); x->p[21] = mv_ps_color(0); x->p[22] = mv_flt(0); x->p[23] = mv_flt(0); x->p[24] = mv_flt(0); x->p[25] = mv_flt(0); x->p[26] = mv_flt(0); x->p[27] = mv_flt(0); x->p[28] = mv_flt(0); x->p[29] = mv_flt(9999); x->p[30] = mv_int(0);
+    if (mv_ps_u(b, n, 14, &u)) x->p[1] = mv_int((int)u); if (mv_ps_u(b, n, 15, &u)) x->p[2] = mv_int((int)u);
+    if (mv_ps_f(b, n, 16, &f)) x->p[3] = mv_flt(f); if (mv_ps_f(b, n, 17, &f)) x->p[4] = mv_flt(f);
+    if (mv_ps_f(b, n, 104, &f)) x->p[6] = mv_flt(f); if (mv_ps_f(b, n, 107, &f)) x->p[7] = mv_flt(f);
+    if (mv_ps_f(b, n, 23, &f)) x->p[8] = mv_flt(f); if (mv_ps_f(b, n, 24, &f)) x->p[9] = mv_flt(f); if (mv_ps_f(b, n, 25, &f)) x->p[10] = mv_flt(f); if (mv_ps_f(b, n, 26, &f)) x->p[11] = mv_flt(f);
+    if (mv_ps_u(b, n, 27, &u)) { x->p[12] = mv_ps_color(u); x->p[20] = x->p[12]; }
+    { uint32_t u2[4] = {0, 0, 0, 0}; for (i = 0; i < 4; i++) mv_ps_u(b, n, 28 + i, &u2[i]); x->p[13] = mv_ps_color(0); for (i = 0; i < 4; i++) x->p[13].c[i] = (uint8_t)(u2[i] > 255 ? 255 : u2[i]); }
+    if (mv_ps_f(b, n, 32, &f)) x->p[14] = mv_flt(f); if (mv_ps_f(b, n, 33, &f)) x->p[15] = mv_flt(f);
+    if (mv_ps_f(b, n, 37, &f)) x->p[16] = mv_flt(f); if (mv_ps_f(b, n, 38, &f)) x->p[17] = mv_flt(f);
+    if (mv_ps_f(b, n, 40, &f)) x->p[18] = mv_flt(f); if (mv_ps_f(b, n, 42, &f)) x->p[19] = mv_flt(f);
+    if (mv_ps_u(b, n, 44, &u)) x->p[20] = mv_ps_color(u);
+    { uint32_t u2[4] = {0, 0, 0, 0}; for (i = 0; i < 4; i++) mv_ps_u(b, n, 45 + i, &u2[i]); x->p[21] = mv_ps_color(0); for (i = 0; i < 4; i++) x->p[21].c[i] = (uint8_t)(u2[i] > 255 ? 255 : u2[i]); }
+    if (mv_ps_f(b, n, 50, &f)) x->p[22] = mv_flt(f); if (mv_ps_f(b, n, 51, &f)) x->p[23] = mv_flt(f);
+    if ((q = mv_set(b, n, "CFXPartSpray", 18, 0, &l)) && l >= 12) { x->p[24] = mv_flt(mv_f32(q)); x->p[25] = mv_flt(mv_f32(q + 4)); x->p[26] = mv_flt(mv_f32(q + 8)); }
+    if (mv_ps_f(b, n, 19, &f)) x->p[27] = mv_flt(f); if (mv_ps_f(b, n, 20, &f)) x->p[28] = mv_flt(f);
+    if (mv_ps_f(b, n, 105, &f)) x->p[29] = mv_flt(f);
+    if (mv_ps_u(b, n, 106, &u)) x->p[30] = mv_int(u ? 1 : 0);
+    x->p[31] = mv_flt(1); x->p[32] = mv_flt(0); x->p[33] = mv_flt(0); x->p[34] = mv_flt(0); x->p[35] = mv_flt(1); x->p[36] = mv_flt(0); x->p[37] = mv_flt(0); x->p[38] = mv_flt(0); x->p[39] = mv_flt(1);
+    if ((q = mv_set(b, n, "CSystemCommands", 1, 0, &l)) && l >= 64) { const float *m = (const float *)q; float sx, sy, sz;
+        x->face = atan2f(mv_f32(q + 32), mv_f32(q + 40)) * 57.29578f; for (i = 0; i < 3; i++) x->pos[i] = mv_f32(q + 48 + 4 * i);
+        sx = sqrtf(m[0] * m[0] + m[4] * m[4] + m[8] * m[8]); sy = sqrtf(m[1] * m[1] + m[5] * m[5] + m[9] * m[9]); sz = sqrtf(m[2] * m[2] + m[6] * m[6] + m[10] * m[10]);
+        if (sx > .01f && sy > .01f && sz > .01f) {
+            for (i = 0; i < 3; i++) { x->p[31 + i] = mv_flt(m[4 * i] / sx); x->p[34 + i] = mv_flt(m[4 * i + 1] / sy); x->p[37 + i] = mv_flt(m[4 * i + 2] / sz); }
+        }
+    }
+}
 static int mv_load(uint8_t *d, int n, int level)
 {   /* level = 0: global.stream, only its variables */
     int o, i, pass; const uint8_t *b, *q; int s, l; char nm[64]; if (level) { mv_lvl = d; mv_nlvl = n; }
@@ -778,8 +856,9 @@ static int mv_load(uint8_t *d, int n, int level)
             for (i = 0; (q = mv_set(b, s, hub, 1, i, &l)); i++) {
                 int tag = (int)mv_u32(q + 4), k; M1Obj *v; snprintf(nm, sizeof nm, "%s", (const char *)q + 8);
                 if (tag >= 0x80 && tag < 0x90) { k = tag & 15; v = mv_global(M1_SET, nm); v->base = k == 1 ? M1_BEHAVIOR : k == 2 ? M1_ACTOR : k == 4 ? M1_SOUND : k == 7 ? M1_SPRITE : k == 3 ? M1_CAMERA : M1_MISC; continue; }
-                if (tag > 0 && tag < 16) { static const uint8_t base[16] = {0, M1_BEHAVIOR, M1_ACTOR, M1_CAMERA, M1_SOUND, M1_CAMERA, 0, M1_SPRITE}; v = mv_global(M1_VAR, nm); v->base = base[tag] ? base[tag] : M1_VAR; if (g_mv.trace) mv_log("variable %s kind %d", nm, tag); continue; }
+                if (tag > 0 && tag < 16) { static const uint8_t base[16] = {0, M1_BEHAVIOR, M1_ACTOR, M1_CAMERA, M1_SOUND, M1_CAMERA, 0, M1_SPRITE}; v = mv_global(M1_VAR, nm); v->base = base[tag] ? base[tag] : M1_VAR; if (g_mv.trace) mv_log("variable %s kind %d", nm, tag); goto record; }
                 v = mv_global(M1_VAR, nm); v->base = M1_VAR; v->val = (tag & 0xf0) == 0x10 ? mv_flt(mv_f32(q)) : mv_int((int)mv_u32(q));
+                record: if (!level && v->kind == M1_VAR && v->base == M1_VAR) { for (k = 0; k < g_mv.ngvar; k++) if (g_mv.gvar[k] == v) break; if (k == g_mv.ngvar && g_mv.ngvar < 128) g_mv.gvar[g_mv.ngvar++] = v; }
             }
             for (i = 0; (q = mv_set(b, s, hub, 2, i, &l)); i++) mv_global(M1_MESSAGE, (const char *)q);
             continue;
@@ -795,7 +874,10 @@ static int mv_load(uint8_t *d, int n, int level)
             else if (NAME("CameraData")) {
                 x = mv_global(M1_CAMERA, nm); x->data = b; x->ndata = s; for (i = 0; i < 2; i++) { q = F("CameraData", 2 + 3 * i); if (l >= 12) { x->p[2 + 5 * i] = mv_flt(mv_f32(q)); x->p[3 + 5 * i] = mv_flt(mv_f32(q + 4)); x->p[4 + 5 * i] = mv_flt(mv_f32(q + 8)); } x->p[5 + 5 * i] = mv_int((int)mv_u32(F("CameraData", 3 + 3 * i))); }
                 x->p[11] = mv_flt(mv_f32(F("CameraData", 7))); x->p[12] = mv_int((int)mv_u32(F("CameraData", 8))); }          /* laziness: 0, 1 or -1 */
-            else if (NAME("CFXPartSpray")) { x = mv_global(M1_PARTICLE, nm); x->data = b; x->ndata = s; }
+            else if (mv_has_class(b, s, "CFXPartSpray")) {          /* a particle's name is under CTFBCommand; CFXPartSpray's own key 0 is its (often empty) Set Rate message */
+                const uint8_t *pn = mv_set(b, s, "CTFBCommand", 0, 0, &l); if (!pn || !l || !*pn) pn = mv_set(b, s, "CFXPartSpray", 0, 0, &l);
+                if (pn && l && *pn) { snprintf(nm, sizeof nm, "%s", (const char *)pn); x = mv_global(M1_PARTICLE, nm); mv_load_particle(x, b, s); x->state = 1; mv_add(g_mv.actors, x); }
+            }
             else if (NAME("CProtoActor")) {
                 static const struct { uint8_t p, at, f; } A[] = {{1, 0x0c, 0}, {14, 0, 1}, {16, 0x48, 1}, {17, 0x4c, 1}, {18, 0x10, 0}, {19, 0x50, 1}, {20, 0x74, 1}, {21, 0x54, 1}, {22, 0x58, 1}, {23, 8, 0}, {24, 0x2c, 1}, {25, 4, 0}, {26, 0x30, 1}, {27, 0x34, 1}, {28, 0x3c, 1}, {29, 0x38, 1}, {31, 0x44, 1}, {32, 0x40, 1}, {33, 0x68, 1}, {34, 0x6c, 1}, {35, 0x70, 1}, {36, 0x60, 1}, {37, 0x64, 1}, {38, 0x5c, 1}, {39, 0x1c, 1}, {40, 0x20, 1}, {41, 0x24, 1}, {52, 0x98, 0}};
                 const uint8_t *m, *w; uint32_t fl; x = mv_global(M1_ACTOR, nm); x->data = b; x->ndata = s; x->state = 2; q = mv_set(b, s, "CProtoActor", 1, 0, &l); if (!q || l < 0x10c) continue; w = q + 0x40;
@@ -817,10 +899,14 @@ static int mv_load(uint8_t *d, int n, int level)
         }
     }
     if (level) for (i = 0; i < g_mv.nscripts; i++) mv_bind(g_mv.scripts[i]);
-    if (level) for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *x = g_mv.actors->it[i]; if (x->home || x->proto || !x->data || x->kind != M1_ACTOR || !(x->home = malloc(sizeof *x->home))) continue; memcpy(x->home->pos, x->pos, 12); x->home->face = x->face; x->home->tilt = x->tilt; x->home->roll = x->roll; memcpy(x->home->p, x->p, sizeof x->p); }
+    if (level) for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *x = g_mv.actors->it[i]; if (x->home || x->proto || !x->data || (x->kind != M1_ACTOR && x->kind != M1_PARTICLE) || !(x->home = malloc(sizeof *x->home))) continue; memcpy(x->home->pos, x->pos, 12); x->home->face = x->face; x->home->tilt = x->tilt; x->home->roll = x->roll; memcpy(x->home->p, x->p, sizeof x->p); }
     #undef NAME
     #undef F
     if (level) mv_global(M1_VAR, "Global Placement Removed")->cur = 3, mv_global(M1_VAR, "Level Placement Removed")->cur = 4;
-    if (level) mv_global(M1_VAR, "prompted_to_insert_memcard?")->val = mv_int(1);          /* there is no memory card: "go on without saving", or every save a script asks for (a lost life, a new part of a level) keeps it waiting forever */
+    if (level) {                                                                  /* no memory card: "go on without saving", or every save a script asks for (a lost life, a new part of a level) keeps it waiting forever */
+        M1Obj *p = mv_global(M1_VAR, "prompted_to_insert_memcard?"); p->base = M1_VAR;
+        p->val = mv_int(mvh_save_enabled() ? 0 : 1);
+        mv_memcard_init();
+    }
     return 1;
 }

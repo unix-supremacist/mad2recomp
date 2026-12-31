@@ -33,6 +33,8 @@ static void mvh_camera(M1Obj *c, int in, float t, int out, float u) { static M1O
 static float mvh_camera_value(M1Obj *c, int p) { float l; if (p == 17 || (c && c != cam_is)) return 0; l = cam_t - (now() - cam_t0); if (l < 0) l = 0; return p == 14 ? l : cam_t > 0 ? floorf(100 * (1 - l / cam_t)) : 0; }
 static void mvh_player(M1Obj *a) { (void)a; }
 static void mvh_changed(M1Obj *o, int p) { (void)o; (void)p; }
+static int mvh_save_enabled(void) { return 0; }
+static void mvh_save_write(void) { }
 static int mvh_seen(M1Obj *a, M1Obj *b) { (void)a; (void)b; return 1; }
 /* no world in here: the ground is as high as the nearest thing the level put somewhere (its markers stand on the ground), the target of a walk counts double; no walls */
 static int mvh_own(M1Obj *o) { (void)o; return 0; }

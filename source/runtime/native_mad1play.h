@@ -4,6 +4,7 @@
  * Test: MAD2_MP_KEYS="SECOND:BUTTON ..." (seconds since the scripts began; names of mv_pad), MAD2_MP_AUTO=MS (Lemur Rave: hits every note so long after it appears), MAD2_MP_TRACE=1|2. */
 #ifndef MAD2_NATIVE_MAD1PLAY_H
 #define MAD2_NATIVE_MAD1PLAY_H
+#include <errno.h>
 #include <stdarg.h>
 #include <strings.h>
 #include "native_mad1vm.h"
@@ -32,6 +33,54 @@ static struct {
 } mp;
 static int mp_trace(void) { static int t = -1; if (t < 0) t = getenv("MAD2_MP_TRACE") ? atoi(getenv("MAD2_MP_TRACE")) : 0; return t; }
 static int mad2_load_level(const char *name), mad2_change_level(const char *level), mad2_ml_over(int won);
+/* ---- the first game's save game (memory card) of a story level: the value variables of global.stream, "<MAD2_SAVE_DIR>/first-game.sav" ---- */
+static int mp_story_save(void) { return mp.on && mp.nar > 1 && mad2_ml_story[0] && !strcmp(mp.dir, mad2_ml_story); }
+static int mvh_save_enabled(void) { return mp_story_save(); }
+static const char *mp_story_key(void)
+{   /* "kingofnyplay" -> "kingofny": the level number the scripts read as Current Level */
+    const char *b = strrchr(mad2_ml_story, '/'), *k = strrchr(mad2_ml_story, '\\'); static char key[40]; if (!b || (k && k > b)) b = k; b = b ? b + 1 : mad2_ml_story;
+    snprintf(key, sizeof key, "%s", b); size_t n = strlen(key); if (n > 4 && !strcmp(key + n - 4, "play")) key[n - 4] = 0; return key;
+}
+static int mp_level_no(void)
+{
+    static const struct { const char *k; int n; } L[] = {{"kingofny", 0}, {"escape", 1}, {"street", 2}, {"mutiny", 3}, {"jungle", 4}, {"lemurs", 6}, {"banquet", 7}, {"coming", 8}, {"coming2", 8}, {"beach", 9}, {"rescue", 10}, {"battle", 11}, {"rave", 5}, {"shuffle", 12}};
+    const char *k = mp_story_key(); for (size_t i = 0; i < sizeof L / sizeof *L; i++) if (!strcmp(k, L[i].k)) return L[i].n; return 0;
+}
+static u32 mp_save_crc(const u8 *p, size_t n) { u32 h = 2166136261u; while (n--) h = (h ^ *p++) * 16777619u; return h; }
+static void mvh_save_write(void)
+{   /* tmp + rename: a player losing power while saving keeps the save before it */
+    if (!mp_story_save()) return;
+    char d[1024], path[1200], tmp[1220]; mad2_save_dir(d, sizeof d); snprintf(path, sizeof path, "%s/first-game.sav", d); snprintf(tmp, sizeof tmp, "%s/first-game.sav.tmp", d);
+    u8 b[16384]; size_t o = 8; memcpy(b, "MAD1SAV1", 8); int n = g_mv.ngvar; memcpy(b + o, &n, 4); o += 4;
+    for (int i = 0; i < n; i++) { M1Obj *v = g_mv.gvar[i]; size_t l = strlen(v->name); if (l > 255 || o + l + 6 + 4 > sizeof b) break; b[o++] = (u8)l; memcpy(b + o, v->name, l); o += l;
+        if (v->val.t == 0x10) { b[o++] = 1; float f = v->val.f; memcpy(b + o, &f, 4); } else { b[o++] = 0; int32_t x = v->val.t == 0x20 ? (int32_t)mv_num(v->val) : v->val.i; memcpy(b + o, &x, 4); } o += 4; }
+    u32 crc = mp_save_crc(b, o); memcpy(b + o, &crc, 4); o += 4;
+    FILE *f = fopen(tmp, "wb"); if (!f) { fprintf(stderr, "mad1save: cannot write %s: %s\n", tmp, strerror(errno)); return; }
+    int bad = fwrite(b, 1, o, f) != o; if (!bad) bad = fflush(f) != 0; if (!bad) bad = fsync(fileno(f)) != 0; if (fclose(f) && !bad) bad = 1;
+    if (bad || rename(tmp, path)) { fprintf(stderr, "mad1save: cannot write %s: %s\n", path, strerror(errno)); remove(tmp); return; }
+    if (mp_trace()) fprintf(stderr, "mad1save: wrote %d values to %s\n", n, path);
+}
+static void mp_save_load(void)
+{   /* after global.stream is loaded, before the level is: the restore scripts of the level read the globals */
+    if (!mp_story_save()) return;
+    char d[1024], path[1200]; mad2_save_dir(d, sizeof d); snprintf(path, sizeof path, "%s/first-game.sav", d);
+    FILE *f = fopen(path, "rb"); if (!f) return; static u8 b[65536]; size_t z = fread(b, 1, sizeof b, f); int more = fgetc(f) != EOF; fclose(f);
+    if (more || z < 16 || memcmp(b, "MAD1SAV1", 8) || mp_save_crc(b, z - 4) != mv_u32(b + z - 4)) { fprintf(stderr, "mad1save: ignoring malformed %s\n", path); return; }
+    u32 n = mv_u32(b + 8), o = 12, got = 0; if (n > 256) { fprintf(stderr, "mad1save: ignoring malformed %s\n", path); return; }
+    for (u32 i = 0; i < n; i++) {
+        if (o + 1 > z - 4) { fprintf(stderr, "mad1save: ignoring malformed %s\n", path); return; } size_t l = b[o++]; if (l > 200 || o + l + 5 > z - 4) { fprintf(stderr, "mad1save: ignoring malformed %s\n", path); return; }
+        char nm[201]; memcpy(nm, b + o, l); nm[l] = 0; o += l; u8 type = b[o++]; int32_t iv; float fv; if (type > 1) { fprintf(stderr, "mad1save: ignoring malformed %s\n", path); return; }
+        memcpy(&iv, b + o, 4); memcpy(&fv, b + o, 4); o += 4; M1Obj *v = mv_get(M1_VAR, nm); if (!v || v->base != M1_VAR) continue;
+        v->val = type ? mv_flt(fv) : mv_int(iv); got++;
+    }
+    if (o != z - 4) { fprintf(stderr, "mad1save: ignoring malformed %s\n", path); return; }
+    if (mp_trace() || got) fprintf(stderr, "mad1save: %u values from %s\n", got, path);
+}
+/* The first game's own map kept the live globals in memory: losing the last life or a guard sets lives and checkpoint in them, then opens the map and the
+ * level again; it does not reload the memory card. Here a level always starts from global.stream, so a lost restart keeps these values aside for it. */
+static struct { int pending, n; char name[128][64]; M1Val val[128]; } mp_live;
+static void mp_live_capture(void) { int i; mp_live.pending = 1; mp_live.n = g_mv.ngvar > 128 ? 128 : g_mv.ngvar; for (i = 0; i < mp_live.n; i++) { M1Obj *v = g_mv.gvar[i]; snprintf(mp_live.name[i], sizeof mp_live.name[i], "%s", v->name); mp_live.val[i] = v->val; } }
+static void mp_live_apply(void) { int i, got = 0; M1Obj *lv = NULL, *cp = NULL; for (i = 0; i < mp_live.n; i++) { M1Obj *v = mv_get(M1_VAR, mp_live.name[i]); if (!v || v->base != M1_VAR) continue; v->val = mp_live.val[i]; got++; if (!strcmp(v->name, "ZoosterLives")) lv = v; else if (!strcmp(v->name, "Current_Checkpoint_Index")) cp = v; } if (mp_trace() || got) fprintf(stderr, "mad1save: %d live values of the lost level kept (lives %g, checkpoint %g)\n", got, lv ? mv_num(lv->val) : -1.f, cp ? mv_num(cp->val) : -1.f); }
 /* a level's areas were put together by the launcher (storylevel.go), each has its own shift: mp.org = the one of the area this place is in or nearest to */
 static int mp_at(const float *p)
 {
@@ -210,14 +259,34 @@ static struct mp_look *mp_look_of(M1Obj *o) { int l; const u8 *q = o->data ? o->
 static int mp_shown(uint32_t now) { static uint32_t at; static int on = -1; if (on < 0) on = getenv("MAD2_MP_DRAWN") ? (int)(atof(getenv("MAD2_MP_DRAWN")) * 1000) : 0; if (!on) return 0; if (now >= at + (uint32_t)on) at = now; return now == at; }          /* MAD2_MP_DRAWN=N: every N seconds a line for each figure drawn */
 struct mp_vis { struct mp_look *look; int looked, anim, wasanim; float t, wast, mix, scale[3]; u32 stamp; float x, y, w, h, sx, sy, rot, al; u8 col[3]; int prio, vis; struct mp_vis *up; M1Obj *upo; int stat, known; float at[3], ground; int sk; float sp[3], sg[3], sn[3]; };
 static struct mp_vis *mp_vis(M1Obj *o) { if (!o->host) { struct mp_vis *v = calloc(1, sizeof *v); o->host = v; v->anim = v->wasanim = -1; for (int i = 0; i < 3; i++) v->scale[i] = 1; int l; const u8 *m = o->kind == M1_ACTOR && o->data ? mv_set(o->data, o->ndata, "CSystemCommands", 1, 0, &l) : NULL; if (m && l >= 64) for (int i = 0; i < 3; i++) v->scale[i] = mv_len(mv_f32(m + 16 * i), mv_f32(m + 16 * i + 4), mv_f32(m + 16 * i + 8)); } struct mp_vis *v = o->host; if (!v->looked) { v->looked = 1; v->look = mp_look_of(o); } return v; }
-static struct { double at; int p; } mp_key[256]; static int mp_nkey;
-static void mp_keys(const char *e) { char n[32]; double t; int c = 0, k; while (e && sscanf(e, "%lf:%31s%n", &t, n, &c) == 2) { e += c; for (k = 1; mv_pad[k]; k++) if (!strcmp(mv_pad[k], n) && mp_nkey < 256) mp_key[mp_nkey].at = t, mp_key[mp_nkey++].p = k; } }
+static struct { double at; int p, pad; } mp_key[256]; static int mp_nkey;
+static void mp_key1(const char *n, double at, int pad) { for (int k = 1; mv_pad[k]; k++) if (!strcmp(mv_pad[k], n)) { if (mp_nkey > 250) memmove(mp_key, mp_key + 128, 128 * sizeof *mp_key), mp_nkey -= 128; mp_key[mp_nkey].at = at; mp_key[mp_nkey].p = k; mp_key[mp_nkey].pad = pad; mp_nkey++; return; } }
+static void mp_keys(const char *e, int pad) { char n[32]; double t; int c = 0; while (e && sscanf(e, "%lf:%31s%n", &t, n, &c) == 2) { e += c; mp_key1(n, t, pad); } }
 static void mvh_spawned(M1Obj *o)
 {
-    static int au = -1; static const char *const b[] = {"SP_Note_X", "x", "SP_Note_Circle", "circle", "SP_Note_Triangle", "triangle", "SP_Note_Square", "square"}; if (au < 0) au = getenv("MAD2_MP_AUTO") ? atoi(getenv("MAD2_MP_AUTO")) : 0;
-    if (au && o->proto) for (int i = 0; i < 8; i += 2) if (!strcmp(o->name, b[i])) { char t[40]; if (mp_nkey > 250) memmove(mp_key, mp_key + 128, 128 * sizeof *mp_key), mp_nkey -= 128; snprintf(t, sizeof t, "%.3f:%s", (g_mv.now + au) * .001, b[i + 1]); mp_keys(t); }
+    static int au = -1, au2 = -1; static const char *const b[] = {"SP_Note_X", "x", "SP_Note_Circle", "circle", "SP_Note_Triangle", "triangle", "SP_Note_Square", "square"};
+    if (au < 0) { au = getenv("MAD2_MP_AUTO") ? atoi(getenv("MAD2_MP_AUTO")) : 0; au2 = getenv("MAD2_MP_AUTO2") ? atoi(getenv("MAD2_MP_AUTO2")) : 0; }
+    int p2 = o->owner && !strcmp(o->owner->name, "Note_Player2"), wait = p2 ? au2 : au;
+    if (wait && o->proto) for (int i = 0; i < 8; i += 2) if (!strcmp(o->name, b[i])) mp_key1(b[i + 1], (g_mv.now + wait) * .001, p2 ? 2 : 1);
 }
-static void mp_unfriend(M1Obj *o); static void mvh_removed(M1Obj *o) { mp_unfriend(o); free(o->host); o->host = NULL; }
+static void mp_unfriend(M1Obj *o); static void mp_psys_free(void *p);
+static void mvh_removed(M1Obj *o) { mp_unfriend(o); if (o->kind == M1_PARTICLE) mp_psys_free(o->host); else free(o->host); o->host = NULL; }
+/* ---- particles of the first game: CFXPartSpray systems, drawn as camera-facing quads ---- */
+struct mp_ptc { float p[3], dir[3], vy, sp0, sp1, age, life, dragmul, sz0, sz1, g0, g1, d0, d1; uint8_t c0[4], c1[4]; };
+struct mp_psys { M1Obj *o; struct mp_ptc *pt; int n, cap, maxp, activ; float emit; char tex[32]; struct mp_tex *tp; };
+static void mp_psys_free(void *p) { struct mp_psys *s = p; if (s) { free(s->pt); free(s); } }
+static struct mp_psys *mp_psys_of(M1Obj *o)
+{
+    struct mp_psys *s = o->host; if (s) return s;
+    s = calloc(1, sizeof *s); o->host = s; s->o = o; int l; const uint8_t *q; uint32_t u; s->maxp = 50;
+    if (o->data) {
+        if ((q = mv_set(o->data, o->ndata, "CFXPartSpray", 13, 0, &l)) && l >= 4) { u = mv_u32(q); s->maxp = u > 200 ? 200 : (int)u; }
+        if ((q = mv_set(o->data, o->ndata, "CFXPartSpray", 21, 0, &l)) && l > 0) { size_t z = strnlen((const char *)q, (size_t)l); if (z > 31) z = 31; memcpy(s->tex, q, z); s->tex[z] = 0; }
+    }
+    if (s->maxp < 1) s->maxp = 1; s->tp = s->tex[0] ? mp_t(s->tex) : NULL; return s;
+}
+static uint32_t mp_prng = 0x9e3779b9u;
+static float mp_rnd(void) { uint32_t x = mp_prng; x ^= x << 13; x ^= x >> 17; x ^= x << 5; mp_prng = x; return (x & 0xffffffu) / 16777216.f; }
 static struct mp_snd *mp_sound(M1Obj *o) { int l; const u8 *q; struct mp_snd *s; if (!o || o->kind != M1_SOUND || !o->data) return NULL; q = mv_set(o->data, o->ndata, "CTFBSound", 1, 0, &l); s = q ? mp_s((const char *)q) : NULL; if (!s) s = mp_s(o->name); if (s && mp_page && !strncasecmp(o->name, "Rave_Music_0", 12)) { char b[32]; snprintf(b, sizeof b, "Mad2_Music_0%c", o->name[12]); struct mp_snd *m = mp_s(b); if (m) return m; } return s; }
 static const s16 *mp_pcm(struct mp_snd *s)
 {   /* unpacked when it is needed: 16 bit, one channel */
@@ -258,7 +327,7 @@ static float mvh_sound_time(M1Obj *o, int left)
     double len = (double)s->len / s->rate, by = (g_mv.now - o->animt) * .001; if (by >= len) return 0; if (p < 0 || fabs(p - by) > 1 || getenv("MAD2_MP_CLOCK")) p = by; return p < 0 ? 0 : (float)(left ? len - p : p);
 }
 static uint32_t mvh_anim_ms(M1Obj *o, int id) { struct mp_look *l = mp_vis(o)->look; float r = mv_num(o->p[30]); return l && id > 0 && id <= 80 && l->a[id - 1] ? (uint32_t)(l->a[id - 1]->len * 1000 / (r > .01f ? r : 1)) : 0; }
-static u16 mp_bits; static float mp_stick[4];
+static u16 mp_bits, mp_pbits[4]; static float mp_stick[4], mp_pstick[4][4];
 static M1Val *mp_own(M1Obj *o, const char *n) { if (o && o->script && o->loc) for (int i = 0; i < o->script->nloc; i++) if (o->loc[i] && !strcasecmp(o->loc[i]->name, n)) return &o->loc[i]->val; return NULL; }
 static M1Obj *mp_ownref(M1Obj *o, const char *n) { if (o && o->script && o->loc) for (int i = 0; i < o->script->nloc; i++) if (o->loc[i] && !strcasecmp(o->loc[i]->name, n)) return o->loc[i]->ref; return NULL; }
 static float mp_ownnum(M1Obj *o, const char *n) { M1Val *v = mp_own(o, n); return v ? mv_num(*v) : 0; }
@@ -288,6 +357,36 @@ static void mp_angler(void)
     if (stop) over = (over + 1) % 7;          /* things are held up high: thrown further and further over them */
     if (stop) { fprintf(stderr, "angler %.1f: pulls in, %s, nearest fish kind %d at %.1f ft\n", now, stop == 1 ? "something hangs on it" : stop == 2 ? "a bite" : "nobody came", who ? (int)mp_ownnum(who, "MyFishType") + 1 : 0, near_ / 12); st = 0; t = now + 2.5; mp_bait = 0; }
 }
+static void mp_savetest(void)
+{   /* test, MAD2_MP_SAVE_AT=5: from that second of the script on, once: SaveGame_Master is asked to save as a checkpoint does */
+    static const char *e; static int known, done; static double t;
+    if (!known) { known = 1; e = getenv("MAD2_MP_SAVE_AT"); if (e) t = atof(e); }
+    if (!e || done || g_mv.now * .001f < t) return;
+    M1Obj *sg = mv_get(M1_ACTOR, "SaveGame_Master"); M1Val *v = mp_own(sg, "MEMCARD Auto Save Kickoff");
+    if (!v) return;
+    *v = mv_int(1); done = 1; fprintf(stderr, "mad1play: test, save requested at %.3f\n", g_mv.now * .001f);
+}
+static void mp_losttest(void)
+{   /* test, MAD2_MP_LOST_AT=5: from that second on, once: the loss of the last life as the player scripts ask for it (back to the map, same level again) */
+    static const char *e; static int known, done; static double t;
+    if (!known) { known = 1; e = getenv("MAD2_MP_LOST_AT"); if (e) t = atof(e); }
+    if (!e || done || mad2_game_clock < t) return;
+    M1Obj *v; done = 1; v = mv_get(M1_VAR, "ZoosterLives"); if (v) v->val = mv_int(5);
+    v = mv_get(M1_VAR, "Current_Checkpoint_Index"); if (v) v->val = mv_int(0);
+    v = mv_get(M1_VAR, "Next Level Auto Load"); if (v) v->val = mv_int(14);
+    fprintf(stderr, "mad1play: test, last life lost at %.3f\n", mad2_game_clock);
+}
+static void mp_wontest(void)
+{   /* test, MAD2_MP_WON_AT=5: from that second on, once: the end of the level as its end script asks for it */
+    static const char *e; static int known, done; static double t;
+    if (!known) { known = 1; e = getenv("MAD2_MP_WON_AT"); if (e) t = atof(e); }
+    if (!e || done || mad2_game_clock < t) return;
+    M1Obj *v; done = 1; int cur = mp_level_no(), fu = cur + 1;
+    v = mv_get(M1_VAR, "furthest_level_unlocked"); if (v) v->val = mv_flt((float)fu);
+    v = mv_get(M1_VAR, "new_level_just_unlocked?"); if (v) v->val = mv_int(1);
+    v = mv_get(M1_VAR, "Next Level Auto Load"); if (v) v->val = mv_int(14);
+    fprintf(stderr, "mad1play: test, level won at %.3f\n", mad2_game_clock);
+}
 static void mp_later(void)
 {   /* test, MAD2_MP_VARS="name=value@55": from that second of the script on, once */
     static u32 did, was; int i = 0; u32 now = g_mv.now; if (now < was) did = 0; was = now;
@@ -312,15 +411,30 @@ static void mp_pilot(void)
     if (!b) return; float t = best / 1800, x = b->pos[0] + b->p[7].v[0] * t - me->pos[0], z = b->pos[2] + b->p[7].v[2] * t - me->pos[2], h = mv_wrap(atan2f(x, z) * 57.29578f - me->face), y = b->pos[1] - me->pos[1];
     mp_ace = 1; mp_acex = fabsf(h) < 2 ? 0 : h > 0 ? 1 : -1; mp_acey = y > 60 ? -1 : y < -60 ? 1 : 0; if (now > tl) { tl = now + 3; fprintf(stderr, "ace %.1f: %s %.0f ft away, %.0f degrees aside, %.0f ft higher; %d enemies about\n", now, b->name, best / 12, h, y / 12, d); }
 }
+static int mp_two(void) { M1Obj *g = mv_get(M1_VAR, "GameTwoPlayer"); return g && (int)mv_num(g->val) != 0; }
 static float mvh_button(int pad, int p)
 {
     if (mp_roar && pad == 1 && p == 4) return 1;
     if (mp_ace && pad == 1) switch (p) { case 2: case 3: break; case 4: return 1; case 15: return mp_acex < 0 ? 100 : 0; case 16: return mp_acex > 0 ? 100 : 0; case 17: return mp_acey > 0 ? 100 : 0; case 18: return mp_acey < 0 ? 100 : 0; }
     if (p == 1 && pad == 1 && mp_bait) return 1;
-    static const u16 bit[15] = {0, 0x2000, 0x8000, 0x1000, 0x4000, 0x20, 0 /* start: Mad2's own pause */, 0x100, 0x200, 0, 0, 4, 8, 1, 2}; if (p == 27) return pad == 1; if (pad != 1) return 0;
-    for (int i = 0; i < mp_nkey; i++) if (mp_key[i].p == p && g_mv.now * .001 >= mp_key[i].at && g_mv.now * .001 < mp_key[i].at + .12) return p > 14 ? 100 : 1;
-    if (p > 0 && p < 15) return mp_bits & bit[p] ? 1 : 0;
-    float x = mp_stick[0], y = mp_stick[1]; switch (p) { case 15: return x < 0 ? -x * 100 : 0; case 16: return x > 0 ? x * 100 : 0; case 17: return y > 0 ? y * 100 : 0; case 18: return y < 0 ? -y * 100 : 0; case 23: return atan2f(x, y) * 57.29578f; case 24: return sqrtf(x * x + y * y); case 25: return atan2f(mp_stick[2], mp_stick[3]) * 57.29578f; case 26: return sqrtf(mp_stick[2] * mp_stick[2] + mp_stick[3] * mp_stick[3]); } return 0;
+    if (p == 27) {          /* connected: keyboard / first pad always, 2..4 with a real controller each or a test script */
+        if (pad == 1) return 1;
+        if (pad >= 2 && pad <= 4) { static const char *const PS[4] = {"MAD2_PAD_SCRIPT", "MAD2_PAD_SCRIPT2", "MAD2_PAD_SCRIPT3", "MAD2_PAD_SCRIPT4"}; if (getenv(PS[pad - 1])) return 1; return pad <= mad2_xi_pad_count ? 1 : 0; }
+        return 0;
+    }
+    if (pad < 1 || pad > 4) return 0;
+    for (int i = 0; i < mp_nkey; i++) if (mp_key[i].pad == pad && mp_key[i].p == p && g_mv.now * .001 >= mp_key[i].at && g_mv.now * .001 < mp_key[i].at + .12) return p > 14 ? 100 : 1;
+    static const u16 bit[15] = {0, 0x2000, 0x8000, 0x1000, 0x4000, 0x20, 0 /* start: Mad2's own pause for player 1 */, 0x100, 0x200, 0, 0, 4, 8, 1, 2};
+    if (p > 0 && p < 15) {
+        u16 b = pad == 1 ? (mp_two() ? mp_pbits[0] : (mp_pbits[0] | mp_pbits[1] | mp_pbits[2] | mp_pbits[3])) : mp_pbits[pad - 1];
+        if (p == 6) return pad > 1 && (b & 0x10) ? 1 : 0;
+        return b & bit[p] ? 1 : 0;
+    }
+    float x, y, rx = 0, ry = 0;
+    if (pad == 1 && !mp_two()) { x = mp_stick[0]; y = mp_stick[1]; rx = mp_stick[2]; ry = mp_stick[3]; }
+    else if (pad == 1) { x = mp_pstick[0][0]; y = mp_pstick[0][1]; rx = mp_pstick[0][2]; }
+    else { x = mp_pstick[pad - 1][0]; y = mp_pstick[pad - 1][1]; rx = mp_pstick[pad - 1][2]; }
+    switch (p) { case 15: return x < 0 ? -x * 100 : 0; case 16: return x > 0 ? x * 100 : 0; case 17: return y > 0 ? y * 100 : 0; case 18: return y < 0 ? -y * 100 : 0; case 23: return atan2f(x, y) * 57.29578f; case 24: return sqrtf(x * x + y * y); case 25: return atan2f(rx, ry) * 57.29578f; case 26: return sqrtf(rx * rx + ry * ry); } return 0;
 }
 /* A change of the camera (rules: 0x41d4c0, 0x41e260, 0x420810 of the original): in = 0 glide, 1 fade in, 2 iris in, for so many seconds; then out = 0 stay, 1 fade out, 2 iris out. Every "use camera"
  * starts it anew. "time left" counts both parts; after a fade out it stays black until the next change. The scripts wait for this, e.g. a warp for its iris. */
@@ -335,6 +449,7 @@ static float mvh_camera_value(M1Obj *c, int p) { if (p == 17) return mv_wrap(mp_
 static void mvh_player(M1Obj *a) { (void)a; }
 static void mvh_changed(M1Obj *o, int p)
 {
+    if (o->kind == M1_PARTICLE) { if (p == -1 && o->host) { struct mp_psys *s = o->host; s->n = 0; s->emit = 0; s->activ = 0; } return; }
     if (o->kind != M1_CAMERA || p != 17 || (mp.camera && o != mp.camera)) return;
     M1Obj *w = mp.own; float to = mv_num(o->p[17]), d;
     if (w && (int)mv_num(w->p[18]) == 1 && w->p[7].t == 0x50 && mv_len(w->p[7].v[0], 0, w->p[7].v[2]) > 180) {          /* on a slide the scripts take the heading from a helper that runs after the player to show where it goes; here that one gets lost on the banks, so it is the way the player really goes, 3 degrees a tick */
@@ -602,13 +717,95 @@ static void mvh_hooks(M1Obj *o)
     mp_matrix(o, W, 0); mp_joints(v, G); n = v->look->m->nj; mp_at(o->pos);
     for (i = 0; i < w->nit; i++) { M1Obj *p = w->it[i]; int j = (int)mv_u32(p->hook + 16); mp_hook(p->hook, L); if (j >= 0 && j < n) mp_mul(L, L, G[j]); mp_mul(L, L, W); for (k = 0; k < 3; k++) p->pos[k] = (L[9 + k] - mp.org[k]) / mp.scale; p->face = mv_wrap(atan2f(L[6], L[8]) * 57.29578f); }
 }
+/* ---- particle systems: emit, move, fade; the emitters are the CFXPartSpray objects of the scripts ---- */
+static void mp_pemit(M1Obj *o, struct mp_psys *s)
+{
+    if (s->n >= s->maxp) return;
+    if (s->n >= s->cap) { int nc = s->cap ? s->cap * 2 : 24; if (nc > s->maxp) nc = s->maxp; struct mp_ptc *np = realloc(s->pt, (size_t)nc * sizeof *np); if (!np) return; s->pt = np; s->cap = nc; }
+    struct mp_ptc *q = &s->pt[s->n++]; memset(q, 0, sizeof *q);
+    M1Val *c0 = &o->p[12], *cs = &o->p[13], *c1 = &o->p[20], *es = &o->p[21], *z0 = &o->p[14], *zs = &o->p[15], *z1 = &o->p[22], *zes = &o->p[23];
+    int k; for (k = 0; k < 4; k++) {
+        int b = c0->t == 0x20 ? c0->c[k] : 255, sp = cs->t == 0x20 ? cs->c[k] : 0, v = b + (int)lroundf((mp_rnd() * 2 - 1) * sp); q->c0[k] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+        b = c1->t == 0x20 ? c1->c[k] : 255; sp = es->t == 0x20 ? es->c[k] : 0; v = b + (int)lroundf((mp_rnd() * 2 - 1) * sp); q->c1[k] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+    }
+    float sz = mv_num(*z0) + (mp_rnd() * 2 - 1) * mv_num(*zs) * .5f; if (sz < 0) sz = 0; q->sz0 = sz;
+    sz = mv_num(*z1) + (mp_rnd() * 2 - 1) * mv_num(*zes) * .5f; if (sz < 0) sz = 0; q->sz1 = sz;
+    q->g0 = mv_num(o->p[10]); q->g1 = mv_num(o->p[18]); q->d0 = mv_num(o->p[11]); q->d1 = mv_num(o->p[19]);
+    q->life = mv_num(o->p[3]) + (mp_rnd() * 2 - 1) * mv_num(o->p[4]) * .5f; if (q->life < .02f) q->life = .02f; if (q->life > 20) q->life = 20;
+    q->sp0 = mv_num(o->p[8]) + (mp_rnd() * 2 - 1) * mv_num(o->p[9]) * .5f; if (q->sp0 < 0) q->sp0 = 0;
+    q->sp1 = mv_num(o->p[16]) + (mp_rnd() * 2 - 1) * mv_num(o->p[17]) * .5f; if (q->sp1 < 0) q->sp1 = 0;
+    {   /* the emitter's own axes: local Y is the way it emits, angle x turns around local Z and angle y around local X */
+        float ax = (mp_rnd() * 2 - 1) * mv_num(o->p[27]) * .5f * .01745329f, ay = (mp_rnd() * 2 - 1) * mv_num(o->p[28]) * .5f * .01745329f;
+        float ca = cosf(ax), sa = sinf(ax), cb = cosf(ay), sb = sinf(ay), lx = -sa, ly = ca * cb, lz = ca * sb;
+        for (k = 0; k < 3; k++) q->dir[k] = mv_num(o->p[31 + k]) * lx + mv_num(o->p[34 + k]) * ly + mv_num(o->p[37 + k]) * lz;
+        float dl = mv_len(q->dir[0], q->dir[1], q->dir[2]); if (dl > .001f) for (k = 0; k < 3; k++) q->dir[k] /= dl;
+        { float jx = mv_num(o->p[24]) * (mp_rnd() * 2 - 1), jy = mv_num(o->p[25]) * (mp_rnd() * 2 - 1), jz = mv_num(o->p[26]) * (mp_rnd() * 2 - 1);
+          for (k = 0; k < 3; k++) q->p[k] = o->pos[k] + mv_num(o->p[31 + k]) * jx + mv_num(o->p[34 + k]) * jy + mv_num(o->p[37 + k]) * jz; }
+    }
+    q->dragmul = 1; q->vy = 0; s->activ = 1;
+}
+static void mp_pupdate(float dt)
+{
+    if (!g_mv.actors || dt <= 0) return; int i, j; M1Obj *o;
+    for (i = 0; i < g_mv.actors->nit; i++) {
+        o = g_mv.actors->it[i]; if (o->kind != M1_PARTICLE || o->state != 1 || !o->data) continue;
+        struct mp_psys *s = mp_psys_of(o); int active = 1;
+        float act = mv_num(o->p[6]), deact = mv_num(o->p[7]);
+        if (act > 0) { float best = 1e30f, lim = act + (s->activ ? deact : 0); if (lim < 0) lim = 0; for (j = 0; g_mv.players && j < g_mv.players->nit; j++) { float d = mv_dist(g_mv.players->it[j]->pos, o->pos); if (d < best) best = d; } active = best <= lim * 12.f; }
+        else if (deact > 0) active = 0;
+        s->activ = active;
+        float rate = mv_num(o->p[1]), spread = mv_num(o->p[2]); if (rate < 0) rate = 0; if (spread < 0) spread = 0;
+        if (active && rate > 0) {
+            s->emit += (rate + spread * (mp_rnd() * .5f)) * 60.f * dt; if (s->emit > 32) s->emit = 32;
+            while (s->emit >= 1.f && s->n < s->maxp) { s->emit -= 1.f; mp_pemit(o, s); }
+        } else if (s->emit > 1) s->emit = 1;
+        for (j = 0; j < s->n; ) {
+            struct mp_ptc *q = &s->pt[j]; q->age += dt; if (q->age >= q->life) { s->pt[j] = s->pt[--s->n]; continue; }
+            float t = q->age / q->life, g = q->g0 + (q->g1 - q->g0) * t, dr = q->d0 + (q->d1 - q->d0) * t; if (dr < 0) dr = 0;
+            q->vy -= g * dt / mp.scale; q->dragmul *= expf(-dr * dt);
+            float sp = (q->sp0 + (q->sp1 - q->sp0) * t) * q->dragmul, vy = q->vy * q->dragmul;
+            for (int k = 0; k < 3; k++) q->p[k] += q->dir[k] * sp * dt; q->p[1] += vy * dt; j++;
+        }
+    }
+}
+static void mp_pdraw(u32 dev)
+{
+    if (!mp.have_vp || !g_mv.actors) return;
+    static struct mp_v pv[4 * 200]; static u16 pi[6 * 200]; float f[3] = {mp.look[0] - mp.eye[0], mp.look[1] - mp.eye[1], mp.look[2] - mp.eye[2]}, fl = mv_len(f[0], f[1], f[2]);
+    if (fl < 1e-5f) f[0] = 0, f[1] = 0, f[2] = 1, fl = 1; for (int k = 0; k < 3; k++) f[k] /= fl;
+    float r[3] = {f[2], 0, -f[0]}, rl = mv_len(r[0], r[1], r[2]); if (rl < 1e-5f) r[0] = 1, r[1] = r[2] = 0, rl = 1; for (int k = 0; k < 3; k++) r[k] /= rl;
+    float u[3] = {f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]}; float ul = mv_len(u[0], u[1], u[2]); if (ul > 1e-5f) for (int k = 0; k < 3; k++) u[k] /= ul;
+    int i, j, n; M1Obj *o; MP_RS(14, 0);
+    for (i = 0; i < g_mv.actors->nit; i++) {
+        o = g_mv.actors->it[i]; if (o->kind != M1_PARTICLE || o->state != 1 || !o->data) continue; struct mp_psys *s = o->host; if (!s || !s->n || !s->activ) continue;
+        if (!s->tp && s->tex[0]) { s->tp = mp_t(s->tex); }
+        u32 x = s->tp ? mp_texture(dev, s->tp) : 0; mp_at(o->pos);
+        for (j = 0, n = 0; j < s->n && n < 200; j++) {
+            struct mp_ptc *q = &s->pt[j]; float t = q->age / q->life, sz = q->sz0 + (q->sz1 - q->sz0) * t; if (sz <= 0) continue;
+            float hs = sz * mp.scale * .5f; if (hs < .001f) hs = .001f; if (hs > 20) hs = 20;
+            int a = (int)lroundf(q->c0[3] + (q->c1[3] - q->c0[3]) * t); if (a <= 0) continue;
+            int cr = (int)lroundf(q->c0[0] + (q->c1[0] - q->c0[0]) * t), cg = (int)lroundf(q->c0[1] + (q->c1[1] - q->c0[1]) * t), cb = (int)lroundf(q->c0[2] + (q->c1[2] - q->c0[2]) * t);
+            u32 col = (u32)(a > 255 ? 255 : a) << 24 | (u32)(cr < 0 ? 0 : cr > 255 ? 255 : cr) << 16 | (u32)(cg < 0 ? 0 : cg > 255 ? 255 : cg) << 8 | (u32)(cb < 0 ? 0 : cb > 255 ? 255 : cb);
+            float c[3] = {q->p[0] * mp.scale + mp.org[0], q->p[1] * mp.scale + mp.org[1], q->p[2] * mp.scale + mp.org[2]};
+            float rx = r[0] * hs, ry = r[1] * hs, rz = r[2] * hs, ux = u[0] * hs, uy = u[1] * hs, uz = u[2] * hs; struct mp_v *v = pv + 4 * n;
+            static const float O[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}}; static const float U[4][2] = {{0, 1}, {1, 1}, {0, 0}, {1, 0}};
+            for (int z = 0; z < 4; z++) { v[z].p[0] = c[0] + rx * O[z][0] + ux * O[z][1]; v[z].p[1] = c[1] + ry * O[z][0] + uy * O[z][1]; v[z].p[2] = c[2] + rz * O[z][0] + uz * O[z][1]; v[z].c = col; v[z].uv[0] = U[z][0]; v[z].uv[1] = U[z][1]; }
+            n++;
+        }
+        if (!n) continue;
+        for (j = 0; j < n; j++) { u16 b = (u16)(4 * j); pi[6 * j] = b; pi[6 * j + 1] = b + 1; pi[6 * j + 2] = b + 2; pi[6 * j + 3] = b + 1; pi[6 * j + 4] = b + 3; pi[6 * j + 5] = b + 2; }
+        GFX3(dev, 65, 0, x); GFX4(dev, 67, 0, 1, x ? 4 : 3); GFX4(dev, 67, 0, 2, x ? 2 : 0); GFX4(dev, 67, 0, 4, x ? 4 : 3); GFX4(dev, 67, 0, 5, x ? 2 : 0);
+        gfx_call(dev, 84, 9, 4, 0, (u32)(4 * n), (u32)(2 * n), GP(pi), 101, GP(pv), sizeof *pv);
+    }
+    MP_RS(14, 1);
+}
 static void mp_world(u32 dev)
 {   /* the first game's figures, in this game's world picture and depth */
     static const float I[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; if (!mp.have_vp || !mp_begin(dev)) return; int i, k, pass; GFX2(dev, 87, 0); GFX2(dev, 89, 0x142); GFX3(dev, 44, 256, GP(I)); GFX3(dev, 44, 2, GP(I)); GFX3(dev, 44, 3, GP(mp.vp)); MP_RS(7, 1); MP_RS(14, 1); MP_RS(23, 4); mp_shades = 0;
     for (i = 0; i < g_mv.actors->nit; i++) {
-        M1Obj *o = g_mv.actors->it[i]; if (mp.nar < 2 && mp_trace() > 0 && o->state >= 2 && !o->proto && o->stale == 0 && mv_num(o->p[11]) <= 0 && mv_num(o->p[12]) > 0 && mp_vis(o)->look && mp_vis(o)->look->m && !o->host2) { o->host2 = 1; fprintf(stderr, "mad1play %.1f hidden now: %s (%s)\n", g_mv.now * .001f, o->name, mp_vis(o)->look->m->name); }
+        M1Obj *o = g_mv.actors->it[i]; if (o->kind != M1_ACTOR) continue; if (mp.nar < 2 && mp_trace() > 0 && o->state >= 2 && !o->proto && o->stale == 0 && mv_num(o->p[11]) <= 0 && mv_num(o->p[12]) > 0 && mp_vis(o)->look && mp_vis(o)->look->m && !o->host2) { o->host2 = 1; fprintf(stderr, "mad1play %.1f hidden now: %s (%s)\n", g_mv.now * .001f, o->name, mp_vis(o)->look->m->name); }
         if (mp_trace() > 0 && !o->proto && (!strcmp(o->name, "Marty Actor") || !strcmp(o->name, "Alex Actor") || (mp_vis(o)->look && mp_vis(o)->look->m && !strcmp(mp_vis(o)->look->m->name, "marty.dff")))) { static double t[512]; int z = i & 511; if (mad2_game_clock > t[z] + 3) { t[z] = mad2_game_clock; struct mp_vis *v = mp_vis(o); fprintf(stderr, "mad1play %.1f figure %s: state %d, stale %d, see %.0f %.0f, model %s, animation %d, at %.0f %.0f %.0f, colour %d\n", g_mv.now * .001f, o->name, o->state, o->stale, mv_num(o->p[11]), mv_num(o->p[12]), v->look ? v->look->m ? v->look->m->name : "without file" : "none", v->anim, o->pos[0], o->pos[1], o->pos[2], o->p[55].c[3]); } }
-        if (o->kind != M1_ACTOR || (o->state >= 2 && (o->proto || !(o->stale == 0 && mv_num(o->p[11]) > 0))) || mp_gone(o)) continue; struct mp_vis *v = mp_vis(o); if (!v->look || !v->look->m) continue;
+        if ((o->state >= 2 && (o->proto || !(o->stale == 0 && mv_num(o->p[11]) > 0))) || mp_gone(o)) continue; struct mp_vis *v = mp_vis(o); if (!v->look || !v->look->m) continue;
         float W[12]; mp_matrix(o, W, 0); if ((o == mp.own && !mp_figure()) || (mp_our[0].comb && o == mp_our[0].o)) continue; for (k = 1; k < 5 && !(mp_our[k].comb && mp_our[k].o == o); k++); if (k < 5) continue;          /* this game's own figure is there instead */
         float w = W[9] * mp.vp[3] + W[10] * mp.vp[7] + W[11] * mp.vp[11] + mp.vp[15]; if (w < -8 || w > 400) continue;
         if (!v->look->m->vb) mp_pack(v->look->m); float R = 0; for (k = 0; k < 3; k++) { float q = sqrtf(W[3 * k] * W[3 * k] + W[3 * k + 1] * W[3 * k + 1] + W[3 * k + 2] * W[3 * k + 2]); if (q > R) R = q; } R = R * v->look->m->reach * 1.8f + .5f;          /* another pose may reach further than those drawn so far */
@@ -617,6 +814,7 @@ static void mp_world(u32 dev)
         mp_skin(v, W, o->p[55].c, o->p[55].c[3] / 255.f, 1); for (pass = 0; pass < 2; pass++) mp_parts(dev, v->look->m, pass); mp_shade(dev, o, v, v->look->m, W + 9, w);
     }
     for (i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->kind == M1_ACTOR && o->state < 2 && mv_num(o->p[46]) && !mp_gone(o)) mp_cone(dev, o); }
+    mp_pdraw(dev);
     GFX1(mp.blk, 5);
 }
 /* ---- pictures and letters: 640 x 480, hung on each other ---- */
@@ -728,6 +926,7 @@ static void mp_free(void)
 {   /* what the level before had: its files (42 MB for Lemur Rave), unpacked sounds, pictures of the graphics card, sorted points. Nothing of it runs any more: a new level is being opened */
     int i, k; pthread_mutex_lock(&sb_mu); for (i = 0; i < mp.ns; i++) if (mp.s[i].pcm) { for (k = 0; k < 12; k++) if (sb_v[k].d == mp.s[i].pcm) sb_v[k].d = NULL; free(mp.s[i].pcm); } pthread_mutex_unlock(&sb_mu);
     for (i = 0; i < mp.nt; i++) if (mp.t[i].tex) GFX1(mp.t[i].tex, 2);
+    for (i = 0; i < 4096; i++) for (M1Obj *o = g_mv.hash[i]; o; o = o->next) if (o->kind == M1_PARTICLE && o->host) { mp_psys_free(o->host); o->host = NULL; }
     for (i = 0; i < mp.nm; i++) { free(mp.m[i].vb); free(mp.m[i].vn); free(mp.m[i].own[0]); free(mp.m[i].own[1]); }
     for (i = 0; i < 3; i++) { free(mp_file[i]); mp_file[i] = NULL; }
 }
@@ -746,16 +945,24 @@ static void mp_crouch(M1Obj *o)
 }
 static void mp_open(const char *dir, const float *v, int n)
 {   /* v = the lines "V" of the area file: shift, scale, box in the first game's units */
-    memset(mp_song, 0, sizeof mp_song); mp_free(); memset(&mp, 0, sizeof mp); mad2_mp_fov = 0; if (n < 1 || !(v[3] > 0)) return; memcpy(mp.area, v, n * sizeof mp.area[0]); mp.nar = n; memcpy(mp.org, v, 12); mp.scale = v[3]; mad2_sb_level = 1; snprintf(mp.dir, sizeof mp.dir, "%s", dir); mp.on = 1; { static u32 no; mp.serial = ++no; } { char b[1200]; snprintf(b, sizeof b, "%s/Waterhole.area", dir); mp_solid_open(b); }
+    mad2_m1_pads = 0; memset(mp_song, 0, sizeof mp_song); mp_free(); memset(&mp, 0, sizeof mp); mad2_mp_fov = 0; if (n < 1 || !(v[3] > 0)) return; memcpy(mp.area, v, n * sizeof mp.area[0]); mp.nar = n; memcpy(mp.org, v, 12); mp.scale = v[3]; mad2_sb_level = 1; snprintf(mp.dir, sizeof mp.dir, "%s", dir); mp.on = 1; { static u32 no; mp.serial = ++no; } { char b[1200]; snprintf(b, sizeof b, "%s/Waterhole.area", dir); mp_solid_open(b); }
 }
 static void mp_start(void)
 {
     u8 *k, *g, *t; u32 n, m, ng; mp.run = -1; mp_file[0] = k = mp_read(mp.dir, "Waterhole.kit", &n); mp_file[1] = t = mp_read(mp.dir, "Waterhole.stream", &m); mp_file[2] = g = mp_read(mp.dir, "global.stream", &ng); if (!k || !t || !mp_kit(k, n)) { fprintf(stderr, "mad1play: no kit in %s\n", mp.dir); return; }
     memset(&mp_safe, 0, sizeof mp_safe); mp_sw = 0; mp_swno = 0; mp_ff = 0; mp_scene = 0; if (mp.nar > 1) mp_switch(-1);
-    memset(&g_mv, 0, sizeof g_mv); g_mvnf = 0; g_mv.trace = mp_trace(); mp.stream = t; mp.kit = k; if (g) mv_load(g, (int)ng, 0); g_mv.nfile = (int)m; if (!mv_load(t, (int)m, 1)) return; { int page = mp_page; mp_page = 0; mp_songpage(page); }
+    memset(&g_mv, 0, sizeof g_mv); g_mvnf = 0; g_mv.trace = mp_trace(); mp.stream = t; mp.kit = k; if (g) { mv_load(g, (int)ng, 0); if (mp_live.pending) mp_live_apply(); else mp_save_load(); } mp_live.pending = 0;
+    if (mp_story_save()) {
+        int cur = mp_level_no(); M1Obj *cl = mv_global(M1_VAR, "Current Level"), *fu = mv_global(M1_VAR, "furthest_level_unlocked");
+        cl->base = M1_VAR; cl->val = mv_int(cur);
+        fu->base = M1_VAR; if ((int)mv_num(fu->val) < cur) fu->val = mv_int(cur);          /* a level chosen directly in the launcher counts as reached */
+        if (mp_trace()) fprintf(stderr, "mad1save: story level %s is Current Level %d\n", mp_story_key(), cur);
+    }
+    g_mv.nfile = (int)m; if (!mv_load(t, (int)m, 1)) return; { int page = mp_page; mp_page = 0; mp_songpage(page); }
     for (int i = 1; i < 4; i++) { char b[40]; snprintf(b, sizeof b, "player_has_rave_song_%d?", i); M1Obj *o = mv_get(M1_VAR, b); if (o) o->val = mv_int(1); }          /* the first game's shop sold these three songs; there is none here */
-    mp.run = 1; mp.last = mad2_game_clock; mp.was = 0xffff; mp_nkey = 0; mp_keys(getenv("MAD2_MP_KEYS")); for (const char *e = getenv("MAD2_MP_VARS"); e && *e; ) { char n[64]; float f; int c = 0; if (sscanf(e, "%63[^=]=%f%n", n, &f, &c) != 2) break; if (e[c] == '@') { e += c + strcspn(e + c, ";"); if (*e) e++; continue; } M1Obj *o = mv_get(M1_VAR, n); if (o) o->val = mv_flt(f); else fprintf(stderr, "mad1play: no variable <%s>\n", n); e += c; if (*e == ';') e++; }          /* test: "TG_Door_Open=1;..." */
-    srand((unsigned)time(NULL)); fprintf(stderr, "mad1play: %d scripts, %d models, %d animations, %d pictures, %d sounds, %d texts\n", g_mv.nscripts, mp.nm, mp.na, mp.nt, mp.ns, mp.ntxt);
+    { M1Obj *o = mv_get(M1_VAR, "player_has_rave_2_players?"); if (o) o->val = mv_int(1); }
+    mp.run = 1; mad2_m1_pads = 1; mp.last = mad2_game_clock; mp.was = 0xffff; mp_nkey = 0; mp_keys(getenv("MAD2_MP_KEYS"), 1); mp_keys(getenv("MAD2_MP_KEYS2"), 2); for (const char *e = getenv("MAD2_MP_VARS"); e && *e; ) { char n[64]; float f; int c = 0; if (sscanf(e, "%63[^=]=%f%n", n, &f, &c) != 2) break; if (e[c] == '@') { e += c + strcspn(e + c, ";"); if (*e) e++; continue; } M1Obj *o = mv_get(M1_VAR, n); if (o) o->val = mv_flt(f); else fprintf(stderr, "mad1play: no variable <%s>\n", n); e += c; if (*e == ';') e++; }          /* test: "TG_Door_Open=1;..." */
+    srand((unsigned)time(NULL)); mp_prng = 0x9e3779b9u ^ (mp.serial * 2654435761u) ^ (u32)time(NULL); fprintf(stderr, "mad1play: %d scripts, %d models, %d animations, %d pictures, %d sounds, %d texts\n", g_mv.nscripts, mp.nm, mp.na, mp.nt, mp.ns, mp.ntxt);
 }
 static void mp_dress(M1Obj *o, float dt, int mine)
 {   /* the body of this game's own character stands for the figure o of the scripts: sb_hide = its skeleton. mine: the player moves it, and standing, three paces, jump and fall (0 to 5) stay its own; else every pose is the scripts' */
@@ -806,14 +1013,19 @@ static void mp_lost(M1Obj *o, const float *P, float vy, double now)
 static int mad2_mad1_play(void) { mp_lock(); int r = mp_play(); if (r && mp.run > 0 && !mad2_paused() && !mp.leaving) mp_friends(); mad2_mp_opaque = r && mp.run > 0 && !(mp.own && mp_ownview()); mp_unlock(); return r; }
 static int mp_play(void)
 {   /* 1 = this level is played by the first game's scripts */
-    if (!mp.on || !mad2_ml.on) { if (mp.run > 0) { mp_pl_off(); memset(mp_our, 0, sizeof mp_our); mad2_sb_silence(); mad2_sb_own = 0; mp.run = 0; mad2_mp_fov = 0; } return 0; }
+    if (!mp.on || !mad2_ml.on) { if (mp.run > 0) { mad2_m1_pads = 0; mp_pl_off(); memset(mp_our, 0, sizeof mp_our); mad2_sb_silence(); mad2_sb_own = 0; mp.run = 0; mad2_mp_fov = 0; } return 0; }
     if (mp_trace() > 1) { static double t; if (mad2_game_clock > t + 2 || mad2_game_clock < t) { t = mad2_game_clock; fprintf(stderr, "mad1play: clock %.1f, ground checks %lu, run %d, paused %d\n", t, mad2_oob.n_calls, mp.run, mad2_paused()); for (int i = 0; g_mv.players && i < g_mv.players->nit; i++) { M1Obj *o = g_mv.players->it[i]; fprintf(stderr, "mad1play: player %d %s state %d pad %d frozen %d gms %u mode %d swno %d is <%s>\n", i, o->name, o->state, o->pad, o->frozen, o->gms, g_mv.mode[g_mv.level], mp_swno, mp_char()); } } }
     if (!mp.run) { u32 who, b, h, ph; static double t0; if (!mad2_sb_player(&who, &b, &h, &ph) || mad2_game_clock < t0) { t0 = mad2_game_clock; return 1; } if (mad2_game_clock < t0 + 1.5) return 1; t0 = 0; mp_start(); } if (mp.run < 0) return 1; mad2_sb_volumes(); double now = mad2_game_clock; float dt = (float)(now - mp.last); mp.last = now; if (dt < 0) dt = 0;
     if (mad2_paused()) { mad2_mp_own = 0; mad2_sb_own = 0; mp.was = 0xffff; sb_pause = 2; return 1; }
     if (dt <= 0) return 1; if (dt > .1f) dt = .1f; sb_hush = 1; sb_pause = 0; g_sink_extra = 1; mad2_sb_own = 1;
     if ((mp.ncam == 0 || rd32(mp.cam[0]) != 0x6300d450u) && now > mp.seek) { mp.seek = now + .5; mp_findcams(); if (mp_trace() > 1) fprintf(stderr, "mad1play: %d cameras, script camera %s\n", mp.ncam, mp.camera ? mp.camera->name : "-"); }
-    u16 bt = mad2_m1_pad[0] | mad2_m1_pad[1] | mad2_m1_pad[2] | mad2_m1_pad[3]; if (mad2_keysnap_ready && !mad2_menu_is_open() && !mad2_env_on("MAD2_KEYBOARD_PAD")) { static const u16 K[][2] = {{4, 4}, {80, 4}, {7, 8}, {79, 8}, {26, 1}, {82, 1}, {22, 2}, {81, 2}, {40, 0x1000}, {44, 0x1000}, {42, 0x2000}, {12, 0x8000}, {13, 0x4000}, {14, 0x1000}, {15, 0x2000}}; for (u32 i = 0; i < sizeof K / 4; i++) if (mad2_keysnap[K[i][0]]) bt |= K[i][1]; }
-    if (mp.was == 0xffff && (bt & 0xf000)) bt &= 0x0fff; else mp.was = 0; mp_bits = bt; memset(mp_stick, 0, sizeof mp_stick); for (int i = 0; i < 4; i++) for (int k = 0; k < 3; k++) { float a = mad2_sb_stick[i][k] / 32767.f; if (fabsf(a) > .2f) mp_stick[k] = a; }
+    u16 bt = mad2_m1_pad[0] | mad2_m1_pad[1] | mad2_m1_pad[2] | mad2_m1_pad[3], kbt = 0;
+    memset(mp_pbits, 0, sizeof mp_pbits); memset(mp_pstick, 0, sizeof mp_pstick);
+    for (int i = 0; i < 4; i++) { mp_pbits[i] = mad2_m1_pad[i]; for (int k = 0; k < 3; k++) { float a = mad2_sb_stick[i][k] / 32767.f; if (fabsf(a) > .2f) mp_pstick[i][k] = a; } }
+    if (mad2_keysnap_ready && !mad2_menu_is_open() && !mad2_env_on("MAD2_KEYBOARD_PAD")) { static const u16 K[][2] = {{4, 4}, {80, 4}, {7, 8}, {79, 8}, {26, 1}, {82, 1}, {22, 2}, {81, 2}, {40, 0x1000}, {44, 0x1000}, {42, 0x2000}, {12, 0x8000}, {13, 0x4000}, {14, 0x1000}, {15, 0x2000}}; for (u32 i = 0; i < sizeof K / 4; i++) if (mad2_keysnap[K[i][0]]) kbt |= K[i][1]; }
+    if (mp.was == 0xffff && (bt & 0xf000)) bt &= 0x0fff; else mp.was = 0; bt |= kbt; if (mp.was == 0xffff && (kbt & 0xf000)) kbt &= 0x0fff;
+    mp_bits = bt; mp_pbits[0] |= kbt;
+    memset(mp_stick, 0, sizeof mp_stick); for (int i = 0; i < 4; i++) for (int k = 0; k < 3; k++) if (fabsf(mp_pstick[i][k]) > .2f) mp_stick[k] = mp_pstick[i][k];
     {   /* the body's place goes to the script before its turn; a step of more than 6 feet the script made itself is a teleport and moves the body */
         u32 who, b, h, ph; M1Obj *o = mp_owner(); if (o && mp_body(&who, &b, &h, &ph)) { float *P = (float *)(xrc_mem + ph + 0xd0), *V = (float *)(xrc_mem + h + 0x58), *A = (float *)(xrc_mem + b + 0x60), q[3], feet = A[13] - P[1]; if (fabsf(feet) > 3) feet = 0; mp_at(o->pos);
             static double since; float was[3]; for (int i = 0; i < 3; i++) was[i] = ((i == 1 ? P[1] + feet : P[i]) - mp.org[i]) / mp.scale; if (mp_trace() && now < since + 1.5) fprintf(stderr, "mad1play hold %.3f: read %.0f %.0f %.0f, wanted %.0f %.0f %.0f, V %.1f %.1f %.1f, actor %.1f %.1f %.1f\n", now - since, was[0], was[1], was[2], mp.owned[0], mp.owned[1], mp.owned[2], V[0], V[1], V[2], A[12], A[13], A[14]); int lost = mp.own == o && (now < since + .25 || (now < since + 2 && mv_dist(was, mp.owned) > 48));          /* just taken over: the physics may still write the old place once more */
@@ -837,12 +1049,24 @@ static int mp_play(void)
     { float el = (float)((g_mv.now - mp_ch.t0) * .001); mp_ch.n += dt; if (mp_ch.n < el) mp_ch.n = el; if (mp_ch.n > el + .017f) mp_ch.n = el + .017f; }          /* the camera's change, smooth between two ticks */
     if (mp.own && mp_pl.on) { u32 who, b, h, ph; if (mp_body(&who, &b, &h, &ph)) mp_pl_out(mp.own, b, h); }
     for (int i = 0; i < g_mv.actors->nit; i++) { M1Obj *o = g_mv.actors->it[i]; if (o->kind == M1_ACTOR && o->state < 2) mp_advance(o, mp_vis(o), dt); } { M1Obj *a = mv_global(M1_SET, "active"); for (int i = 0; i < a->nit; i++) if (mv_num(a->it[i]->p[7])) mp_advance(a->it[i], mp_vis(a->it[i]), dt); }
+    mp_pupdate(dt);
     {   /* the scripts ask for another level by its number (14 = the map): out of a minigame that is the way back to the title */
-        int n = (int)mv_num(mv_global(M1_VAR, "Next Level Auto Load")->val); int won = mv_num(mv_global(M1_VAR, "furthest_level_unlocked")->val) > 0;          /* only a real end raises it */
-        if (n > 0 && !mp.leaving && (mad2_ml_over(won) || mad2_change_level("title"))) { mp.leaving = n; fprintf(stderr, "mad1play: the scripts ask for level %d, %s\n", n, won ? "won" : "lost"); mad2_sb_silence(); }
+        int n = (int)mv_num(mv_global(M1_VAR, "Next Level Auto Load")->val);
+        int won = mv_num(mv_global(M1_VAR, "new_level_just_unlocked?")->val) != 0;          /* every end of a level raises it, a lost last life and the guards do not */
+        if (n > 0 && !mp.leaving) {
+            if (mp_story_save() && won) {          /* keep the progress made in this level across the change */
+                mv_global(M1_VAR, "new_level_just_unlocked?")->val = mv_int(0);
+                mvh_save_write();
+            }
+            int over = mad2_ml_over(won);
+            if (over || mad2_change_level("title")) {
+                if (over && !won && mp_story_save()) mp_live_capture();          /* lost: the values the scripts just reset stay for the same level */
+                mp.leaving = n; fprintf(stderr, "mad1play: the scripts ask for level %d, %s\n", n, won ? "won" : "lost"); mad2_sb_silence();
+            }
+        }
         if (mp.leaving) { mad2_sb_own = 0; return 1; }
     }
-    mp_later(); mp_angler(); mp_pilot(); mp_copper(mp.own);
+    mp_later(); mp_savetest(); mp_losttest(); mp_wontest(); mp_angler(); mp_pilot(); mp_copper(mp.own);
     mp_solids(now);
     mp_crouch(mp.own);
     if (mp.own) { sb_hide = 0; mad2_pose_for = 0; if (mp_figure()) { u32 who, b, h, ph; if (mp_body(&who, &b, &h, &ph)) sb_hide = h >= 0x80000000u ? rd32(h + 0x6c) : 0; mp_our[0].comb = 0; struct mp_vis *v = mp_vis(mp.own);

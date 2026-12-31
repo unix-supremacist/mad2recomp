@@ -503,8 +503,9 @@ static u32 mad2_xi_get_state_ex(u32 index,u32 output,int apply_overrides) {
     if (!output) return 160u;
     mad2_xi_start_worker();
     struct Mad2XiSnap sn; pthread_mutex_lock(&mad2_xi_snap_mu); sn = mad2_xi_snap; pthread_mutex_unlock(&mad2_xi_snap_mu);
+    mad2_xi_pad_count = sn.nreal;
     if (index && (sn.joined >> index & 1)) { sn.mask = sn.pl[index].mask; sn.lt = sn.pl[index].lt; sn.rt = sn.pl[index].rt; memcpy(sn.ax, sn.pl[index].ax, sizeof sn.ax); }
-    int two = mad2_tp_index && apply_overrides, second = two ? (int)index : 0; extern int mad2_tp_count(void);
+    int two = mad2_tp_index && apply_overrides, second = (two || mad2_m1_pads) && apply_overrides ? (int)index : 0; extern int mad2_tp_count(void);
     if (two) { int kb = mad2_tp_pads == 1 || (!mad2_tp_pads && sn.nreal < mad2_tp_count()); mad2_tp_keys = kb;      /* the keyboard is the first player's, the controllers are the others' */
         const struct Mad2XiPad *q = index == 0 && kb ? 0 : &sn.pl[index - kb]; static const struct Mad2XiPad none; if (!q) q = &none; sn.mask = q->mask; sn.lt = q->lt; sn.rt = q->rt; memcpy(sn.ax, q->ax, sizeof sn.ax); }
     /* Before the placeholder pad is due (frame ~150) report "not connected" like before; after that the game always has a connected pad, even if the SDL

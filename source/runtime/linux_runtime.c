@@ -803,6 +803,8 @@ static void mad2_mouse_sample(int *cx, int *cy, unsigned *btn);
 /* A switch that is on when set to anything but "0" or "". */
 static int mad2_mirror_in_play(void);
 static int mad2_env_on(const char *name) { const char *e = getenv(name); return e && *e && strcmp(e, "0"); }
+static int mad2_xi_pad_count;          /* physical gamepads seen by the input backend: controller 2 .. 4 of the first game need one each */
+static int mad2_m1_pads;               /* the first game's level host reads every pad on its own (Lemur Rave two players) */
 #ifdef MAD2_UWP
 #include "native_xinput_uwp.h"
 #else
