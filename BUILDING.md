@@ -1,5 +1,7 @@
 # How it is built
 
+GitHub Actions runs the launcher's Go vet/test suite and the content shop/syntax/path checks on every push to `main` and pull request (`.github/workflows/ci.yml`). These headless checks need no game files; building and running the translated game still needs the retail game folder as below.
+
 From this tree: install Go and what the README lists, run `./launcher/build.sh`, put `mad2recomp-patches.zip` from the release page into this folder, start `./launcher/mad2launcher`.
 
 `launcher/mad2launcher --build --game DIR` makes `bin/mad2-retail` (the first step of the Install button; code: `launcher/build.go`):
