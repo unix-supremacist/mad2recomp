@@ -547,7 +547,10 @@ static void mp_camera(float dt)
 static struct mp_tex mp_btn[4] = {{.name = "xsprite", .w = 128, .h = 128}, {.name = "CIRCLESPRITE", .w = 128, .h = 128}, {.name = "SQUARESPRITE", .w = 128, .h = 128}, {.name = "TRIANGLESPRITE", .w = 128, .h = 128}};      /* the letters & * @ ^ of its fonts are the buttons A B X Y */
 struct mp_v { float p[3]; u32 c; float uv[2]; }; struct mp_v2 { float p[4]; u32 c; float uv[2]; };
 #include "native_mad1rig.h"
-static struct { u32 comb; M1Obj *o; const struct m1rig *r; float w; } mp_our[5];          /* the player's body (0) and stand-ins for the others */
+#define MP_FIG 8
+/* the figures kept by the launcher for the first game's story scenes (K lines 0..7; launcher/shuffle.go storyFriends): two per animal */
+static const char *const mp_fig_who[MP_FIG] = {"Alex", "Marty", "Gloria", "Melman", "Alex", "Marty", "Gloria", "Melman"};
+static struct { u32 comb; M1Obj *o; const struct m1rig *r; float w; } mp_our[1 + MP_FIG];          /* the player's body (0) and stand-ins for the others */
 static void mp_drop(void) { memset(mp_our, 0, sizeof mp_our); gfx_release(&mp.blk); for (int i = 0; i < mp.nt; i++) gfx_release(&mp.t[i].tex); for (int i = 0; i < 4; i++) gfx_release(&mp_btn[i].tex); mp.dev = 0; }
 static u32 mp_texture(u32 dev, struct mp_tex *t)
 {
@@ -631,9 +634,10 @@ static int mp_carry_over(int k, float *M, u32 bones)
     for (i = 0; i < r->n; i++) { const struct m1rj *j = r->j + i; float a[16], b[9], l[9], q[4], g[4], *m = M + 16 * j->bone; m1_q2m(j->rest, a); float n[9] = {a[0], a[1], a[2], a[4], a[5], a[6], a[8], a[9], a[10]}; mp_m3(b, N[j->from], G[j->from], 1); mp_m3(now[j->bone], n, b, 0);
         float t[9]; for (c = 0; c < 9; c++) t[c] = now[j->parent][c / 3 + 3 * (c % 3)]; mp_m3(l, now[j->bone], t, 0); for (c = 0; c < 9; c++) a[c / 3 * 4 + c % 3] = l[c]; m1_m2q(a, q); if (w < 1) { m1_m2q(m, g); m1_nlerp(g, q, w); m1_q2m(g, m); } else m1_q2m(q, m); }
     m1_follow(r->who, (int)bones, M, w);
+    if (mp_trace() > 1) { static int seen[1 + MP_FIG]; if (!seen[k]) { seen[k] = 1; fprintf(stderr, "mad1play: figure %d posed as %s for %s, %u bones\n", k, r->who, mp_our[k].o->name, bones); } }
     return 1;
 }
-int mad2_mp_pose(u32 comb, float *M, u32 bones) { for (int k = 0; k < 5; k++) if (mp_our[k].comb == comb && comb && mp_our[k].o) return mp_carry_over(k, M, bones); return 0; }
+int mad2_mp_pose(u32 comb, float *M, u32 bones) { for (int k = 0; k < 1 + MP_FIG; k++) if (mp_our[k].comb == comb && comb && mp_our[k].o) return mp_carry_over(k, M, bones); return 0; }
 static void mp_skin(struct mp_vis *v, const float *W, const u8 *col, float al, int lit)
 {
     if (!v->look->m->vb) mp_pack(v->look->m);
@@ -811,7 +815,7 @@ static void mp_world(u32 dev)
         M1Obj *o = g_mv.actors->it[i]; if (o->kind != M1_ACTOR) continue; if (mp.nar < 2 && mp_trace() > 0 && o->state >= 2 && !o->proto && o->stale == 0 && mv_num(o->p[11]) <= 0 && mv_num(o->p[12]) > 0 && mp_vis(o)->look && mp_vis(o)->look->m && !o->host2) { o->host2 = 1; fprintf(stderr, "mad1play %.1f hidden now: %s (%s)\n", g_mv.now * .001f, o->name, mp_vis(o)->look->m->name); }
         if (mp_trace() > 0 && !o->proto && (!strcmp(o->name, "Marty Actor") || !strcmp(o->name, "Alex Actor") || (mp_vis(o)->look && mp_vis(o)->look->m && !strcmp(mp_vis(o)->look->m->name, "marty.dff")))) { static double t[512]; int z = i & 511; if (mad2_game_clock > t[z] + 3) { t[z] = mad2_game_clock; struct mp_vis *v = mp_vis(o); fprintf(stderr, "mad1play %.1f figure %s: state %d, stale %d, see %.0f %.0f, model %s, animation %d, at %.0f %.0f %.0f, colour %d\n", g_mv.now * .001f, o->name, o->state, o->stale, mv_num(o->p[11]), mv_num(o->p[12]), v->look ? v->look->m ? v->look->m->name : "without file" : "none", v->anim, o->pos[0], o->pos[1], o->pos[2], o->p[55].c[3]); } }
         if ((o->state >= 2 && (o->proto || !(o->stale == 0 && mv_num(o->p[11]) > 0))) || mp_gone(o)) continue; struct mp_vis *v = mp_vis(o); if (!v->look || !v->look->m) continue;
-        float W[12]; mp_matrix(o, W, 0); if ((o == mp.own && !mp_figure()) || (mp_our[0].comb && o == mp_our[0].o)) continue; for (k = 1; k < 5 && !(mp_our[k].comb && mp_our[k].o == o); k++); if (k < 5) continue;          /* this game's own figure is there instead */
+        float W[12]; mp_matrix(o, W, 0); if ((o == mp.own && !mp_figure()) || (mp_our[0].comb && o == mp_our[0].o)) continue; for (k = 1; k < 1 + MP_FIG && !(mp_our[k].comb && mp_our[k].o == o); k++); if (k < 1 + MP_FIG) continue;          /* this game's own figure is there instead */
         float w = W[9] * mp.vp[3] + W[10] * mp.vp[7] + W[11] * mp.vp[11] + mp.vp[15]; if (w < -8 || w > 400) continue;
         if (!v->look->m->vb) mp_pack(v->look->m); float R = 0; for (k = 0; k < 3; k++) { float q = sqrtf(W[3 * k] * W[3 * k] + W[3 * k + 1] * W[3 * k + 1] + W[3 * k + 2] * W[3 * k + 2]); if (q > R) R = q; } R = R * v->look->m->reach * 1.8f + .5f;          /* another pose may reach further than those drawn so far */
         for (k = 0; k < 4; k++) { float q[4]; for (int z = 0; z < 4; z++) q[z] = mp.vp[4 * z + 3] + (k & 1 ? -1.f : 1.f) * mp.vp[4 * z + (k >> 1)]; if (W[9] * q[0] + W[10] * q[1] + W[11] * q[2] + q[3] < -R * sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])) break; } if (k < 4 && v->look->m->drawn) continue;          /* beside the picture */
@@ -974,9 +978,9 @@ static void mp_dress(M1Obj *o, float dt, int mine)
     struct mp_vis *v = mp_vis(o); const char *c = mp_char(); size_t l = strlen(c); if (!sb_hide || !mp_ours() || !v->look || !v->look->m || o->p[55].c[3] < 128 || (!mine && (strncmp(o->name, c, l) || strcmp(o->name + l, " Actor")))) return;
     if (!(mp_our[0].r = mp_rig(c)) || !mp_neutral(v, mp_our[0].r)) return; if (mp_our[0].o != o) mp_our[0].w = 0; mp_our[0].o = o; mp_our[0].comb = sb_hide; sb_hide = 0; mp_our[0].w += mine && v->anim < 6 ? -dt / .15f : dt / .1f; if (mp_our[0].w < 0) mp_our[0].w = 0; if (mp_our[0].w > 1) mp_our[0].w = 1;
 }
-/* The friends in scenes, and those who stand about while another one is played: this game has four doubles of its own (Cutscene_*_Dummy, figures 0 to 3 of the area file). Whoever of them is in the picture gets the double
- * of their kind, posed like the player's body (mp_carry_over); a second one of the same kind stays the first game's figure. */
-static void mp_unfriend(M1Obj *o) { for (int k = 1; k < 5; k++) if (mp_our[k].o == o) mp_our[k].o = NULL, mp_our[k].comb = 0; }
+/* The friends in scenes, and those who stand about while another one is played: this game has eight doubles of its own (two per animal, figures 0 to 7 of the area file; storyFriends in launcher/shuffle.go).
+ * Whoever of them is in the picture gets a double of their kind, posed like the player's body (mp_carry_over). */
+static void mp_unfriend(M1Obj *o) { for (int k = 1; k < 1 + MP_FIG; k++) if (mp_our[k].o == o) mp_our[k].o = NULL, mp_our[k].comb = 0; }
 static float mp_near(M1Obj *o, const struct m1rig **r, struct mp_vis **v)
 {   /* how far in front of the camera a friend of the first game is drawn (doubled when beside the picture), -1 = is none or not to be seen */
     static const struct { const char *model, *who; } K[] = {{"alex.dff", "Alex"}, {"alex_no_claws.dff", "Alex"}, {"alex_pounce_01.dff", "Alex"}, {"marty.dff", "Marty"}, {"gloria.dff", "Gloria"}, {"melman.dff", "Melman"}}; size_t i; float W[12], w;
@@ -987,20 +991,28 @@ static float mp_near(M1Obj *o, const struct m1rig **r, struct mp_vis **v)
 static void mp_friends(void)
 {
     static const char *const D[4] = {"Alex", "Marty", "Gloria", "Melman"}; static u32 serial; static double next; double now = mad2_game_clock; int k, i; if (!mp_ours() || !mad2_sb.nk || !mp.have_vp) return;
-    if (serial != mp.serial) { serial = mp.serial; next = 0; } for (i = k = 0; k < 4 && k < mad2_sb.nk; k++) i += !mad2_sb.at[k]; if (i && mad2_sb.tries < 8 && now >= next) { next = now + 1; mad2_sb.tries++; mad2_sb_find(); }
-    M1Obj *pick[4] = {0}; const struct m1rig *rig[4] = {0}; float best[4];
+    if (serial != mp.serial) { serial = mp.serial; next = 0; } for (i = k = 0; k < MP_FIG && k < mad2_sb.nk; k++) i += !mad2_sb.at[k]; if (i && mad2_sb.tries < 16 && now >= next) { next = now + 1; mad2_sb.tries++; mad2_sb_find(); }
+    int slots[4] = {0}; for (k = 0; k < MP_FIG; k++) for (int s = 0; s < 4; s++) if (!strcmp(D[s], mp_fig_who[k])) slots[s]++;
+    M1Obj *cand[4][MP_FIG]; const struct m1rig *crig[4][MP_FIG]; float cw[4][MP_FIG]; int cn[4] = {0};
     for (i = 0; i < g_mv.actors->nit; i++) {
-        M1Obj *o = g_mv.actors->it[i]; const struct m1rig *r; struct mp_vis *v; float w = mp_near(o, &r, &v); if (w < 0) continue; for (k = 0; k < 4 && strcmp(D[k], r->who); k++); if (k > 3) continue;
-        if (mp_our[k + 1].o == o && mp_our[k + 1].comb) w *= .7f; if (!pick[k] || w < best[k]) pick[k] = o, rig[k] = r, best[k] = w;          /* no change to and fro between two as far away */
+        M1Obj *o = g_mv.actors->it[i]; const struct m1rig *r; struct mp_vis *v; float w = mp_near(o, &r, &v); if (w < 0) continue; int sp; for (sp = 0; sp < 4 && strcmp(D[sp], r->who); sp++); if (sp > 3 || !slots[sp]) continue;
+        for (k = 0; k < MP_FIG; k++) if (!strcmp(mp_fig_who[k], r->who) && mp_our[k + 1].o == o && mp_our[k + 1].comb) { w *= .7f; break; }          /* no change to and fro between two as far away */
+        int pos = 0; while (pos < cn[sp] && cw[sp][pos] <= w) pos++; if (pos >= slots[sp]) continue;
+        if (cn[sp] < slots[sp]) cn[sp]++;
+        for (int j = cn[sp] - 1; j > pos; j--) { cand[sp][j] = cand[sp][j - 1]; crig[sp][j] = crig[sp][j - 1]; cw[sp][j] = cw[sp][j - 1]; }
+        cand[sp][pos] = o; crig[sp][pos] = r; cw[sp][pos] = w;
     }
-    for (k = 0; k < 4; k++) {
+    int rank[4] = {0};
+    for (k = 0; k < MP_FIG; k++) {
+        int sp; for (sp = 0; sp < 4 && strcmp(D[sp], mp_fig_who[k]); sp++); int candi = rank[sp]++;
         u32 q = k < mad2_sb.nk ? mad2_sb.at[k] : 0, h; mp_our[k + 1].comb = 0; mp_our[k + 1].o = NULL; if (!q) continue;
         if (rd32(mad2_sb.block[k]) != GUEST_HEAP_MAGIC || rd32(q + 0x9c) != 0x3f800000u) { mad2_sb.at[k] = 0; continue; }
         float M[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, mad2_sb.tag[k][0], mad2_sb.tag[k][1], mad2_sb.tag[k][2], 1}; h = rd32(q + 0x160); h = h >= 0x80000000u && h < g_heap_top - 0x400u ? rd32(h + 0x6c) : 0;
-        if (pick[k] && h && best[k] < 400) {
-            float W[12]; mp_matrix(pick[k], W, 0); for (i = 0; i < 9; i++) M[i / 3 * 4 + i % 3] = W[i] / mp.scale; memcpy(M + 12, W + 9, 12); mad2_pose_for = 1;
-            if (mp_trace() && g_mv.now > 0) { static M1Obj *was[4]; if (was[k] != pick[k]) fprintf(stderr, "mad1play %8.3f this game's %s for %s\n", g_mv.now * .001f, D[k], pick[k]->name); was[k] = pick[k]; }
-            mp_our[k + 1].o = pick[k]; mp_our[k + 1].r = rig[k]; mp_our[k + 1].w = 1; mp_our[k + 1].comb = h;
+        M1Obj *o = candi < cn[sp] ? cand[sp][candi] : NULL; float b = o ? cw[sp][candi] : 0;
+        if (o && h && b < 400) {
+            float W[12]; mp_matrix(o, W, 0); for (i = 0; i < 9; i++) M[i / 3 * 4 + i % 3] = W[i] / mp.scale; memcpy(M + 12, W + 9, 12); mad2_pose_for = 1;
+            if (mp_trace() && g_mv.now > 0) { static M1Obj *was[MP_FIG]; if (was[k] != o) fprintf(stderr, "mad1play %8.3f this game's %s for %s\n", g_mv.now * .001f, mp_fig_who[k], o->name); was[k] = o; }
+            mp_our[k + 1].o = o; mp_our[k + 1].r = crig[sp][candi]; mp_our[k + 1].w = 1; mp_our[k + 1].comb = h;
         }
         memcpy(xrc_mem + q + 0x20, M, 64); memcpy(xrc_mem + q + 0x60, M, 64);
     }

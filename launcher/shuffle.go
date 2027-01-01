@@ -41,6 +41,18 @@ var shuffleActors = strings.Split("Cutscene_Croc_Run|Cutscene_Croc_Run(1)|Jumpin
 // shuffleRiders: doubles of the four friends, figures 14 to 17.
 var shuffleRiders = []string{"Cutscene_Alex_Dummy", "Cutscene_Marty_Dummy", "Cutscene_Gloria_Dummy", "Cutscene_Melman_Dummy"}
 
+// storyFriends: this game's doubles for the first game's cutscene scenes (mp_fig_who in source/runtime/native_mad1play.h: two per animal, figures 0 to 7).
+// The second four are scriptless Waterhole cutscene actors given the model of the first double of their kind (their own models have other skeletons:
+// Lion 58 bones, MotoMoto 69, Giraffe 43, so the standing rigs cannot pose them).
+var storyFriends = []struct {
+	actor, model, who string
+}{
+	{"Cutscene_Alex_Dummy", "Cutscene_Alex_Dummy", "Alex"}, {"Cutscene_Marty_Dummy", "Cutscene_Marty_Dummy", "Marty"},
+	{"Cutscene_Gloria_Dummy", "Cutscene_Gloria_Dummy", "Gloria"}, {"Cutscene_Melman_Dummy", "Cutscene_Melman_Dummy", "Melman"},
+	{"Cutscene_lion", "Cutscene_Alex_Dummy", "Alex"}, {"Cutscene_Croc_Dummy", "Cutscene_Marty_Dummy", "Marty"},
+	{"Cutscene_Moto_Dummy", "Cutscene_Gloria_Dummy", "Gloria"}, {"Cutscene_Giraffe_Dummy", "Cutscene_Melman_Dummy", "Melman"},
+}
+
 // the boards: x of the lane's middle, z of the starting line, material of the lane is 1; names of the fields start with the letter
 var shuffleBoards = []struct {
 	name, letter string

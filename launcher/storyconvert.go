@@ -354,9 +354,10 @@ func convertStory(raw, donor []byte, lv storyLevel) (out []byte, lines []string,
 			pv3(d, v+0x20, vec3{3000, -2000, 3000})
 		}
 	}
-	if host := act["Coin_Simple_S_0"]; lv.play() && host != 0 { // the friends in the scenes: doubles, figures 0 to 3 (mp_friends in native_mad1play.h)
-		for k, n := range shuffleRiders {
-			if a := act[n]; a != 0 {
+	if host := act["Coin_Simple_S_0"]; lv.play() && host != 0 { // the friends in the scenes: doubles, figures 0 to 7 (storyFriends in shuffle.go, mp_friends in native_mad1play.h)
+		for k, f := range storyFriends {
+			if a, m := act[f.actor], act[f.model]; a != 0 && m != 0 {
+				pu32(d, a+0x144, l.word(m+0x144))
 				lines = append(lines, figureLine(l, d, host, a, k))
 			}
 		}
