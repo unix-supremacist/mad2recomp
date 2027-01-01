@@ -25,6 +25,7 @@ The shipped mods replace the features that used to live inside the C overlay:
 | `mods/chaos.lua` + `mods/lib/world_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Chaos Mode: every few seconds something happens to the picture (38 filters), the controls, the world or, with the shuffle mods on, to textures, texts and sounds, plus the `PodcastBreak` chaos effect (you supply the clips); names on the screen, how often for each, your own jumpscare pictures (config `mods/data/chaos.cfg`) |
 | `mods/podcast_hud.lua` | Podcast HUD (`mad2musichud` style): now-playing `Music:`/`Podcast:` lines from the shared `media_status` interface, configurable position/size, 3 s stale timeout, settings page (config `mods/data/podcast_hud.cfg`) |
 | `mods/twitch_chat.lua` | Twitch chat overlay (`mad2twitchchat` style): read-only anonymous IRC on `irc.chat.twitch.tv:6667`, no token, channel cap/lifetime/font/panel/emote-size settings, local PNG/GIF emotes, reconnect handling, settings page (config `mods/data/twitch_chat.cfg`) |
+| `mods/twitch_controls.lua` | Twitch channel-point effect controls (`mad2twitchcontrols` style): authenticated EventSub WebSocket + Helix subscription, disabled by default, numbered `Reward<N>`/`Effect<N>` mappings, credentials never logged, shared effect dispatch, settings page (config `mods/data/twitch_controls.cfg`) |
 | `mods/two_players.lua` | More Players: two to four on one screen (settings page, `mods/data/two_players.cfg`; see below) |
 | `mods/randomizer.lua` + `mods/lib/route.lua` | Randomizer: the levels of a new game change places, and the coins and monkeys inside them (config `mods/data/randomizer.cfg`; see below) |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
@@ -356,6 +357,53 @@ UWP/Xbox build stubs the API out (`net.connect` returns `nil, "network sockets
 are not available in the UWP build"`) because plain Winsock is outside the UWP
 import allowlist.
 
+### http — asynchronous HTTP client
+
+`http.request{ method = "POST", url = "https://...", headers = { ... }, body = "..." }`
+starts one request on a detached host thread and returns an integer handle, or
+`nil, error`. `method` defaults to `GET`; header names/values must be strings
+and may not contain CR/LF (headers are limited to 16 KiB, request/response
+bodies to 1 MiB). Up to 4 requests may be live at once. The runtime never logs
+URLs, headers or bodies. Handles owned by a mod are closed when the mod is
+unloaded, disabled or fails to load.
+
+| Function / field | Description |
+|---|---|
+| `http.request(opts)` | Start a request; returns a handle or `nil, error` |
+| `http.poll(handle)` | While pending returns `nil, "pending"`; when done returns `{ status = code, body = text, error = text }` and releases the handle (`status = 0` means a transport error; non-2xx bodies are returned but not logged by the runtime); `nil, "missing"` for an unknown handle |
+| `http.close(handle)` | Cancel/release; returns `true` if the handle existed |
+| `http.active()` | Number of request slots in use |
+
+### ws — WebSocket client
+
+`ws.open(url[, headers])` opens a WebSocket (`ws://` or `wss://`) and returns
+a handle or `nil, error`; headers follow the same table/CR-LF rules as `http`.
+Up to 4 connections may be live. The background thread performs the RFC 6455
+handshake, answers ping with pong, reassembles fragmented text/binary
+messages, rejects messages over 1 MiB, queues up to 128 received messages and
+64 outbound messages (256 KiB), and shuts down on close/unload/disable/failed
+load. `ws.poll` drains up to 64 messages per call and works even after the peer
+closed so final frames are not lost. No URLs, headers or payloads are logged.
+
+| Function / field | Description |
+|---|---|
+| `ws.open(url[, headers])` | Start connecting; returns a handle or `nil, error` |
+| `ws.send(handle, text)` | Queue a text message (max 1 MiB); returns `true`, or `nil, error` if closed/full |
+| `ws.poll(handle)` | Return `frames, status, error`: a table of received message strings (oldest first, up to 64), the connection state (`"connecting"`, `"open"`, `"closed"`, `"error"`, `"missing"`) and the last error text |
+| `ws.status(handle)` | Return `exists, status, error` without draining frames |
+| `ws.close(handle)` | Close/release the handle; returns `true` if it existed |
+| `ws.active()` | Number of WebSocket slots in use |
+
+Platform matrix for `http`/`ws`: plain `http://` and `ws://` use BSD
+sockets/Winsock and work on Linux, Windows desktop and Android (with the
+`INTERNET` permission); the Windows desktop runtime additionally supports
+`https://`/`wss://` through WinHTTP (`-lwinhttp`). Linux and Android builds
+have no TLS library and return a clear
+`... is not available on this platform (use ... for a local mock/proxy)` error
+for `https://`/`wss://`; the UWP/Xbox build stubs the whole API with
+`network sockets are not available in the UWP build`. Real TLS/WinHTTP and
+Android networking remain to be hardware-verified separately.
+
 ### sound — sounds of a mod
 
 `sound.load(path)` loads a `.wav` (8 or 16-bit PCM) or `.ogg` (Ogg Vorbis) file (relative paths as in `gfx.load`), returns a handle or `nil`; at most 32 cached sounds (up to 32M decoded mono frames each, 64M frames in total). `.mp3`, `.m4a` and other formats are not supported.
@@ -627,6 +675,21 @@ effects (`ButtonSwap`, `Phantom`, `SwapDpad`, `SwapSticks`, `StickDrift`,
 durations and weights; `tools/test/input_override_test.c` checks the native
 transforms with scripted raw/overridden pad states.
 
+### External effect triggers
+
+Other mods can trigger any registered effect through the shared event bus:
+`modloader.emit("effects.trigger", effect_id[, source])`. Chaos Mode listens
+for this event and calls the same activation path as its **Now** button and
+test triggers, resolving the canonical effect name or a stable alias
+(case-sensitive; unknown IDs log `Chaos: external trigger ...: unknown effect`).
+This keeps external mappings stable when display names change. Source IDs for
+graphic effects also resolve as aliases (`InvertColors` → `Invert`,
+`EliminateChannel` → `NoColor`, `Pixelate` → `Pixels`, `InvertX` → `Mirror`,
+`InvertY` → `UpsideDown`, `SplitChannels` → `Split`, `MixupRgb` → `MixColors`,
+`Vignette` → `Tunnel`, `SineDisplace` → `Waves`, `ThermalInversion` →
+`Thermal`, `InvertedCulling` → `InsideOut`, `CRTScanlines` → `Lines`,
+`DoubleVision` → `Double`, `TextureTileGrid` → `Tiles`).
+
 ## Twitch chat overlay (`mods/twitch_chat.lua`)
 
 Standalone mod (page **Twitch Chat**, config `mods/data/twitch_chat.cfg`) porting
@@ -670,6 +733,61 @@ overlay pixels for header/system colors plus PNG/GIF emotes). Platform limits:
 the socket API (`net`) is stubbed on UWP/Xbox; Android has `INTERNET` permission
 but real phone networking was not hardware-verified; live Twitch connectivity
 needs a real network and was not part of the headless tests.
+
+## Twitch channel-point controls (`mods/twitch_controls.lua`)
+
+Standalone mod (page **Twitch Controls**, config `mods/data/twitch_controls.cfg`)
+porting `mad2twitchcontrols`: authenticated Twitch EventSub over WebSocket plus
+Helix subscription creation. It is **off by default** (`Enabled=false`). Config
+keys match the source names: `OAuthToken` (user access token with
+`channel:read:redemptions`), `ClientId`, `BroadcasterUserId`, `MappingCount`
+(default 1, 0–32), and numbered `Reward<N>`/`Effect<N>` pairs; mapping 1
+defaults to `Reverse My Controls` → `JoystickReversal` (the stable alias of
+the recomp `Reversed` effect). Empty reward or effect names are skipped.
+Reward titles are trimmed and matched case-insensitively; effect names are
+resolved through the Chaos Mode registry/aliases via
+`modloader.emit("effects.trigger", effect, "twitch")`. Optional
+`EventsubUrl`/`HelixUrl` config keys default to
+`wss://eventsub.wss.twitch.tv/ws` and
+`https://api.twitch.tv/helix/eventsub/subscriptions` and may point at a local
+`ws://`/`http://` mock or TLS proxy.
+
+Protocol behavior matches the source: connect, require `session_welcome`,
+store its session id, POST a version 1
+`channel.channel_points_custom_reward_redemption.add` subscription with
+`condition.broadcaster_user_id` and `transport {method="websocket", session_id}`
+and the `Authorization: Bearer ...`/`Client-Id`/`Content-Type` headers, expect
+HTTP 202 (other statuses are logged without the response body and leave the
+WebSocket connected for keepalives until the next session). Notifications read
+`payload.event.reward.title`, log `Reward '...' -> Effect '...'`, and activate
+the mapped effect. `session_keepalive` is ignored; `session_reconnect` uses the
+source's documented v1 simplification: close the WebSocket/HTTP request, then
+reconnect from scratch (new welcome and new subscription) after 1 s; ordinary
+disconnects retry after 2 s, connect failures and a 15 s welcome timeout retry
+after 5 s. Config changes to connection fields reconnect immediately.
+Credentials are never logged — config summaries only report `token set=`,
+`client id set=` and `broadcaster id set=` booleans, and HTTP bodies/response
+bodies are not logged. The OAuth token is stored in the plaintext config file,
+as in the source.
+
+The settings page has text rows for the credentials/endpoints and mappings,
+the mapping count, **Reconnect now** and **Reset Twitch Controls defaults**.
+Test hooks: `mod.test_snapshot()` (state without credentials) and
+`mod.test_match_reward(title)` (mapped effect or `nil`). Headless checks:
+`lua5.4 tools/test/twitch_controls_test.lua` (mocked HTTP/WebSocket:
+disabled/missing-credential modes, welcome/subscription JSON and headers,
+HTTP 202/401, case-insensitive/trimmed rewards, JSON escapes/surrogates,
+reconnect/disconnect/timeout timings, platform-unavailable handling, settings
+page/config persistence, credential redaction and unload cleanup) and
+`python3 tools/test/twitch_controls_test.py` (real runtime title-screen run
+against local mock HTTP + WebSocket servers over plain `http://`/`ws://`:
+handshake, welcome, Helix POST, reward notification -> Chaos effect activation,
+`session_reconnect` reconnection/resubscription and log redaction). Platform
+limits are the same as `http`/`ws` above: Windows desktop can use real
+`wss://`/`https://` via WinHTTP; Linux/Android builds can use plain local
+mock/proxy URLs but have no TLS; UWP stubs the API. Live Twitch validation
+needs real user credentials and network and was not part of headless tests;
+Windows WinHTTP, phone and console networking remain hardware-unverified.
 
 ## PodcastBreak and Podcast HUD (`mods/chaos.lua`, `mods/podcast_hud.lua`, `mods/lib/media_status.lua`)
 

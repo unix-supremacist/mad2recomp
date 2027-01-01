@@ -840,13 +840,13 @@ func linkRecomp(ctx context.Context, root string, t buildTarget, us []unit, prog
 	if t.android != "" {
 		args = append(args, "-shared", "-s", "-Wl,-soname,libmain.so", "-Wl,--gc-sections", "-Wl,-z,max-page-size=16384", "-Wl,-z,defs", "-lm", "-ldl", "-llog")
 	} else if t.x64 {
-		args = append(args, "-static", "-Wl,--gc-sections", "-Wl,--stack,16777216", "-lws2_32", "-lwinmm", "-luser32", "-lpthread", "-lkernel32", "-ladvapi32")
+		args = append(args, "-static", "-Wl,--gc-sections", "-Wl,--stack,16777216", "-lws2_32", "-lwinhttp", "-lwinmm", "-luser32", "-lpthread", "-lkernel32", "-ladvapi32")
 	} else if t.windows {
 		// The guest Mad2.exe range 0x400000-0x13d14c8 must be free at start-up (Windows puts heaps there otherwise): the program is based
 		// at 0x400000 and owns that range as its .gx section; its own code is above, and it may use addresses over 2 GB.
 		args = append(args, "-static", "-Wl,--gc-sections", "-Wl,-u,_mad2_gx", "-Wl,--large-address-aware", "-Wl,--disable-dynamicbase",
 			"-Wl,--image-base=0x400000", "-Wl,--section-start=.gx=0x401000", "-Wl,--section-start=.text=0x6400000", "-Wl,--stack,8388608",
-			"-lws2_32", "-lwinmm", "-luser32", "-lpthread", "-lkernel32", "-ladvapi32")
+			"-lws2_32", "-lwinhttp", "-lwinmm", "-luser32", "-lpthread", "-lkernel32", "-ladvapi32")
 	} else {
 		args = append(args, "-Wl,-Ttext-segment=0x08048000", "-Wl,--gc-sections", "-Wl,-z,noexecstack")
 		args = append(append(args, profileLink()...), "-lm", "-lpthread", "-ldl")

@@ -1881,7 +1881,7 @@ static void mad2_lua_clear_subs_for_mod(lua_State *L, int mi) {
 }
 static void mad2_lua_clear_overrides_for_mod(int mi) {
     mad2_fx_clear(mi);
-    if (mi >= 0 && mi < g_lua.nmods) mad2_net_close_owner(g_lua.mods[mi].id);
+    if (mi >= 0 && mi < g_lua.nmods) { mad2_net_close_owner(g_lua.mods[mi].id); mad2_web_close_owner(g_lua.mods[mi].id); }
     if (mi < 0) return;
     int w = 0;
     for (int i = 0; i < g_lua.niovs; i++) {
@@ -2062,8 +2062,8 @@ static void mad2_lua_load_file(lua_State *L, const char *path, const char *stem)
         return;
     }
     int def_ref = LUA_NOREF, mi = g_lua.nmods;
-    unsigned ach_before = mad2_ach_stamp(); unsigned fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp();
-    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) { mad2_ach_unload_mod(id, 0, ach_before); mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); return; }
+    unsigned ach_before = mad2_ach_stamp(); unsigned fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp(); long long web_before = mad2_web_stamp();
+    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) { mad2_ach_unload_mod(id, 0, ach_before); mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); mad2_web_rollback_after(web_before); return; }
     mad2_lua_install_def(L, def_ref, -1, stem, 0, 0, 0, 0, 0, 0);
     Mad2LuaMod *m = &g_lua.mods[mi];
     m->enabled = 1;
@@ -2087,8 +2087,8 @@ static int mad2_lua_reload_slot(int mi, int enable, int run_init) {
     if (!stem[0]) snprintf(stem, sizeof stem, "%s", m->id);
     snprintf(path, sizeof path, "%s/%s.lua", g_lua.mods_dir, stem);
     int def_ref = LUA_NOREF;
-    unsigned ach_before = mad2_ach_stamp(), fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp();
-    if (!mad2_lua_exec_file(g_lua.L, path, stem, &def_ref)) { mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); return 0; }
+    unsigned ach_before = mad2_ach_stamp(), fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp(), web_before = mad2_web_stamp();
+    if (!mad2_lua_exec_file(g_lua.L, path, stem, &def_ref)) { mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); mad2_web_rollback_after(web_before); return 0; }
     unsigned ach_after = mad2_ach_stamp(), fx_after = mad2_fx_stamp();
     mad2_lua_install_def(g_lua.L, def_ref, mi, stem, enable, run_init, ach_before, ach_after, fx_before, fx_after);
     return 1;
@@ -2354,6 +2354,142 @@ static const luaL_Reg mad2_lua_net_funcs[] = {
     {"connect", lua_net_connect}, {"send", lua_net_send}, {"status", lua_net_status},
     {"poll", lua_net_poll}, {"close", lua_net_close}, {"active", lua_net_active}, {NULL, NULL}
 };
+/* ---- web (HTTP/WebSocket) API; see native_web.h and docs/MODS.md ---- */
+static int lua_web_header(const char *name, size_t nl, const char *val, size_t vl) {
+    if (!nl || nl > 128 || vl > 4096) return 0;
+    for (size_t i = 0; i < nl; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (!(isalnum(c) || c == '-' || c == '_' || c == '.')) return 0;
+    }
+    for (size_t i = 0; i < vl; i++) {
+        unsigned char c = (unsigned char)val[i];
+        if (c == '\r' || c == '\n' || c == 0 || c == 127) return 0;
+    }
+    return 1;
+}
+static int lua_web_build_headers(lua_State *L, int idx, char *out, size_t cap, char *err, size_t errn) {
+    out[0] = 0;
+    if (lua_isnoneornil(L, idx)) return 1;
+    if (!lua_istable(L, idx)) { snprintf(err, errn, "headers must be a table"); return 0; }
+    size_t used = 0;
+    idx = lua_absindex(L, idx);
+    lua_pushnil(L);
+    while (lua_next(L, idx)) {
+        if (!lua_isstring(L, -2) || !lua_isstring(L, -1)) {
+            lua_pop(L, 2); snprintf(err, errn, "header names and values must be strings"); return 0;
+        }
+        size_t nl = 0, vl = 0;
+        const char *name = lua_tolstring(L, -2, &nl);
+        const char *val = lua_tolstring(L, -1, &vl);
+        if (!lua_web_header(name, nl, val, vl)) {
+            lua_pop(L, 2); snprintf(err, errn, "invalid header name or value (CR/LF not allowed)"); return 0;
+        }
+        if (used + nl + vl + 5 > cap) {
+            lua_pop(L, 2); snprintf(err, errn, "headers too large"); return 0;
+        }
+        memcpy(out + used, name, nl); used += nl; out[used++] = ':'; out[used++] = ' ';
+        memcpy(out + used, val, vl); used += vl; out[used++] = '\r'; out[used++] = '\n'; out[used] = 0;
+        lua_pop(L, 1);
+    }
+    return 1;
+}
+static int lua_http_request(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "url"); const char *url = luaL_checkstring(L, -1);
+    lua_getfield(L, 1, "method"); const char *method = lua_isnil(L, -1) ? "GET" : luaL_checkstring(L, -1);
+    char hbuf[MAD2_WEB_HTTP_MAX_HDRS + 1], herr[128] = "";
+    lua_getfield(L, 1, "headers");
+    int hok = lua_web_build_headers(L, lua_gettop(L), hbuf, sizeof hbuf, herr, sizeof herr);
+    lua_pop(L, 1);
+    if (!hok) { lua_pushnil(L); lua_pushstring(L, herr); return 2; }
+    lua_getfield(L, 1, "body");
+    size_t blen = 0; const char *body = NULL;
+    if (!lua_isnil(L, -1)) body = luaL_checklstring(L, -1, &blen);
+    const char *owner = mad2_lua_current_mod_id();
+    long long id = 0; char err[200] = "";
+    if (!mad2_web_http_open(owner ? owner : "", method, url, hbuf, body, blen, &id, err, sizeof err)) {
+        lua_pushnil(L); lua_pushstring(L, err); return 2;
+    }
+    lua_pushinteger(L, (lua_Integer)id);
+    return 1;
+}
+static int lua_http_poll(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    int done = 0, status = 0; char *body = NULL, *error = NULL;
+    int found = mad2_web_http_poll(id, &done, &status, &body, &error);
+    if (!found) { free(body); free(error); lua_pushnil(L); lua_pushstring(L, "missing"); return 2; }
+    if (!done) { free(body); free(error); lua_pushnil(L); lua_pushstring(L, "pending"); return 2; }
+    lua_newtable(L);
+    lua_pushinteger(L, status); lua_setfield(L, -2, "status");
+    lua_pushstring(L, body ? body : ""); lua_setfield(L, -2, "body");
+    lua_pushstring(L, error ? error : ""); lua_setfield(L, -2, "error");
+    free(body); free(error);
+    return 1;
+}
+static int lua_http_close(lua_State *L) {
+    lua_pushboolean(L, mad2_web_http_close((long long)luaL_checkinteger(L, 1)));
+    return 1;
+}
+static int lua_http_active(lua_State *L) { lua_pushinteger(L, mad2_web_http_active()); return 1; }
+static int lua_ws_open(lua_State *L) {
+    const char *url = luaL_checkstring(L, 1);
+    char hbuf[MAD2_WEB_HTTP_MAX_HDRS + 1], herr[128] = "";
+    if (!lua_web_build_headers(L, 2, hbuf, sizeof hbuf, herr, sizeof herr)) {
+        lua_pushnil(L); lua_pushstring(L, herr); return 2;
+    }
+    const char *owner = mad2_lua_current_mod_id();
+    long long id = 0; char err[200] = "";
+    if (!mad2_web_ws_open(owner ? owner : "", url, hbuf, &id, err, sizeof err)) {
+        lua_pushnil(L); lua_pushstring(L, err); return 2;
+    }
+    lua_pushinteger(L, (lua_Integer)id);
+    return 1;
+}
+static int lua_ws_send(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    size_t len = 0; const char *data = luaL_checklstring(L, 2, &len);
+    char err[200] = "";
+    if (!mad2_web_ws_send(id, data, len, err, sizeof err)) { lua_pushnil(L); lua_pushstring(L, err); return 2; }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int lua_ws_poll(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    lua_newtable(L); int n = 0;
+    for (int i = 0; i < 64; i++) {
+        char *f = mad2_web_ws_take_frame(id);
+        if (!f) break;
+        lua_pushstring(L, f); lua_rawseti(L, -2, ++n);
+        free(f);
+    }
+    char st[16], err[200];
+    int exists = mad2_web_ws_status(id, st, sizeof st, err, sizeof err);
+    if (!exists) snprintf(st, sizeof st, "missing");
+    lua_pushstring(L, st);
+    lua_pushstring(L, err);
+    return 3;
+}
+static int lua_ws_status(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    char st[16], err[200];
+    int exists = mad2_web_ws_status(id, st, sizeof st, err, sizeof err);
+    if (!exists) snprintf(st, sizeof st, "missing");
+    lua_pushboolean(L, exists); lua_pushstring(L, st); lua_pushstring(L, err);
+    return 3;
+}
+static int lua_ws_close(lua_State *L) {
+    lua_pushboolean(L, mad2_web_ws_close((long long)luaL_checkinteger(L, 1)));
+    return 1;
+}
+static int lua_ws_active(lua_State *L) { lua_pushinteger(L, mad2_web_ws_active()); return 1; }
+static const luaL_Reg mad2_lua_http_funcs[] = {
+    {"request", lua_http_request}, {"poll", lua_http_poll}, {"close", lua_http_close},
+    {"active", lua_http_active}, {NULL, NULL}
+};
+static const luaL_Reg mad2_lua_ws_funcs[] = {
+    {"open", lua_ws_open}, {"send", lua_ws_send}, {"poll", lua_ws_poll},
+    {"status", lua_ws_status}, {"close", lua_ws_close}, {"active", lua_ws_active}, {NULL, NULL}
+};
 static const luaL_Reg mad2_lua_gfx_funcs[] = {
     {"load", lua_gfx_load}, {"load_image", lua_gfx_load_image}, {"size", lua_gfx_size}, {NULL, NULL}
 };
@@ -2530,12 +2666,14 @@ static void mad2_lua_init(void) {
     luaL_newlib(L, mad2_lua_snd_funcs); lua_setfield(L, -2, "sound");
     luaL_newlib(L, mad2_lua_gfx_funcs); lua_setfield(L, -2, "gfx");
     luaL_newlib(L, mad2_lua_net_funcs); lua_setfield(L, -2, "net");
+    luaL_newlib(L, mad2_lua_http_funcs); lua_setfield(L, -2, "http");
+    luaL_newlib(L, mad2_lua_ws_funcs); lua_setfield(L, -2, "ws");
     luaL_newlib(L, mad2_lua_fx_funcs); lua_setfield(L, -2, "fx");
     mad2_lua_ach_open(L); lua_setfield(L, -2, "achievements"); mad2_lua_doors_open(L);
     mad2_lua_rh_open(L); lua_setfield(L, -2, "romhack");
     lua_setglobal(L, "modloader");
     lua_getglobal(L, "modloader");
-    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "net", "fx", "characters", "sound", "achievements", "vars", "objects", "romhack" };
+    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "net", "http", "ws", "fx", "characters", "sound", "achievements", "vars", "objects", "romhack" };
     for (unsigned i = 0; i < sizeof subs / sizeof subs[0]; i++) {
         lua_getfield(L, -1, subs[i]);
         lua_setglobal(L, subs[i]);

@@ -34,6 +34,15 @@ local function add(cat, name, display, e)
     list[#list + 1] = e
 end
 
+-- Stable external/source effect IDs for items whose recomp canonical or display name differs (mad2twitchcontrols mappings).
+local SOURCE_ALIASES = {
+    Invert = { "InvertColors" }, NoColor = { "EliminateChannel" }, Pixels = { "Pixelate" },
+    Mirror = { "InvertX" }, UpsideDown = { "InvertY" }, Split = { "SplitChannels" },
+    MixColors = { "MixupRgb" }, Tunnel = { "Vignette" }, Waves = { "SineDisplace" },
+    Thermal = { "ThermalInversion" }, InsideOut = { "InvertedCulling" }, Lines = { "CRTScanlines" },
+    Double = { "DoubleVision" }, Tiles = { "TextureTileGrid" },
+}
+
 -- Picture ---------------------------------------------------------------------------------------------------------------------------------
 -- view: angle, size, moved x and y, stretched x and y, 1 = black around it (0 = mirrored)
 local function view(a, z, x, y, w, h, black) return { "view", a or 0, z or 1, x or 0, y or 0, w or 1, h or 1, black or 0 } end
@@ -425,8 +434,26 @@ function mod.init()
         end
         e.clear = function(me) drop_pad(me); me.pad = nil; if stop then stop(me) end end
         if e.show then e.min_ms, e.max_ms = e.show, e.show end          -- done at once, the name stays for a moment
+        local extra = SOURCE_ALIASES[e.name]
+        if extra then
+            local have = {}
+            for _, a in ipairs(e.aliases or {}) do have[a] = true end
+            e.aliases = e.aliases or {}
+            for _, a in ipairs(extra) do
+                if a ~= e.name and not have[a] then e.aliases[#e.aliases + 1] = a; have[a] = true end
+            end
+        end
         effects.register(e)
     end
+    modloader.on("effects.trigger", function(id, source)
+        if type(id) ~= "string" or id == "" then return end
+        local e = effects.get(id)
+        if not e then
+            log("Chaos: external trigger" .. (source and (" (" .. tostring(source) .. ")") or "") .. ": unknown effect '" .. tostring(id) .. "'")
+            return
+        end
+        trigger(e)
+    end)
     cfg = settings.load("chaos.cfg", def)
     sanitize_input_cfg()
     math.randomseed(os.time(), modloader.time_ms())

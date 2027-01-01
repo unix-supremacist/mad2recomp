@@ -19,4 +19,4 @@ fi
 J+=("clang $G -O2 -g1 -Wno-return-mismatch -c $S/runtime/linux_runtime64.c -o $O/runtime.o")
 printf '%s\n' "${J[@]}" | nice xargs -P ${JOBS:-$(nproc)} -d '\n' -I{} sh -c '{}' || exit 1
 find $O -name '*.o' > $O/link.txt
-x86_64-w64-mingw32-gcc @$O/link.txt -static -Wl,--gc-sections -Wl,--stack,16777216 -lws2_32 -lwinmm -luser32 -lpthread -lkernel32 -ladvapi32 -o $O/mad2-64.new.exe && mv -f $O/mad2-64.new.exe $O/mad2-retail.exe && ls -la $O/mad2-retail.exe
+x86_64-w64-mingw32-gcc @$O/link.txt -static -Wl,--gc-sections -Wl,--stack,16777216 -lws2_32 -lwinhttp -lwinmm -luser32 -lpthread -lkernel32 -ladvapi32 -o $O/mad2-64.new.exe && mv -f $O/mad2-64.new.exe $O/mad2-retail.exe && ls -la $O/mad2-retail.exe
