@@ -125,14 +125,18 @@ events persistently with `modloader.on(event, fn, true)`; that subscription
 is not removed when the mod that first required the library is disabled.
 
 `mods/lib/effects.lua` is a reusable effect registry/timer. `require("effects").new()`
-returns an independent registry (`register`, `unregister`, `trigger`, `clear`,
-`clear_all`, `tick`, `active`, `active_names`, `remaining_ms`, `set_display`,
-`pick_weighted`). Effect descriptors have `name`, `display`, `weight`, `min_ms`,
-`max_ms` and callbacks `apply(e, effects)` and optional `clear(e, effects)` (if
-present the effect is timed/active until cleared). `new(clock)` takes a function
-for the time in ms, for effects that stand still in a pause. See `mods/chaos.lua`
-for a complete user. `require("effects").dealers.NAME = { ready = fn, deal = fn }`
-lets the Chaos Mode make a shuffle mod deal anew.
+returns an independent registry (`register`, `unregister`, `resolve`, `get`,
+`trigger`, `clear`, `clear_all`, `tick`, `active`, `active_names`,
+`remaining_ms`, `set_display`, `pick_weighted`). Effect descriptors have `name`,
+`display`, optional `aliases` (a list of stable alternative IDs), `weight`,
+`min_ms`, `max_ms` and callbacks `apply(e, effects)` and optional
+`clear(e, effects)` (if present the effect is timed/active until cleared).
+`resolve`, `get`, `trigger`, `clear`, `is_active`, `remaining_ms` and
+`set_display` accept the canonical name or an alias; duplicate or conflicting
+aliases raise an error. `new(clock)` takes a function for the time in ms, for
+effects that stand still in a pause. See `mods/chaos.lua` for a complete user.
+`require("effects").dealers.NAME = { ready = fn, deal = fn }` lets the Chaos
+Mode make a shuffle mod deal anew.
 
 ### Engine events
 
@@ -481,6 +485,38 @@ Test aid: "One after the other instead of by chance" goes through all of them in
 Jumpscares show a picture of the player's own from `mods/data/jumpscares` (.bmp, 0.5 to 1.5 seconds) and play the .wav of the same name
 or, for one without, any .wav that has no picture; none come with the release.
 Controls reach the controller, the keyboard as controller, and the game's own keys and mouse when those are played with.
+
+### Chaos Mode input effects
+
+The input effects are layered overrides (`input.add_override`), so several can
+run at once and clearing one leaves the others untouched. Source IDs are
+stable names or aliases usable through `effects` (`mod.effects` from the Chaos
+mod exposes the registry used by the director):
+
+| Source ID | Canonical effect | Display | Behaviour / config keys |
+|---|---|---|---|
+| `JoystickReversal` | `Reversed` | Reversed Controls | Picks 1–2 eligible axes fresh each trigger. Eligibility: `rev_lx`, `rev_ly`, `rev_rx`, `rev_ry` (all on by default). Duration: `rev_min_ms`/`rev_max_ms` (10000/20000). Display lists the picked axes, e.g. `Reversed Controls (left X, right Y)`; no eligible axes gives `Reversed Controls (none)`. |
+| `StickPercentLimit` | `StickLimit` | Limited Stick Range | Picks one percent in `stick_min_percent`..`stick_max_percent` (10..70 default) and scales the enabled sticks to it: `stick_l`, `stick_r` (both on by default). Duration: `stick_min_ms`/`stick_max_ms` (10000/20000). |
+| `SwapAB` | `SwapAB` | Swapped A/B | Swaps the A and B buttons. Duration: `swap_ab_min_ms`/`swap_ab_max_ms` (10000/20000). |
+| `SwapXY` | `SwapXY` | Swapped X/Y | Swaps the X and Y buttons. Duration: `swap_xy_min_ms`/`swap_xy_max_ms` (10000/20000). |
+| `RandomPressStart` | `RandomPressStart` | Phantom Start Presses | Pulses Start for 150 ms at random intervals in `press_start_min_ms`..`press_start_max_ms` (2000..15000), for `press_start_duration_ms` (60000). |
+| `RandomPressA` | `RandomPressA` | Phantom A Presses | Same 150 ms pulses at `press_a_min_ms`..`press_a_max_ms` (1000..5000), duration `press_a_duration_ms` (60000). |
+| `RandomPressB` | `RandomPressB` | Phantom B Presses | Pulses B at `press_b_min_ms`..`press_b_max_ms` (1000..2000), duration `press_b_duration_ms` (60000). |
+| `PressY` | `PressY` | Phantom Y Presses | Pulses Y every `press_y_interval_ms` (1000), duration `press_y_duration_ms` (60000). |
+| `PressX` | `PressX` | Phantom X Presses | Pulses X at `press_x_min_ms`..`press_x_max_ms` (10000..20000), duration `press_x_duration_ms` (60000). |
+| `StickDirectionDisable` | `NoDirection` | Disabled Stick Direction | Picks one of eight left/right stick directions and blocks it; display names the stick and direction, e.g. `Disabled Stick Direction (right stick, left)`. Duration: `stick_disable_duration_ms` (60000). |
+
+Each input effect keeps its own weight in `chaos.cfg` (`w_<canonical name>`) and
+its duration/interval keys above; the Chaos Mode page exposes them under
+Controls. `input_broadcast` (default true) sends overrides to all four XInput
+slots, matching the source mod's default, or set it to 0 with `input_player`
+0..3 to target one controller. Overrides still reach the game's keyboard and
+mouse path unless the target excludes player 1. The existing recomp-only
+effects (`ButtonSwap`, `Phantom`, `SwapDpad`, `SwapSticks`, `StickDrift`,
+`Jitter`, `AxisLock`, `EightWays`, `Lag`, `ButtonInvert`) remain available.
+`lua5.4 tools/test/input_effects_test.lua` checks the Lua specs, labels,
+durations and weights; `tools/test/input_override_test.c` checks the native
+transforms with scripted raw/overridden pad states.
 
 ## Randomizer (`mods/randomizer.lua`, 2026-12-28)
 

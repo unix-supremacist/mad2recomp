@@ -32,9 +32,16 @@ end
 -- clock: a function that returns the time in ms the effects run by; without one the real time
 function M.new(clock)
     local now_ms = clock or now_ms
-    local entries = {}  -- name -> descriptor
-    local active = {}   -- name -> { effect = desc, expires_at = ms }
+    local entries = {}  -- canonical name -> descriptor
+    local aliases = {}  -- alias or canonical name -> canonical name
+    local active = {}   -- canonical name -> { effect = desc, expires_at = ms }
     local api = {}
+
+    local function canonical(name)
+        if type(name) ~= "string" then return nil end
+        if entries[name] then return name end
+        return aliases[name]
+    end
 
     local function rand_range(lo, hi)
         lo = math.floor(tonumber(lo) or 0)
@@ -55,17 +62,46 @@ function M.new(clock)
         e.min_ms = tonumber(e.min_ms) or 10000
         e.max_ms = tonumber(e.max_ms) or e.min_ms
         if e.max_ms < e.min_ms then e.max_ms = e.min_ms end
+        local old = entries[e.name]
+        if old and type(old.aliases) == "table" then
+            for _, a in ipairs(old.aliases) do if aliases[a] == e.name then aliases[a] = nil end end
+        end
+        local list, seen = {}, { [e.name] = true }
+        if desc.aliases ~= nil then
+            if type(desc.aliases) ~= "table" then error("effects.register: aliases must be a list") end
+            for _, a in ipairs(desc.aliases) do
+                if type(a) ~= "string" or a == "" then error("effects.register: alias must be a non-empty string") end
+                if seen[a] then error("effects.register: duplicate alias " .. a) end
+                local owner = aliases[a]
+                if owner and owner ~= e.name and entries[owner] then
+                    error("effects.register: alias " .. a .. " already names " .. owner)
+                end
+                seen[a] = true
+                list[#list + 1] = a
+            end
+        end
+        e.aliases = list
         entries[e.name] = e
+        aliases[e.name] = e.name
+        for _, a in ipairs(list) do aliases[a] = e.name end
         return e
     end
 
     function api.unregister(name)
-        if active[name] then api.clear(name) end
-        if entries[name] then entries[name] = nil; return true end
-        return false
+        local key = canonical(name)
+        if not key then return false end
+        if active[key] then api.clear(key) end
+        local e = entries[key]
+        if e and type(e.aliases) == "table" then
+            for _, a in ipairs(e.aliases) do if aliases[a] == key then aliases[a] = nil end end
+        end
+        if aliases[key] == key then aliases[key] = nil end
+        entries[key] = nil
+        return true
     end
 
-    function api.get(name) return entries[name] end
+    function api.resolve(name) return canonical(name) end
+    function api.get(name) local key = canonical(name); return key and entries[key] or nil end
 
     function api.list()
         local out = {}
@@ -74,31 +110,37 @@ function M.new(clock)
         return out
     end
 
-    function api.is_active(name) return active[name] ~= nil end
+    function api.is_active(name)
+        local key = canonical(name)
+        return key ~= nil and active[key] ~= nil
+    end
 
     function api.set_display(name, display)
-        local e = entries[name]
+        local e = api.get(name)
         if e then e.current_display = tostring(display or e.display) end
     end
 
     function api.trigger(name, duration_override_ms)
-        local e = entries[name]
-        if not e then return false end
+        local key = canonical(name)
+        if not key then return false end
+        local e = entries[key]
         local t = now_ms()
         e.current_display = e.display
         if e.apply then e.apply(e, api) end
         if e.clear then
             local dur = tonumber(duration_override_ms)
             if not dur or dur <= 0 then dur = rand_range(e.min_ms, e.max_ms) end
-            active[name] = { effect = e, expires_at = t + dur }
+            active[key] = { effect = e, expires_at = t + dur }
         end
         return true
     end
 
     function api.clear(name)
-        local a = active[name]
+        local key = canonical(name)
+        if not key then return false end
+        local a = active[key]
         if not a then return false end
-        active[name] = nil
+        active[key] = nil
         local e = a.effect
         if e.clear then e.clear(e, api) end
         return true
@@ -140,7 +182,8 @@ function M.new(clock)
     end
 
     function api.remaining_ms(name)
-        local a = active[name]
+        local key = canonical(name)
+        local a = key and active[key]
         if not a then return nil end
         local left = a.expires_at - now_ms()
         if left < 0 then left = 0 end

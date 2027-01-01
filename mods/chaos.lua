@@ -16,6 +16,12 @@ local pi, sin, cos, rnd = math.pi, math.sin, math.cos, math.random
 local function between(a, b) return a + (b - a) * rnd() end
 local function sign() return rnd(2) == 1 and 1 or -1 end
 local function one(t) return t[rnd(#t)] end
+local function clampint(v, lo, hi)
+    v = math.floor(tonumber(v) or lo)
+    if v < lo then return lo end
+    if v > hi then return hi end
+    return v
+end
 
 local CATEGORIES = {
     { key = "picture", title = "Picture" }, { key = "controls", title = "Controls" }, { key = "world", title = "World" },
@@ -86,11 +92,35 @@ local NAMES = { { "A", B.A }, { "B", B.B }, { "X", B.X }, { "Y", B.Y }, { "LB", 
 local function dealt(t) local r = {}; for i, v in ipairs(t) do r[i] = v end; for i = #r, 2, -1 do local j = rnd(i); r[i], r[j] = r[j], r[i] end; return r end
 
 controls("Reversed", "Reversed Controls", function(e, api)
-    local axes = dealt { { "left stick sideways", "invert_lx" }, { "left stick up and down", "invert_ly" }, { "right stick sideways", "invert_rx" }, { "right stick up and down", "invert_ry" } }
-    e.pad = { [axes[1][2]] = true }; local n = axes[1][1]
-    if rnd(2) == 1 then e.pad[axes[2][2]] = true; n = n .. ", " .. axes[2][1] end
-    api.set_display(e.name, "Reversed: " .. n) end)
-controls("StickLimit", "Tired Sticks", function(e) local v = between(.35, .7); e.pad = { scale_l = v, scale_r = v } end)
+    local options = {
+        { cfg.rev_lx ~= false, "invert_lx", "left X" },
+        { cfg.rev_ly ~= false, "invert_ly", "left Y" },
+        { cfg.rev_rx ~= false, "invert_rx", "right X" },
+        { cfg.rev_ry ~= false, "invert_ry", "right Y" },
+    }
+    local eligible = {}
+    for _, o in ipairs(options) do if o[1] then eligible[#eligible + 1] = o end end
+    local count = #eligible >= 2 and rnd(1, 2) or (#eligible > 0 and 1 or 0)
+    local pad, labels = {}, {}
+    for i = 1, count do
+        local j = rnd(i, #eligible)
+        eligible[i], eligible[j] = eligible[j], eligible[i]
+        local o = eligible[i]
+        pad[o[2]] = true
+        labels[i] = o[3]
+    end
+    e.pad = pad
+    api.set_display(e.name, "Reversed Controls (" .. (#labels > 0 and table.concat(labels, ", ") or "none") .. ")")
+end, { aliases = { "JoystickReversal" }, duration_keys = { "rev_min_ms", "rev_max_ms" } })
+controls("StickLimit", "Limited Stick Range", function(e)
+    local lo = clampint(cfg.stick_min_percent, 0, 100)
+    local hi = clampint(cfg.stick_max_percent, lo, 100)
+    local scale = rnd(lo, hi) / 100
+    local pad = {}
+    if cfg.stick_l ~= false then pad.scale_l = scale end
+    if cfg.stick_r ~= false then pad.scale_r = scale end
+    e.pad = pad
+end, { aliases = { "StickPercentLimit" }, duration_keys = { "stick_min_ms", "stick_max_ms" } })
 controls("ButtonSwap", "Swapped Buttons", function(e, api)
     local d, map, text = dealt(NAMES), {}, {}
     if rnd(3) == 3 then          -- a round of three
@@ -101,16 +131,25 @@ controls("ButtonSwap", "Swapped Buttons", function(e, api)
         api.set_display(e.name, "Swapped: " .. table.concat(text, ", "))
     end
     e.pad = { map_buttons = map } end)
+controls("SwapAB", "Swapped A/B", function(e) e.pad = { swap_ab = true } end, { duration_keys = { "swap_ab_min_ms", "swap_ab_max_ms" } })
+controls("SwapXY", "Swapped X/Y", function(e) e.pad = { swap_xy = true } end, { duration_keys = { "swap_xy_min_ms", "swap_xy_max_ms" } })
 controls("SwapDpad", "D-Pad and Buttons Swapped", function(e)
     e.pad = { map_buttons = { [B.A] = B.DPAD_DOWN, [B.DPAD_DOWN] = B.A, [B.B] = B.DPAD_RIGHT, [B.DPAD_RIGHT] = B.B, [B.X] = B.DPAD_LEFT, [B.DPAD_LEFT] = B.X, [B.Y] = B.DPAD_UP, [B.DPAD_UP] = B.Y } } end)
 controls("SwapSticks", "Swapped Sticks", function(e) e.pad = { swap_sticks = true } end)
 controls("StickDrift", "Stick Drift", function(e) local a, v = between(0, 2 * pi), between(.2, .6) * 32767; e.pad = { bias_lx = math.floor(cos(a) * v), bias_ly = math.floor(sin(a) * v) } end)
 controls("Jitter", "Shaky Hands", function(e) e.pad = { bias_lx = 1 } end, { every = function(e)
     e.pad = { bias_lx = rnd(-9000, 9000), bias_ly = rnd(-9000, 9000), bias_rx = rnd(-5000, 5000), bias_ry = rnd(-5000, 5000) }; return true end })
-controls("NoDirection", "One Way Missing", function(e, api)
-    local k = rnd(4); local K = input.blocks
-    e.pad = { block_stick_directions = ({ K.LEFT_UP, K.LEFT_DOWN, K.LEFT_LEFT, K.LEFT_RIGHT })[k] }
-    api.set_display(e.name, "No Walking " .. ({ "Up", "Down", "Left", "Right" })[k]) end)
+controls("NoDirection", "Disabled Stick Direction", function(e, api)
+    local K = input.blocks
+    local sticks = {
+        { "left", { { K.LEFT_UP, "up" }, { K.LEFT_DOWN, "down" }, { K.LEFT_LEFT, "left" }, { K.LEFT_RIGHT, "right" } } },
+        { "right", { { K.RIGHT_UP, "up" }, { K.RIGHT_DOWN, "down" }, { K.RIGHT_LEFT, "left" }, { K.RIGHT_RIGHT, "right" } } },
+    }
+    local s, d = rnd(2), rnd(4)
+    local pick = sticks[s][2][d]
+    e.pad = { block_stick_directions = pick[1] }
+    api.set_display(e.name, "Disabled Stick Direction (" .. sticks[s][1] .. " stick, " .. pick[2] .. ")")
+end, { aliases = { "StickDirectionDisable" }, duration_keys = { "stick_disable_duration_ms", "stick_disable_duration_ms" } })
 controls("AxisLock", "On Rails", function(e, api)
     local K, k = input.blocks, rnd(2)
     e.pad = { block_stick_directions = k == 1 and K.LEFT_UP | K.LEFT_DOWN or K.LEFT_LEFT | K.LEFT_RIGHT }
@@ -122,6 +161,43 @@ controls("Phantom", "Phantom Presses", function(e, api) local b = NAMES[rnd(5)];
     { max_ms = 30000, every = function(e)
         if e.off and S.clock >= e.off then e.off, e.pad, e.next = nil, nil, S.clock + rnd(700, 4000); return true end
         if not e.off and S.clock >= e.next then e.off, e.pad = S.clock + 150, { force_hold_buttons = e.b }; return true end end })
+
+local function press_interval(e)
+    local lo = clampint(cfg[e.interval_min_key], 100, 3600000)
+    local hi = clampint(cfg[e.interval_max_key], lo, 3600000)
+    return rnd(lo, hi)
+end
+local function periodic_press(name, display, button, min_key, max_key, duration_key)
+    controls(name, display, function(e)
+        e.pulse_until, e.pad = nil, nil
+        e.next_due = S.clock + press_interval(e)
+    end, {
+        button = button, interval_min_key = min_key, interval_max_key = max_key,
+        duration_keys = { duration_key, duration_key },
+        every = function(e)
+            if e.pulse_until then
+                if S.clock >= e.pulse_until then
+                    e.pulse_until, e.pad = nil, nil
+                    e.next_due = S.clock + press_interval(e)
+                    return true
+                end
+                return false
+            end
+            if e.next_due == nil then e.next_due = S.clock + press_interval(e) end
+            if S.clock >= e.next_due then
+                e.pulse_until, e.pad = S.clock + 150, { force_hold_buttons = e.button }
+                return true
+            end
+            return false
+        end,
+        stop = function(e) e.pulse_until, e.pad, e.next_due = nil, nil, nil end,
+    })
+end
+periodic_press("RandomPressStart", "Phantom Start Presses", B.START, "press_start_min_ms", "press_start_max_ms", "press_start_duration_ms")
+periodic_press("RandomPressA", "Phantom A Presses", B.A, "press_a_min_ms", "press_a_max_ms", "press_a_duration_ms")
+periodic_press("RandomPressB", "Phantom B Presses", B.B, "press_b_min_ms", "press_b_max_ms", "press_b_duration_ms")
+periodic_press("PressY", "Phantom Y Presses", B.Y, "press_y_interval_ms", "press_y_interval_ms", "press_y_duration_ms")
+periodic_press("PressX", "Phantom X Presses", B.X, "press_x_min_ms", "press_x_max_ms", "press_x_duration_ms")
 
 -- World -----------------------------------------------------------------------------------------------------------------------------------
 add("world", "SlowMotion", "Slow Motion", { start = function() S.scale = .5 end, stop = function() S.scale = 1 end, min_ms = 6000, max_ms = 12000 })
@@ -204,9 +280,51 @@ local function next_one()
 end
 local function pause_ms() return between(cfg.min_s, math.max(cfg.min_s, cfg.max_s)) * 1000 end
 
+local SOURCE_DEFAULTS = {
+    input_broadcast = true, input_player = 0,
+    rev_lx = true, rev_ly = true, rev_rx = true, rev_ry = true,
+    rev_min_ms = 10000, rev_max_ms = 20000,
+    stick_min_percent = 10, stick_max_percent = 70, stick_l = true, stick_r = true,
+    stick_min_ms = 10000, stick_max_ms = 20000,
+    swap_ab_min_ms = 10000, swap_ab_max_ms = 20000,
+    swap_xy_min_ms = 10000, swap_xy_max_ms = 20000,
+    press_start_min_ms = 2000, press_start_max_ms = 15000, press_start_duration_ms = 60000,
+    press_a_min_ms = 1000, press_a_max_ms = 5000, press_a_duration_ms = 60000,
+    press_b_min_ms = 1000, press_b_max_ms = 2000, press_b_duration_ms = 60000,
+    press_y_interval_ms = 1000, press_y_duration_ms = 60000,
+    press_x_min_ms = 10000, press_x_max_ms = 20000, press_x_duration_ms = 60000,
+    stick_disable_duration_ms = 60000,
+}
+local MS_PAIRS = {
+    { "rev_min_ms", "rev_max_ms" }, { "stick_min_ms", "stick_max_ms" },
+    { "swap_ab_min_ms", "swap_ab_max_ms" }, { "swap_xy_min_ms", "swap_xy_max_ms" },
+    { "press_start_min_ms", "press_start_max_ms" }, { "press_a_min_ms", "press_a_max_ms" },
+    { "press_b_min_ms", "press_b_max_ms" }, { "press_x_min_ms", "press_x_max_ms" },
+}
+local MS_FIXED = {
+    "press_start_duration_ms", "press_a_duration_ms", "press_b_duration_ms",
+    "press_y_duration_ms", "press_x_duration_ms", "press_y_interval_ms", "stick_disable_duration_ms",
+}
+local function sanitize_input_cfg()
+    cfg.input_player = clampint(cfg.input_player, 0, 3)
+    cfg.stick_min_percent = clampint(cfg.stick_min_percent, 0, 100)
+    cfg.stick_max_percent = clampint(cfg.stick_max_percent, cfg.stick_min_percent, 100)
+    for _, p in ipairs(MS_PAIRS) do
+        local lo = clampint(cfg[p[1]], 100, 3600000)
+        local hi = clampint(cfg[p[2]], lo, 3600000)
+        cfg[p[1]], cfg[p[2]] = lo, hi
+    end
+    for _, k in ipairs(MS_FIXED) do cfg[k] = clampint(cfg[k], 100, 3600000) end
+    for _, e in ipairs(list) do
+        e.weight = math.max(0, math.min(100, math.floor(tonumber(cfg["w_" .. e.name]) or e.weight)))
+        if e.duration_keys then e.min_ms, e.max_ms = cfg[e.duration_keys[1]], cfg[e.duration_keys[2]] end
+    end
+end
+
 function mod.init()
     local def = { on = true, min_s = 5, max_s = 15, most = 4, in_order = false, hud = true, corner = 3, size = 2, seconds = true }
     for _, c in ipairs(CATEGORIES) do def["cat_" .. c.key] = true end
+    for k, v in pairs(SOURCE_DEFAULTS) do def[k] = v end
     for _, e in ipairs(list) do
         def["w_" .. e.name] = e.weight
         local start, stop = e.start, e.stop
@@ -216,6 +334,7 @@ function mod.init()
         effects.register(e)
     end
     cfg = settings.load("chaos.cfg", def)
+    sanitize_input_cfg()
     math.randomseed(os.time(), modloader.time_ms())
     world.init()
     for _, c in ipairs(CHEATS) do cheatvars.state(c[1]) end          -- looked for from now on
@@ -254,7 +373,15 @@ function mod.on_frame(dt)
         end
         if on and e.every and e.every(e) then e.dirty = true end
         if e.layer and (not on or e.dirty) then drop_pad(e) end
-        if on and e.pad and not e.layer then e.layer = input.add_override(e.pad) end
+        if on and e.pad and not e.layer then
+            local spec = e.pad
+            if e.cat == "controls" and not cfg.input_broadcast and spec.player == nil then
+                spec = {}
+                for k, v in pairs(e.pad) do spec[k] = v end
+                spec.player = clampint(cfg.input_player, 0, 3)
+            end
+            e.layer = input.add_override(spec)
+        end
         e.dirty = false
     end
     fx.set(pic)
@@ -282,6 +409,58 @@ function mod.on_hud(hud, w, h)
     for i, l in ipairs(lines) do
         hud.text(cfg.corner % 2 == 1 and 24 or w - 24 - hud.text_width(l, s), y + (i - 1) * line, l, 0xFFFFC83C, s, true)
     end
+end
+
+local function render_input_options(ui)
+    ui.space(6)
+    ui.label("Input effects: source settings (times in milliseconds)")
+    cfg.input_broadcast = ui.checkbox_row("Apply input effects to all controllers", cfg.input_broadcast)
+    if not cfg.input_broadcast then
+        cfg.input_player = ui.prop_int_row("Controller XInput index (0-3)", cfg.input_player, 0, 3, 1)
+    end
+    ui.label("Reversed Controls: eligible axes")
+    cfg.rev_lx = ui.checkbox_row("Left stick X", cfg.rev_lx)
+    cfg.rev_ly = ui.checkbox_row("Left stick Y", cfg.rev_ly)
+    cfg.rev_rx = ui.checkbox_row("Right stick X", cfg.rev_rx)
+    cfg.rev_ry = ui.checkbox_row("Right stick Y", cfg.rev_ry)
+    cfg.rev_min_ms = ui.prop_int_row("Reversed minimum duration (ms)", cfg.rev_min_ms, 100, 3600000, 500)
+    cfg.rev_max_ms = ui.prop_int_row("Reversed maximum duration (ms)", cfg.rev_max_ms, 100, 3600000, 500)
+
+    ui.space(4)
+    ui.label("Limited Stick Range")
+    cfg.stick_min_percent = ui.prop_int_row("Minimum percent", cfg.stick_min_percent, 0, 100, 1)
+    cfg.stick_max_percent = ui.prop_int_row("Maximum percent", cfg.stick_max_percent, 0, 100, 1)
+    cfg.stick_l = ui.checkbox_row("Affect left stick", cfg.stick_l)
+    cfg.stick_r = ui.checkbox_row("Affect right stick", cfg.stick_r)
+    cfg.stick_min_ms = ui.prop_int_row("Minimum duration (ms)", cfg.stick_min_ms, 100, 3600000, 500)
+    cfg.stick_max_ms = ui.prop_int_row("Maximum duration (ms)", cfg.stick_max_ms, 100, 3600000, 500)
+
+    ui.space(4)
+    ui.label("Swapped A/B and Swapped X/Y")
+    cfg.swap_ab_min_ms = ui.prop_int_row("Swapped A/B minimum duration (ms)", cfg.swap_ab_min_ms, 100, 3600000, 500)
+    cfg.swap_ab_max_ms = ui.prop_int_row("Swapped A/B maximum duration (ms)", cfg.swap_ab_max_ms, 100, 3600000, 500)
+    cfg.swap_xy_min_ms = ui.prop_int_row("Swapped X/Y minimum duration (ms)", cfg.swap_xy_min_ms, 100, 3600000, 500)
+    cfg.swap_xy_max_ms = ui.prop_int_row("Swapped X/Y maximum duration (ms)", cfg.swap_xy_max_ms, 100, 3600000, 500)
+
+    ui.space(4)
+    ui.label("Phantom button presses (150 ms pulses)")
+    cfg.press_start_min_ms = ui.prop_int_row("Start minimum interval (ms)", cfg.press_start_min_ms, 100, 3600000, 100)
+    cfg.press_start_max_ms = ui.prop_int_row("Start maximum interval (ms)", cfg.press_start_max_ms, 100, 3600000, 100)
+    cfg.press_start_duration_ms = ui.prop_int_row("Start duration (ms)", cfg.press_start_duration_ms, 100, 3600000, 500)
+    cfg.press_a_min_ms = ui.prop_int_row("A minimum interval (ms)", cfg.press_a_min_ms, 100, 3600000, 100)
+    cfg.press_a_max_ms = ui.prop_int_row("A maximum interval (ms)", cfg.press_a_max_ms, 100, 3600000, 100)
+    cfg.press_a_duration_ms = ui.prop_int_row("A duration (ms)", cfg.press_a_duration_ms, 100, 3600000, 500)
+    cfg.press_b_min_ms = ui.prop_int_row("B minimum interval (ms)", cfg.press_b_min_ms, 100, 3600000, 100)
+    cfg.press_b_max_ms = ui.prop_int_row("B maximum interval (ms)", cfg.press_b_max_ms, 100, 3600000, 100)
+    cfg.press_b_duration_ms = ui.prop_int_row("B duration (ms)", cfg.press_b_duration_ms, 100, 3600000, 500)
+    cfg.press_y_interval_ms = ui.prop_int_row("Y interval (ms)", cfg.press_y_interval_ms, 100, 3600000, 100)
+    cfg.press_y_duration_ms = ui.prop_int_row("Y duration (ms)", cfg.press_y_duration_ms, 100, 3600000, 500)
+    cfg.press_x_min_ms = ui.prop_int_row("X minimum interval (ms)", cfg.press_x_min_ms, 100, 3600000, 100)
+    cfg.press_x_max_ms = ui.prop_int_row("X maximum interval (ms)", cfg.press_x_max_ms, 100, 3600000, 100)
+    cfg.press_x_duration_ms = ui.prop_int_row("X duration (ms)", cfg.press_x_duration_ms, 100, 3600000, 500)
+
+    ui.space(4)
+    cfg.stick_disable_duration_ms = ui.prop_int_row("Disabled Stick Direction duration (ms)", cfg.stick_disable_duration_ms, 100, 3600000, 500)
 end
 
 function mod.page_render(ui)
@@ -317,10 +496,14 @@ function mod.page_render(ui)
                     if ui.button("Stop") then effects.clear(e.name) end
                 end
             end
+            if c.key == "controls" then render_input_options(ui) end
         end
     end
+    sanitize_input_cfg()
     settings.keep(cfg)
 end
 
 mod.page = { title = "Chaos Mode", render = mod.page_render }
+mod.effects = effects
+mod.config = function() return cfg end
 return mod
