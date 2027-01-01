@@ -1422,6 +1422,7 @@ static void mad2_pump_keys(unsigned esp_scratch) {
 #include "native_images.h"
 #include "native_net.h"
 #include "native_web.h"
+#include "native_libretro.h"
 #include "native_lua.h"
 #define MAD2_TOUCH_DRAW
 #include "native_touch.h"

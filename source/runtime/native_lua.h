@@ -31,6 +31,9 @@
 #define MAD2_D3DPOOL_MANAGED 1u
 #define MAD2_D3DTOP_SELECTARG1 2u
 #define MAD2_D3DTEXF_NONE 0u
+#ifndef MAD2_D3DTEXF_POINT
+#define MAD2_D3DTEXF_POINT 1u
+#endif
 
 #define MAD2_LUA_MAX_MODS 64
 #define MAD2_LUA_MAX_PAGES 64
@@ -87,6 +90,9 @@ typedef struct {
     u32 tex;
     int w, h;
     unsigned char *pixels; /* top-down B,G,R,A rows (D3DFMT_A8R8G8B8 byte order) */
+    int dirty;             /* pixels changed since the last texture upload */
+    unsigned long frame_serial; /* last libretro frame serial copied into pixels */
+    long long lr_id;       /* engine id whose frame is stored in a libretro frame texture */
     char path[512];
 } Mad2LuaTex;
 
@@ -1415,12 +1421,280 @@ static u32 mad2_lua_create_rgba_texture(int w, int h, const unsigned char *pixel
 
 static int mad2_lua_ensure_tex(int idx) {
     if (idx < 0 || idx >= g_lua.ntex || !g_lua.tex[idx].used) return 0;
-    if (g_lua.tex[idx].tex) return 1;
-    u32 tex = mad2_lua_create_rgba_texture(g_lua.tex[idx].w, g_lua.tex[idx].h, g_lua.tex[idx].pixels);
-    if (!tex) return 0;
-    g_lua.tex[idx].tex = tex;
+    Mad2LuaTex *t = &g_lua.tex[idx];
+    if (!t->tex) {
+        u32 tex = mad2_lua_create_rgba_texture(t->w, t->h, t->pixels);
+        if (!tex) return 0;
+        t->tex = tex;
+        t->dirty = 0;
+        return 1;
+    }
+    if (t->dirty) {
+        Mad2D3DLockedRect lr;
+        memset(&lr, 0, sizeof lr);
+        u32 la[5] = { t->tex, 0u, H2G(&lr), 0u, 0u };
+        u32 hr = mad2_menu_dx_invoke(t->tex, g_dxslot.TexLockRect, la, 5);
+        if ((s32)hr < 0 || !lr.pBits) return 0;
+        for (int y = 0; y < t->h; y++)
+            memcpy((unsigned char *)G2H(lr.pBits) + (size_t)y * (size_t)lr.Pitch,
+                   t->pixels + (size_t)y * (size_t)t->w * 4u, (size_t)t->w * 4u);
+        u32 ua[2] = { t->tex, 0u };
+        mad2_menu_dx_invoke(t->tex, g_dxslot.TexUnlockRect, ua, 2);
+        t->dirty = 0;
+    }
     return 1;
 }
+
+/* ---- libretro host API (native_libretro.h) ------------------------------ */
+static void mad2_lua_lr_resolve(const char *p, char *out, size_t n) {
+    if (p && (p[0] == '/' || (p[0] && p[1] == ':'))) snprintf(out, n, "%s", p);
+    else snprintf(out, n, "%s/%s", g_lua.mods_dir, p ? p : "");
+}
+static int lua_lr_available(lua_State *L) {
+    char err[200] = "";
+    int ok = mad2_lr_available(err, sizeof err);
+    lua_pushboolean(L, ok);
+    if (!ok) lua_pushstring(L, err); else lua_pushnil(L);
+    return 2;
+}
+static int lua_lr_open(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "core");
+    const char *core = lua_tostring(L, -1);
+    if (!core || !*core) { lua_pop(L, 1); lua_pushnil(L); lua_pushstring(L, "libretro.open: core is required"); return 2; }
+    char core_path[MAD2_LR_PATH_MAX];
+    mad2_lua_lr_resolve(core, core_path, sizeof core_path);
+    lua_pop(L, 1);
+    char sys_path[MAD2_LR_PATH_MAX], save_path[MAD2_LR_PATH_MAX];
+    lua_getfield(L, 1, "system_dir");
+    const char *sys = lua_tostring(L, -1);
+    if (sys && *sys) mad2_lua_lr_resolve(sys, sys_path, sizeof sys_path);
+    else snprintf(sys_path, sizeof sys_path, "%s", g_lua.mods_dir);
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "save_dir");
+    const char *save = lua_tostring(L, -1);
+    if (save && *save) mad2_lua_lr_resolve(save, save_path, sizeof save_path);
+    else snprintf(save_path, sizeof save_path, "%s", sys_path);
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "hardware_render");
+    int hw = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    char *keys = NULL, *vals = NULL;
+    const char **kp = NULL, **vp = NULL;
+    int nvars = 0;
+    lua_getfield(L, 1, "variables");
+    if (lua_istable(L, -1)) {
+        keys = (char *)calloc(MAD2_LR_MAX_VARS, MAD2_LR_KEY_MAX);
+        vals = (char *)calloc(MAD2_LR_MAX_VARS, MAD2_LR_VAL_MAX);
+        kp = (const char **)calloc(MAD2_LR_MAX_VARS, sizeof *kp);
+        vp = (const char **)calloc(MAD2_LR_MAX_VARS, sizeof *vp);
+        if (keys && vals && kp && vp) {
+            lua_pushnil(L);
+            while (lua_next(L, -2) != 0 && nvars < MAD2_LR_MAX_VARS) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    const char *k = lua_tostring(L, -2);
+                    const char *v = lua_tostring(L, -1);
+                    if (k && v) {
+                        snprintf(keys + (size_t)nvars * MAD2_LR_KEY_MAX, MAD2_LR_KEY_MAX, "%s", k);
+                        snprintf(vals + (size_t)nvars * MAD2_LR_VAL_MAX, MAD2_LR_VAL_MAX, "%s", v);
+                        kp[nvars] = keys + (size_t)nvars * MAD2_LR_KEY_MAX;
+                        vp[nvars] = vals + (size_t)nvars * MAD2_LR_VAL_MAX;
+                        nvars++;
+                    }
+                }
+                lua_pop(L, 1);
+            }
+        }
+    }
+    lua_pop(L, 1);
+    if (nvars > 0 && (!keys || !vals || !kp || !vp)) {
+        free(keys); free(vals); free(kp); free(vp);
+        lua_pushnil(L); lua_pushstring(L, "libretro.open: out of memory"); return 2;
+    }
+    long long id = 0;
+    char err[400] = "";
+    const char *owner = mad2_lua_current_mod_id();
+    int ok = mad2_lr_open(owner ? owner : "", core_path, sys_path, save_path, hw, kp, vp, nvars, &id, err, sizeof err);
+    free(keys); free(vals); free(kp); free(vp);
+    if (!ok) { lua_pushnil(L); lua_pushstring(L, err); return 2; }
+    lua_pushinteger(L, id);
+    return 1;
+}
+static int lua_lr_close(lua_State *L) {
+    lua_pushboolean(L, mad2_lr_close((long long)luaL_checkinteger(L, 1)));
+    return 1;
+}
+static int lua_lr_load_game(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    const char *p = luaL_checkstring(L, 2);
+    char full[MAD2_LR_PATH_MAX];
+    mad2_lua_lr_resolve(p, full, sizeof full);
+    char err[400] = "";
+    if (mad2_lr_load_game(id, full, err, sizeof err)) { lua_pushboolean(L, 1); return 1; }
+    lua_pushboolean(L, 0); lua_pushstring(L, err); return 2;
+}
+static int lua_lr_unload_game(lua_State *L) {
+    lua_pushboolean(L, mad2_lr_unload_game((long long)luaL_checkinteger(L, 1)));
+    return 1;
+}
+static int lua_lr_reset(lua_State *L) {
+    lua_pushboolean(L, mad2_lr_reset((long long)luaL_checkinteger(L, 1)));
+    return 1;
+}
+static int lua_lr_run(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    unsigned buttons = 0;
+    int lx = 0, ly = 0, rx = 0, ry = 0, pulse = 0;
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        lua_getfield(L, 2, "buttons"); buttons = (unsigned)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+        lua_getfield(L, 2, "lx"); lx = (int)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+        lua_getfield(L, 2, "ly"); ly = (int)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+        lua_getfield(L, 2, "rx"); rx = (int)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+        lua_getfield(L, 2, "ry"); ry = (int)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+        lua_getfield(L, 2, "pulse_r"); pulse = lua_toboolean(L, -1); lua_pop(L, 1);
+    }
+    lua_pushboolean(L, mad2_lr_run(id, buttons, lx, ly, rx, ry, pulse));
+    return 1;
+}
+static int lua_lr_info(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    Mad2LrInfo info;
+    if (!mad2_lr_info(id, &info)) { lua_pushnil(L); lua_pushstring(L, "unknown libretro engine"); return 2; }
+    lua_newtable(L);
+    lua_pushboolean(L, info.loaded); lua_setfield(L, -2, "loaded");
+    lua_pushboolean(L, info.core_loaded); lua_setfield(L, -2, "core_loaded");
+    lua_pushboolean(L, info.game_loaded); lua_setfield(L, -2, "game_loaded");
+    lua_pushinteger(L, info.width); lua_setfield(L, -2, "width");
+    lua_pushinteger(L, info.height); lua_setfield(L, -2, "height");
+    lua_pushinteger(L, info.base_width); lua_setfield(L, -2, "base_width");
+    lua_pushinteger(L, info.base_height); lua_setfield(L, -2, "base_height");
+    lua_pushinteger(L, info.max_width); lua_setfield(L, -2, "max_width");
+    lua_pushinteger(L, info.max_height); lua_setfield(L, -2, "max_height");
+    lua_pushnumber(L, info.fps); lua_setfield(L, -2, "fps");
+    lua_pushnumber(L, info.sample_rate); lua_setfield(L, -2, "sample_rate");
+    lua_pushinteger(L, info.pixel_format); lua_setfield(L, -2, "pixel_format");
+    lua_pushboolean(L, info.hw_render); lua_setfield(L, -2, "hardware_render");
+    lua_pushboolean(L, info.hw_negotiated); lua_setfield(L, -2, "hardware_negotiated");
+    lua_pushinteger(L, (lua_Integer)info.frame_serial); lua_setfield(L, -2, "frame_serial");
+    lua_pushstring(L, info.core_name); lua_setfield(L, -2, "core_name");
+    lua_pushstring(L, info.core_version); lua_setfield(L, -2, "core_version");
+    lua_pushstring(L, info.system_dir); lua_setfield(L, -2, "system_dir");
+    lua_pushstring(L, info.save_dir); lua_setfield(L, -2, "save_dir");
+    lua_pushstring(L, info.game_path); lua_setfield(L, -2, "game_path");
+    return 1;
+}
+static int lua_lr_memory_size(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    unsigned kind = (unsigned)luaL_optinteger(L, 2, MAD2_LR_MEMORY_SYSTEM_RAM);
+    lua_pushinteger(L, (lua_Integer)mad2_lr_memory_size(id, kind));
+    return 1;
+}
+static int lua_lr_read_u8(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    unsigned long addr = (unsigned long)luaL_checkinteger(L, 2);
+    unsigned kind = (unsigned)luaL_optinteger(L, 3, MAD2_LR_MEMORY_SYSTEM_RAM);
+    unsigned char v = 0;
+    if (!mad2_lr_read_mem(id, kind, addr, &v, 1)) { lua_pushnil(L); return 1; }
+    lua_pushinteger(L, v);
+    return 1;
+}
+static int lua_lr_write_u8(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    unsigned long addr = (unsigned long)luaL_checkinteger(L, 2);
+    unsigned char v = (unsigned char)luaL_checkinteger(L, 3);
+    unsigned kind = (unsigned)luaL_optinteger(L, 4, MAD2_LR_MEMORY_SYSTEM_RAM);
+    lua_pushboolean(L, mad2_lr_write_mem(id, kind, addr, &v, 1));
+    return 1;
+}
+static int lua_lr_read(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    unsigned long addr = (unsigned long)luaL_checkinteger(L, 2);
+    size_t len = (size_t)luaL_checkinteger(L, 3);
+    unsigned kind = (unsigned)luaL_optinteger(L, 4, MAD2_LR_MEMORY_SYSTEM_RAM);
+    if (len > (1u << 20)) return luaL_error(L, "libretro.read: too many bytes");
+    char *buf = (char *)malloc(len ? len : 1);
+    if (!buf) return luaL_error(L, "out of memory");
+    if (!mad2_lr_read_mem(id, kind, addr, (unsigned char *)buf, len)) { free(buf); lua_pushnil(L); return 1; }
+    lua_pushlstring(L, buf, len);
+    free(buf);
+    return 1;
+}
+static int lua_lr_write(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    unsigned long addr = (unsigned long)luaL_checkinteger(L, 2);
+    size_t len = 0;
+    const char *data = luaL_checklstring(L, 3, &len);
+    unsigned kind = (unsigned)luaL_optinteger(L, 4, MAD2_LR_MEMORY_SYSTEM_RAM);
+    lua_pushboolean(L, mad2_lr_write_mem(id, kind, addr, (const unsigned char *)data, len));
+    return 1;
+}
+static int lua_lr_frame(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    const unsigned char *px = NULL; int w = 0, h = 0; unsigned long serial = 0;
+    if (!mad2_lr_get_frame(id, &px, &w, &h, &serial) || !px) { lua_pushnil(L); return 1; }
+    lua_pushinteger(L, w); lua_pushinteger(L, h);
+    lua_pushlstring(L, (const char *)px, (size_t)w * (size_t)h * 4u);
+    return 3;
+}
+static int lua_lr_draw(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    if (!g_lua.in_hud_draw || !g_lua.dev) return 0;
+    const unsigned char *px = NULL; int w = 0, h = 0; unsigned long serial = 0;
+    if (!mad2_lr_get_frame(id, &px, &w, &h, &serial) || !px || w <= 0 || h <= 0) return 0;
+    float x = (float)luaL_optnumber(L, 2, 0.0);
+    float y = (float)luaL_optnumber(L, 3, 0.0);
+    float dw = (float)luaL_optnumber(L, 4, g_lua.dev_w ? (double)g_lua.dev_w : (double)w);
+    float dh = (float)luaL_optnumber(L, 5, g_lua.dev_h ? (double)g_lua.dev_h : (double)h);
+    /* One reusable frame texture for every engine: only one challenge draws per frame and
+     * reusing a single slot keeps engine open/close/reload cycles from filling the texture table. */
+    const char *key = "@libretro/frame";
+    int hnd = mad2_lua_tex_find_key(key);
+    int idx = hnd - 1;
+    size_t bytes = (size_t)w * (size_t)h * 4u;
+    if (hnd <= 0) {
+        unsigned char *copy = (unsigned char *)malloc(bytes);
+        if (!copy) return 0;
+        memcpy(copy, px, bytes);
+        hnd = mad2_lua_tex_register(key, w, h, copy);
+        if (!hnd) return 0;
+        idx = hnd - 1;
+        g_lua.tex[idx].frame_serial = serial;
+        g_lua.tex[idx].lr_id = id;
+        g_lua.tex[idx].dirty = 1;
+    } else {
+        Mad2LuaTex *t = &g_lua.tex[idx];
+        if (t->w != w || t->h != h) {
+            unsigned char *copy = (unsigned char *)malloc(bytes);
+            if (!copy) return 0;
+            memcpy(copy, px, bytes);
+            free(t->pixels);
+            t->pixels = copy; t->w = w; t->h = h;
+            if (t->tex) { mad2_menu_dx_release(t->tex); t->tex = 0; }
+            t->frame_serial = serial; t->lr_id = id; t->dirty = 1;
+        } else if (t->lr_id != id || t->frame_serial != serial) {
+            memcpy(t->pixels, px, bytes);
+            t->frame_serial = serial; t->lr_id = id; t->dirty = 1;
+        }
+    }
+    if (!mad2_lua_ensure_tex(idx)) return 0;
+    Mad2LuaTex *t = &g_lua.tex[idx];
+    mad2_menu_set_ss(g_lua.dev, 0, MAD2_D3DSAMP_MAGFILTER, MAD2_D3DTEXF_POINT);
+    mad2_menu_set_ss(g_lua.dev, 0, MAD2_D3DSAMP_MINFILTER, MAD2_D3DTEXF_POINT);
+    mad2_lua_draw_tex_quad_raw(g_lua.dev, t->tex, x, y, dw, dh, 0, 0, 1, 1, 0xFFFFFFFFu);
+    mad2_menu_set_ss(g_lua.dev, 0, MAD2_D3DSAMP_MAGFILTER, MAD2_D3DTEXF_LINEAR);
+    mad2_menu_set_ss(g_lua.dev, 0, MAD2_D3DSAMP_MINFILTER, MAD2_D3DTEXF_LINEAR);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int lua_lr_platform(lua_State *L) { lua_pushstring(L, mad2_lr_platform_name()); return 1; }
+static const luaL_Reg mad2_lua_lr_funcs[] = {
+    {"available", lua_lr_available}, {"platform", lua_lr_platform}, {"open", lua_lr_open}, {"close", lua_lr_close},
+    {"load_game", lua_lr_load_game}, {"unload_game", lua_lr_unload_game}, {"reset", lua_lr_reset},
+    {"run", lua_lr_run}, {"info", lua_lr_info}, {"memory_size", lua_lr_memory_size},
+    {"read_u8", lua_lr_read_u8}, {"write_u8", lua_lr_write_u8}, {"read", lua_lr_read}, {"write", lua_lr_write},
+    {"frame", lua_lr_frame}, {"draw", lua_lr_draw}, {NULL, NULL}
+};
 
 static int mad2_lua_ensure_font_tex(void) {
     if (g_lua.font_tex && g_lua.font_tex_ready) return 1;
@@ -1881,7 +2155,7 @@ static void mad2_lua_clear_subs_for_mod(lua_State *L, int mi) {
 }
 static void mad2_lua_clear_overrides_for_mod(int mi) {
     mad2_fx_clear(mi);
-    if (mi >= 0 && mi < g_lua.nmods) { mad2_net_close_owner(g_lua.mods[mi].id); mad2_web_close_owner(g_lua.mods[mi].id); }
+    if (mi >= 0 && mi < g_lua.nmods) { mad2_lr_close_owner(g_lua.mods[mi].id); mad2_net_close_owner(g_lua.mods[mi].id); mad2_web_close_owner(g_lua.mods[mi].id); }
     if (mi < 0) return;
     int w = 0;
     for (int i = 0; i < g_lua.niovs; i++) {
@@ -2062,8 +2336,8 @@ static void mad2_lua_load_file(lua_State *L, const char *path, const char *stem)
         return;
     }
     int def_ref = LUA_NOREF, mi = g_lua.nmods;
-    unsigned ach_before = mad2_ach_stamp(); unsigned fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp(); long long web_before = mad2_web_stamp();
-    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) { mad2_ach_unload_mod(id, 0, ach_before); mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); mad2_web_rollback_after(web_before); return; }
+    unsigned ach_before = mad2_ach_stamp(); unsigned fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp(); long long web_before = mad2_web_stamp(); long long lr_before = mad2_lr_stamp();
+    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) { mad2_ach_unload_mod(id, 0, ach_before); mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); mad2_web_rollback_after(web_before); mad2_lr_rollback_after(lr_before); return; }
     mad2_lua_install_def(L, def_ref, -1, stem, 0, 0, 0, 0, 0, 0);
     Mad2LuaMod *m = &g_lua.mods[mi];
     m->enabled = 1;
@@ -2087,8 +2361,8 @@ static int mad2_lua_reload_slot(int mi, int enable, int run_init) {
     if (!stem[0]) snprintf(stem, sizeof stem, "%s", m->id);
     snprintf(path, sizeof path, "%s/%s.lua", g_lua.mods_dir, stem);
     int def_ref = LUA_NOREF;
-    unsigned ach_before = mad2_ach_stamp(), fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp(), web_before = mad2_web_stamp();
-    if (!mad2_lua_exec_file(g_lua.L, path, stem, &def_ref)) { mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); mad2_web_rollback_after(web_before); return 0; }
+    unsigned ach_before = mad2_ach_stamp(), fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp(), web_before = mad2_web_stamp(), lr_before = mad2_lr_stamp();
+    if (!mad2_lua_exec_file(g_lua.L, path, stem, &def_ref)) { mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); mad2_web_rollback_after(web_before); mad2_lr_rollback_after(lr_before); return 0; }
     unsigned ach_after = mad2_ach_stamp(), fx_after = mad2_fx_stamp();
     mad2_lua_install_def(g_lua.L, def_ref, mi, stem, enable, run_init, ach_before, ach_after, fx_before, fx_after);
     return 1;
@@ -2669,11 +2943,12 @@ static void mad2_lua_init(void) {
     luaL_newlib(L, mad2_lua_http_funcs); lua_setfield(L, -2, "http");
     luaL_newlib(L, mad2_lua_ws_funcs); lua_setfield(L, -2, "ws");
     luaL_newlib(L, mad2_lua_fx_funcs); lua_setfield(L, -2, "fx");
+    luaL_newlib(L, mad2_lua_lr_funcs); lua_setfield(L, -2, "libretro");
     mad2_lua_ach_open(L); lua_setfield(L, -2, "achievements"); mad2_lua_doors_open(L);
     mad2_lua_rh_open(L); lua_setfield(L, -2, "romhack");
     lua_setglobal(L, "modloader");
     lua_getglobal(L, "modloader");
-    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "net", "http", "ws", "fx", "characters", "sound", "achievements", "vars", "objects", "romhack" };
+    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "net", "http", "ws", "fx", "libretro", "characters", "sound", "achievements", "vars", "objects", "romhack" };
     for (unsigned i = 0; i < sizeof subs / sizeof subs[0]; i++) {
         lua_getfield(L, -1, subs[i]);
         lua_setglobal(L, subs[i]);

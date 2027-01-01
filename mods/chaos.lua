@@ -5,6 +5,7 @@
 -- controller (input.add_override), start(e) and stop(e) do anything else, ready() says whether it can happen now.
 local mod = { id = "chaos", name = "Chaos Mode", version = "1.0" }
 local Effects, settings, world, media = require("effects"), require("settings"), require("world_effects"), require("media_status")
+local ChallengeMgr = require("challenges")
 
 local S = { clock = 0, was = 0, wait = nil, play = false, status = "off", pics = {}, names = {}, wavs = {}, any = {}, nth = 0, podcast_key_was = false }
 local effects = Effects.new(function() return S.clock end)
@@ -27,6 +28,7 @@ local CATEGORIES = {
     { key = "picture", title = "Picture" }, { key = "controls", title = "Controls" }, { key = "world", title = "World" },
     { key = "shuffle", title = "Shuffles" }, { key = "scare", title = "Jumpscares" },
     { key = "podcast", title = "Podcast" },
+    { key = "challenges", title = "Challenges" },
 }
 local function add(cat, name, display, e)
     e.cat, e.name, e.display, e.weight = cat, name, display, e.weight or 10
@@ -377,6 +379,22 @@ local function next_one()
 end
 local function pause_ms() return between(cfg.min_s, math.max(cfg.min_s, cfg.max_s)) * 1000 end
 
+-- Emulator and standalone challenges (mods/lib/challenges.lua): registered as ordinary manual
+-- chaos effects in the new "challenges" category. Their start/stop functions own the emulator
+-- engines, full-frame picture, raw input and controller block; every activation goes through the
+-- shared trigger()/effects.trigger path above, so "effects.activated" reports the transition.
+local challenges = ChallengeMgr.new({
+    get_cfg = function() return cfg end,
+    log = function(msg) log("Chaos Mode: " .. tostring(msg)) end,
+    trigger = function(name)
+        local e = effects.get(name)
+        if e then trigger(e); return true end
+        return false
+    end,
+    clear = function(name) return effects.clear(name) end,
+})
+challenges.register(add)
+
 local SOURCE_DEFAULTS = {
     input_broadcast = true, input_player = 0,
     rev_lx = true, rev_ly = true, rev_rx = true, rev_ry = true,
@@ -417,6 +435,7 @@ local function sanitize_input_cfg()
         if e.duration_keys then e.min_ms, e.max_ms = cfg[e.duration_keys[1]], cfg[e.duration_keys[2]] end
     end
     cfg.podcast_test_vk = clampint(cfg.podcast_test_vk, 0, 255)
+    challenges.sanitize(cfg)
 end
 
 function mod.init()
@@ -424,6 +443,7 @@ function mod.init()
         podcast_folder = "podcast", podcast_test_vk = 0x78 }
     for _, c in ipairs(CATEGORIES) do def["cat_" .. c.key] = true end
     for k, v in pairs(SOURCE_DEFAULTS) do def[k] = v end
+    challenges.add_defaults(def)
     for _, e in ipairs(list) do
         def["w_" .. e.name] = e.weight
         local start, stop = e.start, e.stop
@@ -481,6 +501,8 @@ function mod.on_frame(dt)
     local play = modloader.in_play()
     if play then S.clock = S.clock + step end
     effects.tick(S.clock); world.tick(now)
+    challenges.on_frame(dt)
+    local challenge_active = challenges.has_active()
     for _, m in pairs(own) do if m then m.on_frame() end end
     if effects.is_active("PodcastBreak") and podcast.id then
         media.publish({ podcast = { playing = true, track = podcast.track } })          -- heartbeat while a clip plays
@@ -491,7 +513,7 @@ function mod.on_frame(dt)
         if e then trigger(e) end
     end
     S.podcast_key_was = key
-    if play and cfg.on then
+    if play and cfg.on and not challenge_active then
         S.wait = (S.wait or pause_ms()) - step
         if S.wait <= 0 then S.wait = pause_ms(); if #effects.active() < cfg.most then local e = next_one(); if e then trigger(e) end end end
     end
@@ -503,8 +525,8 @@ function mod.on_frame(dt)
             if r and type(r[1]) == "table" then for _, x in ipairs(r) do pic[#pic + 1] = x end elseif r then pic[#pic + 1] = r end
         end
         if on and e.every and e.every(e) then e.dirty = true end
-        if e.layer and (not on or e.dirty) then drop_pad(e) end
-        if on and e.pad and not e.layer then
+        if e.layer and (not on or e.dirty or challenge_active) then drop_pad(e) end
+        if on and e.pad and not e.layer and not challenge_active then
             local spec = e.pad
             if e.cat == "controls" and not cfg.input_broadcast and spec.player == nil then
                 spec = {}
@@ -523,14 +545,16 @@ end
 
 function mod.on_unload()
     effects.clear_all()
+    challenges.shutdown()
     S.podcast_key_was = false
 end
 
 local CORNERS = { "Top left", "Top right", "Bottom left", "Bottom right" }
 function mod.on_hud(hud, w, h)
+    local challenge_drawn = challenges.on_hud(hud, w, h)
     if not S.play then return end
     local e = effects.get("Jumpscare")
-    if e.pic and effects.is_active("Jumpscare") then hud.image(e.pic, 0, 0, w, h) end
+    if not challenge_drawn and e.pic and effects.is_active("Jumpscare") then hud.image(e.pic, 0, 0, w, h) end
     if not cfg.hud then return end
     local s = cfg.size * math.max(1, h / 1080); s = math.max(1, math.floor(s + .5))
     local lines, line = {}, 11 * s + 2
@@ -632,6 +656,7 @@ function mod.page_render(ui)
                 end
             end
             if c.key == "controls" then render_input_options(ui) end
+            if c.key == "challenges" then challenges.render_page(ui, cfg) end
             if c.key == "podcast" then
                 local where = podcast_status.error and ("error: " .. podcast_status.error)
                     or string.format("%d clip(s) in %s", podcast_status.count, tostring(podcast_status.folder or "(podcast_folder is empty)"))
@@ -651,5 +676,6 @@ end
 
 mod.page = { title = "Chaos Mode", render = mod.page_render }
 mod.effects = effects
+mod.challenges = challenges
 mod.config = function() return cfg end
 return mod

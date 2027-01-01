@@ -132,14 +132,21 @@ function M.new(clock)
             local r = e.apply(e, api)
             if r == false then return false end          -- refused (no clip, already running, ...); keep existing state
         end
+        local became_active = false
         if e.clear then
             if e.manual then                             -- stays until api.clear; no auto-revert timer
-                if not was then active[key] = { effect = e, expires_at = math.huge } end
+                if not was then active[key] = { effect = e, expires_at = math.huge }; became_active = true end
             else
                 local dur = tonumber(duration_override_ms)
                 if not dur or dur <= 0 then dur = rand_range(e.min_ms, e.max_ms) end
                 active[key] = { effect = e, expires_at = t + dur }
+                if not was then became_active = true end
             end
+        end
+        if became_active and type(modloader) == "table" and modloader.emit then
+            -- Generic inactive-to-active notification (used by mods/challenges.lua for first-activation
+            -- achievements). Clear/expiry never emits; re-triggering an already active effect does not either.
+            modloader.emit("effects.activated", key)
         end
         return true
     end

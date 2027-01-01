@@ -140,7 +140,11 @@ returns an independent registry (`register`, `unregister`, `resolve`, `get`,
 aliases raise an error. `new(clock)` takes a function for the time in ms, for
 effects that stand still in a pause. See `mods/chaos.lua` for a complete user.
 `require("effects").dealers.NAME = { ready = fn, deal = fn }` lets the Chaos
-Mode make a shuffle mod deal anew.
+Mode make a shuffle mod deal anew. On an inactive-to-active activation (after
+the effect's `apply` returned successfully; manually triggered, timed or via
+`effects.trigger`), `trigger` raises `modloader.emit("effects.activated",
+canonical_name)`. Re-triggering an already active effect, a refused apply,
+Clear and timer expiry do not raise it.
 
 ### Engine events
 
@@ -177,6 +181,11 @@ libraries. Use `modloader.events([name])` to inspect retained history (for
 example to catch up after being enabled mid-game), and `modloader.emit(name,
 ...)` to raise a custom synchronous Lua event (`emit` callbacks receive the
 extra arguments; nesting is capped at 8).
+
+Shared effect activation event: `effects.activated` (payload: canonical effect
+name, for example `NesChallenge` or `PongChallenge`) is emitted by
+`mods/lib/effects.lua` when an effect becomes active from inactive, and is the
+common hook used by `mods/challenges.lua` for the challenge achievements.
 
 ## Host API
 
@@ -434,6 +443,26 @@ The whole numbers that the scripts share, by the names they have there (`"Waterh
 | `objects.shuffle(seed, groups)` | For `level_start`. Each group is a script name or a list of them, and its objects trade places: `{ { "Generic_Coin.ai", "MonkeyPickup.ai" }, "Crocodile.ai" }`. The same seed gives the same places in the same level. What a script has to wake, what hangs or dives, and what stands far from everything else stays where it is |
 | `objects.remove(name)` | Takes an object out of the level |
 
+### libretro — user-supplied libretro cores
+
+Clean-room bridge for embedding libretro cores supplied by the player. **No libretro core, ROM, BIOS/firmware or copyrighted game file is bundled or downloaded.** Relative paths resolve against the mods directory. Each `open` creates one independent core instance (up to 8 open engines; cores are arbitrary user libraries, so engines are isolated by `id`).
+
+| Function | Description |
+|---|---|
+| `libretro.platform()` | `"windows"`, `"linux"`, `"android"` or `"uwp"` |
+| `libretro.available()` | `true` on Linux/Windows/Android; `false, reason` on the UWP stub (arbitrary user DLLs cannot be loaded there) |
+| `libretro.open{ core=, system_dir=, save_dir=, hardware_render=, variables= }` | Loads the core (`dlopen`/`LoadLibrary`) and calls `retro_init`; returns `id` or `nil, reason`. `variables` is a table of fixed `key=value` core options answered to `GET_VARIABLE` (no per-core options UI). `hardware_render=true` negotiates an OpenGL hardware context through a hidden SDL3 window and FBO; if no OpenGL context is available the core's request is refused and `load_game` reports a clear error (select a software renderer in the core instead) |
+| `libretro.close(id)` | Unloads the game, calls `retro_deinit`, closes the module; returns boolean |
+| `libretro.load_game(id, path)` | Loads a ROM/game file and starts the audio stream (best effort); returns `true` or `false, reason` (missing BIOS/firmware, unsupported format, refused hardware context). `need_fullpath` cores receive the path; others receive the file bytes |
+| `libretro.unload_game(id)` | Calls `retro_unload_game`; returns whether a game was loaded |
+| `libretro.reset(id)` | Calls `retro_reset`; returns boolean |
+| `libretro.run(id, { buttons=, lx=, ly=, rx=, ry=, pulse_r= })` | Calls `retro_run` synchronously on the render thread. `buttons` is a 16-bit libretro joypad mask; analog values are -32768..32767; `pulse_r=true` holds `JOYPAD_R` (id 11) for that frame only; returns boolean |
+| `libretro.info(id)` | Table: `loaded`, `core_loaded`, `game_loaded`, `width`, `height`, `base_width`, `base_height`, `max_width`, `max_height`, `fps`, `sample_rate`, `pixel_format` (0=0RGB1555, 1=XRGB8888, 2=RGB565), `hardware_render`, `hardware_negotiated`, `frame_serial`, `core_name`, `core_version`, `system_dir`, `save_dir`, `game_path`, or `nil, "unknown libretro engine"` |
+| `libretro.frame(id)` | `width, height, pixels` of the latest video frame converted to BGRA with 4 bytes per pixel, or `nil` before the first frame |
+| `libretro.draw(id, x, y, w, h)` | Inside `on_hud` only: draws the latest frame into the HUD (nearest-neighbour sampler; one reusable HUD texture) and returns boolean |
+
+Engines opened by a mod are owned by that mod: disabling/unloading it, its auto-disable after repeated errors, a failed reload rollback, or a failed script load closes its engines automatically. `retro_run` is never called from a worker thread; audio is dropped when no SDL3 stream/device is available and never blocks a frame. There are deliberately **no save states, no rewind, and no per-core option/config UI** (matching the source mod's limits). Platform limits: Linux/Windows desktop/Android load user-supplied shared libraries (`.so`/`.dll`); UWP reports the API unavailable (stub); hardware OpenGL depends on SDL3 creating a context (software cores work without it).
+
 ### achievements — achievements of a mod
 They stand in the achievements window (Tab / Select) beside the game's own, give the same notice, and are kept in the same file (`achievements.txt` beside the saves), keyed by their stable id, also while the mod is off or absent.
 
@@ -689,6 +718,31 @@ graphic effects also resolve as aliases (`InvertColors` → `Invert`,
 `Vignette` → `Tunnel`, `SineDisplace` → `Waves`, `ThermalInversion` →
 `Thermal`, `InvertedCulling` → `InsideOut`, `CRTScanlines` → `Lines`,
 `DoubleVision` → `Double`, `TextureTileGrid` → `Tiles`).
+
+### Emulator and standalone challenges
+
+Chaos Mode registers three emulator challenges and five self-contained standalone games through the shared effect registry, in the **Challenges** category (default weight 5, manual/no auto-revert timer, `w_<effect id>` weights in `mods/data/chaos.cfg`). They use the common activation path (`effects.trigger` → `effects.activated`), so manual Now/test triggers count as activations. Clear, switching, level changes, unload and the universal quit release the controller block and restore the game picture.
+
+**Emulator challenges:** `NesChallenge` (Super Mario Bros.), `NesLostLevelsChallenge` (SMB2/Lost Levels, FDS) and `N64Sm64Challenge` (Super Mario 64). Two independent libretro engine instances are kept (one NES/FDS, one N64); NES and N64 can stay loaded at the same time, switching games in one engine unloads the old ROM first, and the other engine is untouched. `Clear` pauses an emulator challenge (core and ROM stay loaded, input block released, picture restored); re-triggering the same game resumes it; `RefreshGameKey` unloads/reloads the active ROM with fresh random-level selection (or restarts an active standalone game); disabling the Chaos mod or shutdown closes the engines.
+
+Configuration lives in `chaos.cfg` and on the **Chaos Mode → Challenges** page:
+
+| Keys | Meaning / defaults |
+|---|---|
+| `nes_core` (`nescore/fceumm_libretro.so`), `nes_dir` (`nescore`), `nes_rom` (`nescore/smb1.nes`), `nes_lost_levels_rom` (`nescore/smb2j.fds`) | User-supplied NES/FDS core and ROMs; `nes_dir` is both libretro system and save directory and must contain `disksys.rom` for FDS |
+| `n64_core` (`n64core/mupen64plus_next_libretro.so`), `n64_dir` (`n64core`), `n64_rom` (`n64core/sm64.z64`), `n64_renderer` (`hardware`) | User-supplied N64 core/ROM; `hardware` = GLideN64 OpenGL FBO, `software` = Angrylion |
+| `nes_user_index` / `n64_user_index` / `standalone_user_index` (0..3), `nes_broadcast` / `n64_broadcast` / `standalone_broadcast` (`true`) | Raw controller slot fed to the challenge and whether the game's own input is blocked on all slots or only that slot |
+| `mute_music` (`false`), `mute_music_toggle_vk` (`0x75` = F6), `auto_stop_on_level_complete` (`true`), `random_level_start` (`true`), `include_hard_worlds` (`false`, parked/inert for SMB as in the source), `debug_force_world` (`0`, 1..8), `debug_force_level` (`0`, 1..4), `debug_force_hard_world` (`false`, parked/inert) | NES-specific source behavior (MuteMusic via NES RAM music queues; level-complete detection via world/level/operation RAM; RandomLevelStart writes world/level RAM; debug overrides force the pick) |
+| `test_clear_vk` (`0x76` = F7), `refresh_game_vk` (`0x52` = R), `nes_test_trigger_vk` (`0x77` = F8), `nes_lost_levels_test_trigger_vk` (`0x74` = F5), `n64_test_trigger_vk` (`0x4E` = N), `standalone test keys` (default 0 = off) | Virtual-key codes; `0` disables a key |
+| `chess_ai` (`true`), `minesweeper_width` / `minesweeper_height` (9 / 9), `minesweeper_mines` (10) | Standalone game options (chess AI on = opponent, off = two players) |
+
+Relative paths resolve against the mods folder. Missing core/ROM/BIOS files are logged with the reason and the effect is not applied (so it cannot unlock its achievement); auto-chaos also skips `NesLostLevelsChallenge` when `disksys.rom` is absent. No core, ROM or BIOS is bundled. Input mapping while active: NES raw pad A→libretro A (bit 8), B/X→libretro B (bit 0), Start, Back→Select, D-pad/left stick→directions, plus FDS disk-swap handling that watches NES RAM `DiskIOTask` changes 2/3 and pulses libretro R (id 11). N64 maps Xbox A→Retro B (N64 A), X→Retro Y (N64 B), Start, LB/RB→L/R, left trigger (>30)→L2 (Z), D-pad and left/right sticks with negated Y (positive down). The N64 core options are forced to the source's hardware set (`gliden64`, `dynamic_recompiler`, `hle`, deadzone 15, sensitivity 100, texture cache/LOD/shaders on, cache 8000) or software set (`angrylion`, `dynamic_recompiler`, `cxd4`, deadzone 15, sensitivity 100). There are no save states, rewind or per-core option UI.
+
+**Standalone challenges:** `PongChallenge`, `SnakeChallenge`, `TetraminosChallenge`, `ChessChallenge` and `MinesweeperChallenge` are hand-written pure-Lua games (`mods/lib/challenge_games.lua`) with opaque full-screen drawing (`mods/lib/challenges.lua`; 640x480 4:3 canvas centered with black bars on wider screens), using no copyrighted assets, cores, ROMs or BIOS. Input is read raw from the configured controller (game input blocked as above) and keyboard: arrows/WASD move, Space/Z action, X/C secondary, Enter start, Backspace back; Back+Start (keyboard Backspace+Enter) held for 0.5 s quits. Rules: Pong has two paddles, ball physics, scoring, CPU opponent, win/restart; Snake has movement, growth, self/edge collision, scoring, game over/restart; Tetraminos has 7 pieces, spawn/move/rotate, collision, line clears, score, game over/restart on a 10x20 board; Chess enforces complete legal moves (castling, en passant, promotion, check, checkmate, stalemate) with an optional simple AI or two-player mode; Minesweeper guarantees first-click safety and supports reveal/flag, valid mine generation (configurable width/height/mines), win/loss and restart. Clear (or quit) stops the game, releases input and restores the picture; there is no auto-revert timer.
+
+**Challenge achievements (`mods/challenges.lua`):** one achievement per challenge with stable IDs `challenges.nes`, `challenges.nes_lost_levels`, `challenges.n64_sm64`, `challenges.pong`, `challenges.snake`, `challenges.tetraminos`, `challenges.chess`, `challenges.minesweeper` (5 points each). They unlock once on the first inactive-to-active activation via the shared `effects.activated` hook, never on loading the mod, changing settings, Clear/expiry, or a refused activation (missing files); re-activation is idempotent and unlocks persist in `achievements.txt` by ID. The achievements come from this separate mod, so disabling it hides them without deleting saved lines, while the Chaos challenge effects remain available.
+
+Headless tests: `lua5.4 tools/test/challenge_games_test.lua` (123 rule-logic checks: chess perft/castling/en passant/promotion/checkmate/stalemate, AI legality, Pong/Snake/Tetraminos/Minesweeper), `lua5.4 tools/test/challenges_lifecycle_test.lua` (295 mocked lifecycle/input/achievement checks) and `python3 tools/test/challenges_test.py` (real title-screen runs with `tools/test/mock_libretro.c` as a synthetic 32-bit core: raw bridge frames/formats/variables/RAM/input/pulse/hardware FBO/missing files/rollback/cleanup, NES features/FDS/Clear/refresh/pixels, N64 software+hardware, raw input while blocked, all eight unlocks and persistence, standalone canvases/quit, live disable/enable/reload and absent-mod save lines, native achievements unchanged). Real commercial cores/ROMs/BIOS, audible audio, and Windows/Android/Xbox loading remain to be verified separately.
 
 ## Twitch chat overlay (`mods/twitch_chat.lua`)
 
