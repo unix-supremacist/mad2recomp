@@ -1556,7 +1556,7 @@ static void mad2_lua_event_error(lua_State *L, int owner, const char *event) {
         char what[MAD2_LUA_EVENT_NAME + 16];
         snprintf(what, sizeof what, "event %s", event);
         mad2_lua_report(L, m->id, what);
-        if (++m->errors >= 3) { m->enabled = 0; mad2_lua_clear_overrides_for_mod((int)(m - g_lua.mods)); mad2_lua_logf("%s disabled after repeated errors\n", m->id); }
+        if (++m->errors >= 3) { m->enabled = 0; mad2_lua_clear_overrides_for_mod((int)(m - g_lua.mods)); mad2_fx_unregister_owner(m->id, 0, 0); mad2_lua_logf("%s disabled after repeated errors\n", m->id); }
     } else {
         const char *msg = lua_tostring(L, -1);
         mad2_lua_logf("event %s: %s\n", event, msg ? msg : "?");
@@ -1762,10 +1762,11 @@ static void mad2_lua_clear_overrides_for_mod(int mi) {
     }
     g_lua.niovs = w;
 }
-static void mad2_lua_unload_slot(lua_State *L, int mi, unsigned keep_ach_lo, unsigned keep_ach_hi) {
+static void mad2_lua_unload_slot(lua_State *L, int mi, unsigned keep_ach_lo, unsigned keep_ach_hi, unsigned keep_fx_lo, unsigned keep_fx_hi) {
     if (mi < 0 || mi >= g_lua.nmods) return;
     Mad2LuaMod *m = &g_lua.mods[mi];
     mad2_ach_unload_mod(m->id, keep_ach_lo, keep_ach_hi);
+    mad2_fx_unregister_owner(m->id, keep_fx_lo, keep_fx_hi);
     if (L) {
         if (m->ref_unload != LUA_NOREF) {          /* its last word: what it changed in the game's memory goes back */
             int prev = g_lua.current_mod_index; g_lua.current_mod_index = mi; lua_rawgeti(L, LUA_REGISTRYINDEX, m->ref_unload);
@@ -1777,6 +1778,7 @@ static void mad2_lua_unload_slot(lua_State *L, int mi, unsigned keep_ach_lo, uns
         if (m->ref_hud != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, m->ref_hud);
     }
     mad2_ach_unload_mod(m->id, keep_ach_lo, keep_ach_hi);
+    mad2_fx_unregister_owner(m->id, keep_fx_lo, keep_fx_hi);
     m->ref_init = m->ref_frame = m->ref_hud = m->ref_unload = LUA_NOREF;
     mad2_lua_clear_pages_for_mod(L, mi);
     mad2_lua_clear_subs_for_mod(L, mi);
@@ -1798,7 +1800,7 @@ static void mad2_lua_run_init(lua_State *L, Mad2LuaMod *m) {
 }
 
 /* Install a valid mod definition table into slot mi (or append when mi < 0). */
-static void mad2_lua_install_def(lua_State *L, int def_ref, int mi, const char *stem, int enable, int run_init, unsigned keep_ach_lo, unsigned keep_ach_hi) {
+static void mad2_lua_install_def(lua_State *L, int def_ref, int mi, const char *stem, int enable, int run_init, unsigned keep_ach_lo, unsigned keep_ach_hi, unsigned keep_fx_lo, unsigned keep_fx_hi) {
     if (mi < 0) {
         if (g_lua.nmods >= MAD2_LUA_MAX_MODS) { luaL_unref(L, LUA_REGISTRYINDEX, def_ref); return; }
         mi = g_lua.nmods;
@@ -1808,7 +1810,7 @@ static void mad2_lua_install_def(lua_State *L, int def_ref, int mi, const char *
         return;
     }
     Mad2LuaMod *m = &g_lua.mods[mi];
-    if (m->loaded) mad2_lua_unload_slot(L, mi, keep_ach_lo, keep_ach_hi);
+    if (m->loaded) mad2_lua_unload_slot(L, mi, keep_ach_lo, keep_ach_hi, keep_fx_lo, keep_fx_hi);
     memset(m, 0, sizeof *m);
     m->ref_init = m->ref_frame = m->ref_hud = m->ref_unload = LUA_NOREF;
 
@@ -1927,9 +1929,9 @@ static void mad2_lua_load_file(lua_State *L, const char *path, const char *stem)
         return;
     }
     int def_ref = LUA_NOREF, mi = g_lua.nmods;
-    unsigned ach_before = mad2_ach_stamp();
-    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) { mad2_ach_unload_mod(id, 0, ach_before); return; }
-    mad2_lua_install_def(L, def_ref, -1, stem, 0, 0, 0, 0);
+    unsigned ach_before = mad2_ach_stamp(); unsigned fx_before = mad2_fx_stamp();
+    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) { mad2_ach_unload_mod(id, 0, ach_before); mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); return; }
+    mad2_lua_install_def(L, def_ref, -1, stem, 0, 0, 0, 0, 0, 0);
     Mad2LuaMod *m = &g_lua.mods[mi];
     m->enabled = 1;
     mad2_lua_run_init(L, m);
@@ -1952,10 +1954,10 @@ static int mad2_lua_reload_slot(int mi, int enable, int run_init) {
     if (!stem[0]) snprintf(stem, sizeof stem, "%s", m->id);
     snprintf(path, sizeof path, "%s/%s.lua", g_lua.mods_dir, stem);
     int def_ref = LUA_NOREF;
-    unsigned ach_before = mad2_ach_stamp();
-    if (!mad2_lua_exec_file(g_lua.L, path, stem, &def_ref)) return 0;
-    unsigned ach_after = mad2_ach_stamp();
-    mad2_lua_install_def(g_lua.L, def_ref, mi, stem, enable, run_init, ach_before, ach_after);
+    unsigned ach_before = mad2_ach_stamp(), fx_before = mad2_fx_stamp();
+    if (!mad2_lua_exec_file(g_lua.L, path, stem, &def_ref)) { mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); return 0; }
+    unsigned ach_after = mad2_ach_stamp(), fx_after = mad2_fx_stamp();
+    mad2_lua_install_def(g_lua.L, def_ref, mi, stem, enable, run_init, ach_before, ach_after, fx_before, fx_after);
     return 1;
 }
 
@@ -1975,7 +1977,7 @@ static int mad2_lua_mod_set_enabled(int mi, int enable) {
     } else {
         char id[64];
         snprintf(id, sizeof id, "%s", m->id);
-        if (m->loaded && g_lua.L) mad2_lua_unload_slot(g_lua.L, mi, 0, 0);
+        if (m->loaded && g_lua.L) mad2_lua_unload_slot(g_lua.L, mi, 0, 0, 0, 0);
         else { m->enabled = 0; mad2_lua_clear_pages_for_mod(g_lua.L, mi); }
         mad2_lua_set_enabled_id(id, 0);
         mad2_lua_save_enabled();
@@ -2028,7 +2030,7 @@ static void mad2_lua_call_frame(lua_State *L, Mad2LuaMod *m, double dt) {
     lua_pushnumber(L, (lua_Number)dt);
     if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
         mad2_lua_report(L, m->id, "on_frame");
-        if (++m->errors >= 3) { m->enabled = 0; mad2_lua_clear_overrides_for_mod((int)(m - g_lua.mods)); mad2_lua_logf("%s disabled after repeated errors\n", m->id); }
+        if (++m->errors >= 3) { m->enabled = 0; mad2_lua_clear_overrides_for_mod((int)(m - g_lua.mods)); mad2_fx_unregister_owner(m->id, 0, 0); mad2_lua_logf("%s disabled after repeated errors\n", m->id); }
     }
     g_lua.current_mod_index = prev;
 }
@@ -2042,7 +2044,7 @@ static void mad2_lua_call_hud(lua_State *L, Mad2LuaMod *m) {
     lua_pushinteger(L, g_lua.dev_h);
     if (lua_pcall(L, 3, 0, 0) != LUA_OK) {
         mad2_lua_report(L, m->id, "on_hud");
-        if (++m->errors >= 3) { m->enabled = 0; mad2_lua_clear_overrides_for_mod((int)(m - g_lua.mods)); mad2_lua_logf("%s disabled after repeated errors\n", m->id); }
+        if (++m->errors >= 3) { m->enabled = 0; mad2_lua_clear_overrides_for_mod((int)(m - g_lua.mods)); mad2_fx_unregister_owner(m->id, 0, 0); mad2_lua_logf("%s disabled after repeated errors\n", m->id); }
     }
     g_lua.current_mod_index = prev;
 }
@@ -2172,12 +2174,29 @@ static int lua_fx_set(lua_State *L) {
     for (int i = 1, n = (int)lua_rawlen(L, 1); i <= n; i++) {
         float p[8] = {0}; lua_rawgeti(L, 1, i); if (!lua_istable(L, -1)) { lua_pop(L, 1); continue; }
         for (int k = 0; k < 8; k++) { lua_rawgeti(L, -1, k + 2); p[k] = (float)lua_tonumber(L, -1); lua_pop(L, 1); }
-        lua_rawgeti(L, -1, 1); const char *s = lua_tostring(L, -1); if (!s || mad2_fx_add(mod, s, p)) return luaL_error(L, "fx.set: no filter \"%s\"", s ? s : "?"); lua_pop(L, 2);
+        lua_rawgeti(L, -1, 1); const char *s = lua_tostring(L, -1);
+        int r = s ? mad2_fx_add(mod, s, p) : -1; if (r) { mad2_fx_clear(mod); return luaL_error(L, r == -2 ? "fx.set: too many filters in the chain (at most 16)" : "fx.set: no filter \"%s\"", s ? s : "?"); } lua_pop(L, 2);
     }
     return 0;
 }
-static int lua_fx_names(lua_State *L) { lua_newtable(L); for (int i = 0; i < FX_N; i++) { lua_pushstring(L, mad2_fx_all[i].name); lua_rawseti(L, -2, i + 1); } lua_pushstring(L, "hold"); lua_rawseti(L, -2, FX_N + 1); lua_pushstring(L, "inside_out"); lua_rawseti(L, -2, FX_N + 2); return 1; }
-static const luaL_Reg mad2_lua_fx_funcs[] = { {"set", lua_fx_set}, {"names", lua_fx_names}, {NULL, NULL} };
+static int lua_fx_define(lua_State *L) {
+    const char *name = luaL_checkstring(L, 1); size_t len = 0; const char *src = luaL_checklstring(L, 2, &len);
+    char err[512]; const char *owner = mad2_lua_current_mod_id();
+    if (mad2_fx_define(owner, name, src, len, err, sizeof err)) return luaL_error(L, "fx.define: \"%s\": %s", name, err);
+    return 0;
+}
+static int lua_fx_undefine(lua_State *L) {
+    const char *name = luaL_checkstring(L, 1); char err[256]; int r = mad2_fx_undefine(mad2_lua_current_mod_id(), name, err, sizeof err);
+    if (r < 0) return luaL_error(L, "fx.undefine: \"%s\": %s", name, err); lua_pushboolean(L, r > 0); return 1;
+}
+static int lua_fx_names(lua_State *L) {
+    lua_newtable(L); int n = 0;
+    for (int i = 0; i < FX_N; i++) { lua_pushstring(L, mad2_fx_all[i].name); lua_rawseti(L, -2, ++n); }
+    lua_pushstring(L, "hold"); lua_rawseti(L, -2, ++n); lua_pushstring(L, "inside_out"); lua_rawseti(L, -2, ++n);
+    for (int i = 0; i < FX_CUSTOM_MAX; i++) if (mad2_fx_custom[i].used) { lua_pushstring(L, mad2_fx_custom[i].name); lua_rawseti(L, -2, ++n); }
+    return 1;
+}
+static const luaL_Reg mad2_lua_fx_funcs[] = { {"set", lua_fx_set}, {"names", lua_fx_names}, {"define", lua_fx_define}, {"undefine", lua_fx_undefine}, {NULL, NULL} };
 /* every object of the level trades places with another one of its own script (native_objects.h); done before the next step of the game. Gives how many it were the last time */
 static int lua_ml_shuffle_objects(lua_State *L) { mad2_ob.seed = (unsigned)luaL_optinteger(L, 1, rand()); mad2_ob.ask = 1; lua_pushinteger(L, mad2_ob.done); return 1; }
 static int lua_ml_in_play(lua_State *L) { lua_pushboolean(L, mad2_in_play()); return 1; }

@@ -373,9 +373,12 @@ achievements.progress("my_mod.hopper", achievements.progress("my_mod.hopper") + 
 
 ### fx — picture filters
 
-`fx.set{ {"name", n1, ... n8}, ... }` sets this mod's filters; they run one after the other on the finished picture of every frame, under
-everything mods draw and under the program's menu, until the next call. `fx.set{}` ends them; unloading the mod does too. `fx.names()` lists them.
-Numbers left out are 0. The shaders are in `tools/gfx/fx.hlsl` (compiled ahead of time by `tools/gfx/build.sh`).
+`fx.set{ {"name", n1, ... n8}, ... }` sets this mod's chain of filters; they run one after the other on the finished picture of every frame, under
+everything mods draw and under the program's own menu, until the next call. `fx.set{}` ends them; unloading the mod does too. Lists of
+different mods run one after the other in mod load order, and within a chain the list order is the order of application. A chain holds at
+most 16 entries (a longer list raises a Lua error). `fx.names()` lists all built-in names, `hold`/`inside_out`, and every currently
+defined custom filter. Numbers left out are 0. The built-in shaders are in `tools/gfx/fx.hlsl` (compiled ahead of time by
+`tools/gfx/build.sh`).
 
 | Filter | Numbers |
 |---|---|
@@ -402,6 +405,58 @@ Numbers left out are 0. The shaders are in `tools/gfx/fx.hlsl` (compiled ahead o
 | `whirl` | angle in the middle (radians), how far out it reaches (1 = half the height) |
 | `inside_out` | none: the world is drawn with the far sides of everything instead of the near ones (from the next picture on) |
 | `hold` | none: the last picture stays |
+
+#### Custom mod filters
+
+A mod can add its own full-frame pixel shader alongside the built-ins and chain it with them:
+
+| Function | Description |
+|---|---|
+| `fx.define(name, source)` | Compile and register a custom filter. `name` must be `<mod id>.<name>` (1..70 characters, no spaces/tabs/newlines/`#`); a compile error, invalid name, foreign-owned name, full table (32 filters total) or oversized shader raises a Lua error with the reason and leaves any previous definition unchanged. Re-registering the same name from the same mod replaces its source. Returns nothing on success |
+| `fx.undefine(name)` | Remove one of this mod's custom filters and drop it from every active chain; returns `true` if it existed, `false` if not. Removing another mod's filter raises a Lua error. Definitions are also removed automatically when their mod is unloaded/disabled or auto-disabled |
+
+The `source` argument is HLSL for Shader Model 3 (`ps_3_0`), with the entry point
+`float4 fx_main(float2 uv : TEXCOORD0) : COLOR`. The runtime prepends these declarations and helper macros:
+
+```hlsl
+sampler2D s0 : register(s0);    // input picture
+sampler2D s1 : register(s1);    // this filter's previous-frame result (the 'old' chain state)
+float4 src : register(c0);      // 1/width, 1/height, width, height of the picture
+float4 dst : register(c1);      // same for the render target
+float4 a : register(c2);        // numbers 1..4 of the fx.set entry
+float4 b : register(c3);        // numbers 5..8 of the fx.set entry
+float4 t : register(c4);        // t.x = game clock seconds (mod 1000), yzw = 0
+#define LUMA float3(0.299, 0.587, 0.114)
+#define PIC(p) tex2Dlod(s0, float4(p, 0, 0)).rgb
+#define OUT(c) return float4(c, 1)
+```
+
+For example:
+
+```lua
+fx.define("my_mod.pulse", [[
+float4 fx_main(float2 uv : TEXCOORD0) : COLOR {
+    float3 c = PIC(uv);
+    float k = 0.5 + 0.5 * sin(t.x * a.w);
+    return float4(saturate(c * a.rgb + b.rgb * k), 1);
+}
+]])
+fx.set{ { "fx.invert", 0.25 }, { "my_mod.pulse", 1, 0.5, 0.2, 2, 0.2, 0.1, 0, 0 } }
+```
+
+`a` and `b` are the eight numbers from the `fx.set` entry after the name. In the chain, `s0` is the result of the
+previous filter (or the finished game picture for the first filter), and `s1` is the previous frame saved after the last
+filter. Parameters are passed per chain entry, so the same registered filter can be used several times with different
+values. Source is limited to 64 KiB, may not contain `#include` or NUL bytes, and the compiled D3D9 program must stay
+within 512 Shader Model 3 slots (the same Microsoft limit the built-ins obey). It is compiled with the shipped
+`vkd3d-shader` library (overridable with `MAD2_NATIVE_D3DX_COMPILER`); if the library is missing the Lua error says so.
+If the graphics driver still refuses a filter at device creation, only that filter is skipped and the rest of the chain
+runs; the failure is logged. Device resets, window resizes and format/MSAA recreations release and recreate the compiled
+shaders from the stored bytecode, and a failed definition never changes the active chain. Custom filters use the same
+full-frame pass, state save/restore, sRGB/format handling and device-reset path as built-ins, so they work with D3D9,
+D3D11/DXVK, the Linux/Android renderers and Xbox/UWP through the same SM3 path. Real GPU/driver visual verification is
+platform-specific; see `tools/test/fx_custom_test.py` for the headless compile, chain, pixel, cleanup and live-disable
+checks.
 
 ### hud — 2D overlay drawing (inside `on_hud`)
 
