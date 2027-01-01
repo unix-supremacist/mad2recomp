@@ -8,9 +8,10 @@
 --       min_ms = 10000, max_ms = 20000,
 --       apply = function(e, effects) ... end,   -- start / re-apply (replace layers!)
 --       clear = function(e, effects) ... end,   -- optional; if present effect is timed
---       tick  = function(e, effects, now_ms) ... end, -- optional per-frame work
+--       tick  = function(e, effects, now_ms) ... end, -- optional per-frame work while active
+--       manual = true,                         -- no auto-revert timer (clear from apply/tick/external)
 --   })
---   effects.trigger("MyEffect")            -- apply + schedule clear after random duration
+--   effects.trigger("MyEffect")            -- apply + schedule clear after random duration (manual: until cleared)
 --   effects.tick()                         -- call every on_frame to expire effects
 --   effects.active()                       -- sorted display names of active effects
 --   effects.pick_weighted()                -- weighted random name (0 = excluded)
@@ -126,11 +127,19 @@ function M.new(clock)
         local e = entries[key]
         local t = now_ms()
         e.current_display = e.display
-        if e.apply then e.apply(e, api) end
+        local was = active[key]
+        if e.apply then
+            local r = e.apply(e, api)
+            if r == false then return false end          -- refused (no clip, already running, ...); keep existing state
+        end
         if e.clear then
-            local dur = tonumber(duration_override_ms)
-            if not dur or dur <= 0 then dur = rand_range(e.min_ms, e.max_ms) end
-            active[key] = { effect = e, expires_at = t + dur }
+            if e.manual then                             -- stays until api.clear; no auto-revert timer
+                if not was then active[key] = { effect = e, expires_at = math.huge } end
+            else
+                local dur = tonumber(duration_override_ms)
+                if not dur or dur <= 0 then dur = rand_range(e.min_ms, e.max_ms) end
+                active[key] = { effect = e, expires_at = t + dur }
+            end
         end
         return true
     end
@@ -156,13 +165,24 @@ function M.new(clock)
 
     function api.tick(t)
         t = tonumber(t) or now_ms()
-        local expired = {}
-        for n, a in pairs(active) do
-            if t >= a.expires_at then expired[#expired + 1] = n end
+        local names = {}
+        for n in pairs(active) do names[#names + 1] = n end
+        table.sort(names)
+        local expired = 0
+        for _, n in ipairs(names) do
+            local a = active[n]
+            if a then
+                local e = a.effect
+                if t >= a.expires_at then
+                    active[n] = nil
+                    if e.clear then e.clear(e, api) end
+                    expired = expired + 1
+                elseif e.tick then
+                    e.tick(e, api, t)
+                end
+            end
         end
-        table.sort(expired)
-        for _, n in ipairs(expired) do api.clear(n) end
-        return #expired
+        return expired
     end
 
     function api.active()
@@ -185,6 +205,7 @@ function M.new(clock)
         local key = canonical(name)
         local a = key and active[key]
         if not a then return nil end
+        if a.expires_at == math.huge then return nil end
         local left = a.expires_at - now_ms()
         if left < 0 then left = 0 end
         return left

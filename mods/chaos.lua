@@ -4,9 +4,9 @@
 -- 1.0 beta 2 rc6). Every effect is one entry below: fx(e, t) returns a picture filter (table fx, docs/MODS.md), pad(e) what happens to the
 -- controller (input.add_override), start(e) and stop(e) do anything else, ready() says whether it can happen now.
 local mod = { id = "chaos", name = "Chaos Mode", version = "1.0" }
-local Effects, settings, world = require("effects"), require("settings"), require("world_effects")
+local Effects, settings, world, media = require("effects"), require("settings"), require("world_effects"), require("media_status")
 
-local S = { clock = 0, was = 0, wait = nil, play = false, status = "off", pics = {}, names = {}, wavs = {}, any = {}, nth = 0 }
+local S = { clock = 0, was = 0, wait = nil, play = false, status = "off", pics = {}, names = {}, wavs = {}, any = {}, nth = 0, podcast_key_was = false }
 local effects = Effects.new(function() return S.clock end)
 local list = {}
 local cfg
@@ -26,6 +26,7 @@ end
 local CATEGORIES = {
     { key = "picture", title = "Picture" }, { key = "controls", title = "Controls" }, { key = "world", title = "World" },
     { key = "shuffle", title = "Shuffles" }, { key = "scare", title = "Jumpscares" },
+    { key = "podcast", title = "Podcast" },
 }
 local function add(cat, name, display, e)
     e.cat, e.name, e.display, e.weight = cat, name, display, e.weight or 10
@@ -257,6 +258,93 @@ shuffle("Texts", "New Texts and Sounds", "texts", "text_sound_shuffle.lua")
 -- Jumpscares: pictures of your own from mods/data/jumpscares (.bmp) -------------------------------------------------------------------------
 add("scare", "Jumpscare", "!", { start = function(e) e.pic = one(S.pics); local w = S.wavs[e.pic] or #S.any > 0 and one(S.any); if w then sound.play(w) end end, stop = function(e) e.pic = nil end, ready = function() return #S.pics > 0 end, min_ms = 500, max_ms = 1500, weight = 8 })
 
+-- Podcast: a spoken clip of your own from mods/data/podcast (.wav 8/16-bit PCM or .ogg Vorbis, subfolders too), ducks the
+-- game's audio and stops by itself when the clip ends. No clips are bundled; without one nothing happens and the reason is logged.
+local podcast = { id = nil, handle = nil, track = nil }
+local podcast_status = { folder = nil, count = 0, error = nil }
+local function is_abs_path(p) return p:sub(1, 1) == "/" or p:match("^%a:[/\\]") ~= nil end
+local function podcast_folder()
+    if type(cfg.podcast_folder) ~= "string" then return nil end
+    local folder = cfg.podcast_folder:match("^%s*(.-)%s*$"):gsub("\\", "/"):gsub("/+$", "")
+    if folder == "" then return nil end
+    return folder
+end
+local function scan_podcast()
+    local folder = podcast_folder()
+    if not folder then podcast_status.folder, podcast_status.count, podcast_status.error = nil, 0, nil; return {}, nil end
+    local ok, files = pcall(modloader.files, folder, true)
+    if not ok then
+        podcast_status.folder, podcast_status.count, podcast_status.error = folder, 0, tostring(files)
+        log("Chaos Mode: PodcastBreak: cannot list " .. folder .. ": " .. tostring(files)); return {}, folder
+    end
+    local out = {}
+    for _, name in ipairs(type(files) == "table" and files or {}) do
+        if type(name) == "string" then
+            local ext = name:match("%.([%w]+)$")
+            if ext and (ext:lower() == "wav" or ext:lower() == "ogg") then out[#out + 1] = name end
+        end
+    end
+    table.sort(out)
+    podcast_status.folder, podcast_status.count, podcast_status.error = folder, #out, nil
+    return out, folder
+end
+local function podcast_load_path(rel)
+    local folder = podcast_folder()
+    if not folder then return nil end
+    if is_abs_path(folder) then return folder .. "/" .. rel end
+    return "data/" .. folder .. "/" .. rel          -- sound.load resolves against the mods directory
+end
+local function podcast_track_name(rel)
+    local base = rel:match("([^/\\]+)$") or rel
+    return base:gsub("%.[%w]+$", "")
+end
+local function podcast_cleanup()
+    local id, h = podcast.id, podcast.handle
+    podcast.id, podcast.handle, podcast.track = nil, nil, nil
+    if id then pcall(sound.stop, id) end
+    if h then pcall(sound.release, h) end
+    media.clear("podcast")
+end
+add("podcast", "PodcastBreak", "Podcast Break", {
+    weight = 5, manual = true,
+    ready = function() local files = scan_podcast(); return #files > 0 end,
+    start = function(e, api)
+        if api.is_active(e.name) then log("Chaos Mode: PodcastBreak already active -- ignoring re-trigger"); return false end
+        local files, folder = scan_podcast()
+        if #files == 0 then
+            log("Chaos Mode: PodcastBreak: no .wav/.ogg clips in " .. tostring(folder or "<podcast_folder empty>"))
+            return false
+        end
+        for i = #files, 2, -1 do local j = rnd(i); files[i], files[j] = files[j], files[i] end
+        local id, h, track, logged = nil, nil, nil, 0
+        for _, rel in ipairs(files) do
+            local path = podcast_load_path(rel)
+            if path then
+                local ok, loaded = pcall(sound.load, path)
+                if ok and loaded then
+                    local okp, voice = pcall(sound.play, loaded, 1.0, true)
+                    if okp and voice then id, h, track = voice, loaded, podcast_track_name(rel); break end
+                    pcall(sound.release, loaded)
+                elseif logged < 4 then
+                    log("Chaos Mode: PodcastBreak: cannot read " .. path .. " (WAV 8/16-bit PCM or Ogg Vorbis needed)")
+                    logged = logged + 1
+                end
+            end
+        end
+        if not id then log("Chaos Mode: PodcastBreak: no playable clip found in " .. tostring(folder or "?")); return false end
+        podcast.id, podcast.handle, podcast.track = id, h, track
+        media.publish({ podcast = { playing = true, track = track } })
+        log("Chaos Mode: PodcastBreak playing " .. track)
+    end,
+    stop = function() podcast_cleanup() end,
+    tick = function(e, api)
+        if podcast.id and not (sound.playing and sound.playing(podcast.id)) then
+            log("Chaos Mode: PodcastBreak finished")
+            api.clear(e.name)
+        end
+    end,
+})
+
 ---------------------------------------------------------------------------------------------------------------------------------------------
 local function weight_of(e) return math.max(0, math.min(100, math.floor(cfg["w_" .. e.name]))) end
 local function possible(e) return cfg["cat_" .. e.cat] and weight_of(e) > 0 and not effects.is_active(e.name) and (not e.ready or e.ready()) end
@@ -319,16 +407,22 @@ local function sanitize_input_cfg()
         e.weight = math.max(0, math.min(100, math.floor(tonumber(cfg["w_" .. e.name]) or e.weight)))
         if e.duration_keys then e.min_ms, e.max_ms = cfg[e.duration_keys[1]], cfg[e.duration_keys[2]] end
     end
+    cfg.podcast_test_vk = clampint(cfg.podcast_test_vk, 0, 255)
 end
 
 function mod.init()
-    local def = { on = true, min_s = 5, max_s = 15, most = 4, in_order = false, hud = true, corner = 3, size = 2, seconds = true }
+    local def = { on = true, min_s = 5, max_s = 15, most = 4, in_order = false, hud = true, corner = 3, size = 2, seconds = true,
+        podcast_folder = "podcast", podcast_test_vk = 0x78 }
     for _, c in ipairs(CATEGORIES) do def["cat_" .. c.key] = true end
     for k, v in pairs(SOURCE_DEFAULTS) do def[k] = v end
     for _, e in ipairs(list) do
         def["w_" .. e.name] = e.weight
         local start, stop = e.start, e.stop
-        e.apply = function(me, api) drop_pad(me); me.t0 = S.clock; me.pad = nil; if start then start(me, api) end; me.dirty = true end
+        e.apply = function(me, api)
+            drop_pad(me); me.t0 = S.clock; me.pad = nil
+            if start then local r = start(me, api); if r == false then return false end end
+            me.dirty = true
+        end
         e.clear = function(me) drop_pad(me); me.pad = nil; if stop then stop(me) end end
         if e.show then e.min_ms, e.max_ms = e.show, e.show end          -- done at once, the name stays for a moment
         effects.register(e)
@@ -350,7 +444,8 @@ function mod.init()
     modloader.on("file_open", function(path)          -- another level: nothing of this one goes on
         if type(path) == "string" and path:lower():match("%.bld$") and not path:lower():match("global%.bld$") then effects.clear_all(); S.wait = nil end
     end)
-    log(string.format("Chaos Mode: %d effects, %d jumpscare pictures", #list, #S.pics))
+    local podcast_files, podcast_dir = scan_podcast()
+    log(string.format("Chaos Mode: %d effects, %d jumpscare pictures, %d podcast clip(s) in %s", #list, #S.pics, #podcast_files, tostring(podcast_dir or "<none>")))
 end
 
 function mod.on_frame(dt)
@@ -360,6 +455,15 @@ function mod.on_frame(dt)
     if play then S.clock = S.clock + step end
     effects.tick(S.clock); world.tick(now)
     for _, m in pairs(own) do if m then m.on_frame() end end
+    if effects.is_active("PodcastBreak") and podcast.id then
+        media.publish({ podcast = { playing = true, track = podcast.track } })          -- heartbeat while a clip plays
+    end
+    local key = cfg.podcast_test_vk > 0 and input.key_down and input.key_down(cfg.podcast_test_vk) or false
+    if key and not S.podcast_key_was and play then
+        local e = effects.get("PodcastBreak")
+        if e then trigger(e) end
+    end
+    S.podcast_key_was = key
     if play and cfg.on then
         S.wait = (S.wait or pause_ms()) - step
         if S.wait <= 0 then S.wait = pause_ms(); if #effects.active() < cfg.most then local e = next_one(); if e then trigger(e) end end end
@@ -390,7 +494,10 @@ function mod.on_frame(dt)
     S.play = play
 end
 
-function mod.on_unload() effects.clear_all() end
+function mod.on_unload()
+    effects.clear_all()
+    S.podcast_key_was = false
+end
 
 local CORNERS = { "Top left", "Top right", "Bottom left", "Bottom right" }
 function mod.on_hud(hud, w, h)
@@ -402,7 +509,8 @@ function mod.on_hud(hud, w, h)
     local lines, line = {}, 11 * s + 2
     for _, x in ipairs(list) do
         if effects.is_active(x.name) and x.cat ~= "scare" then
-            lines[#lines + 1] = x.current_display .. (cfg.seconds and not x.show and string.format("  %d", math.ceil(effects.remaining_ms(x.name) / 1000)) or "")
+            local left = cfg.seconds and not x.show and effects.remaining_ms(x.name)
+            lines[#lines + 1] = x.current_display .. (left and string.format("  %d", math.ceil(left / 1000)) or "")
         end
     end
     local y = cfg.corner > 2 and h - 24 - #lines * line or 24
@@ -497,6 +605,17 @@ function mod.page_render(ui)
                 end
             end
             if c.key == "controls" then render_input_options(ui) end
+            if c.key == "podcast" then
+                local where = podcast_status.error and ("error: " .. podcast_status.error)
+                    or string.format("%d clip(s) in %s", podcast_status.count, tostring(podcast_status.folder or "(podcast_folder is empty)"))
+                ui.hint("Clips: .wav (8 or 16 bit PCM) or .ogg Vorbis, scanned recursively. " .. where .. ". No clips are bundled; set podcast_folder in mods/data/chaos.cfg.", 48)
+                cfg.podcast_test_vk = ui.prop_int_row("Test trigger key (VK, 0 = off)", cfg.podcast_test_vk, 0, 255, 1)
+                ui.hint("Default 120 = F9, as in the source mod; the IGT timer also uses F9 by default. This test key works in play even when automatic chaos is off.", 40)
+                if ui.button_row("Rescan podcast clips") then
+                    local files = scan_podcast()
+                    log(string.format("Chaos Mode: PodcastBreak: %d clip(s) found", #files))
+                end
+            end
         end
     end
     sanitize_input_cfg()

@@ -106,7 +106,7 @@ static int cw_aim(const float *p, const float *f, float *d) {      /* the dive: 
 static void cw_sound(int k) {      /* a swish: noise through a band that falls */
     if (!cw.snd) { cw.snd = -1; if (ms_n < MS_MAX) { u32 n = 11025; s16 *d = malloc(n * 2); if (d) { unsigned s = 7; float lo = 0, bd = 0; for (u32 i = 0; i < n; i++) { s = s * 1103515245u + 12345u; float x = ((s >> 16 & 0x7fff) / 16384.f - 1), t = (float)i / n, e = t < .18f ? t / .18f : (1 - t) / .82f, c = .30f - .20f * t; lo += c * bd; bd += c * (x - lo - .45f * bd); float o = bd * e * e * 15000; d[i] = (s16)(o > 32000 ? 32000 : o < -32000 ? -32000 : o); }
         snprintf(ms_s[ms_n].path, sizeof ms_s[0].path, "(claws)"); ms_s[ms_n].d = d; ms_s[ms_n].len = n; ms_s[ms_n].rate = 44100; cw.snd = ++ms_n; } } }
-    if (cw.snd > 0) mad2_ms_play(cw.snd, k == 3 ? .8f : .6f);
+    if (cw.snd > 0) mad2_ms_play(cw.snd, k == 3 ? .8f : .6f, 0);
 }
 /* ---- the pose: row vectors, model space: y up, z ahead; the chest is bone 20, the arms 22 23 24 (towards +x) and 38 39 40 (towards -x) */
 static float cw_mix(float a, float b, float u) { u = u < 0 ? 0 : u > 1 ? 1 : u; return a + (b - a) * u * u * (3 - 2 * u); }

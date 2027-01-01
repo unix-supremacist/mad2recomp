@@ -22,7 +22,8 @@ The shipped mods replace the features that used to live inside the C overlay:
 | `mods/save_editor.lua` | Save Editor page: save_game0..9 cheats, story progress, coins, CRC32 footer |
 | `mods/igt_timer.lua` | IGT timer mod port: IGT/RTA/Playtime HUD, persistence, F9 / START+BACK reset, settings page |
 | `mods/input_display.lua` + `mods/assets/input_display/*.bmp` | Input display mod port: Xbox icon HUD, d-pad dot, stick indicators, L3/R3 badges, settings page |
-| `mods/chaos.lua` + `mods/lib/world_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Chaos Mode: every few seconds something happens to the picture (38 filters), the controls, the world or, with the shuffle mods on, to textures, texts and sounds; names on the screen, how often for each, your own jumpscare pictures (config `mods/data/chaos.cfg`) |
+| `mods/chaos.lua` + `mods/lib/world_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Chaos Mode: every few seconds something happens to the picture (38 filters), the controls, the world or, with the shuffle mods on, to textures, texts and sounds, plus the `PodcastBreak` chaos effect (you supply the clips); names on the screen, how often for each, your own jumpscare pictures (config `mods/data/chaos.cfg`) |
+| `mods/podcast_hud.lua` | Podcast HUD (`mad2musichud` style): now-playing `Music:`/`Podcast:` lines from the shared `media_status` interface, configurable position/size, 3 s stale timeout, settings page (config `mods/data/podcast_hud.cfg`) |
 | `mods/two_players.lua` | More Players: two to four on one screen (settings page, `mods/data/two_players.cfg`; see below) |
 | `mods/randomizer.lua` + `mods/lib/route.lua` | Randomizer: the levels of a new game change places, and the coins and monkeys inside them (config `mods/data/randomizer.cfg`; see below) |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
@@ -38,6 +39,7 @@ Shared libraries:
 | `mods/lib/level.lua` | `require("level")` → tracks the current level from generic `file_open` events; `level.current()`, `level.lower()`, `level.is(name)` |
 | `mods/lib/settings.lua` | `require("settings")` → `load("name.cfg", defaults)` gives a table with the settings of the last time, `keep(cfg)` at the end of a page's `render` writes them if something changed |
 | `mods/lib/effects.lua` | `require("effects").new()` → reusable effect registry/timer (`register`, `trigger`, `clear`, `tick`, `active`, `pick_weighted`) |
+| `mods/lib/media_status.lua` | `require("media_status")` → shared in-process now-playing status for the `music`/`podcast` slots (`publish`, `set_podcast`, `set_music`, `clear`, `snapshot`, `subscribe`, `inject` test hook) |
 | `mods/lib/romhack.lua` | `require("romhack")` → wraps the native `romhack` table and reads/writes strict placement packs safely (stable IDs, seq counters, retired IDs, atomic write) |
 
 ## More Players
@@ -204,7 +206,7 @@ in every mod (`mem` etc. are the same tables as `modloader.mem` etc.).
 | `modloader.in_play()` | True while a level is really played: no title, menu, pause or scene |
 | `modloader.time_scale([x])` | Lets the game's time run `x` times as fast (0.2 to 4, 1 = as always) until changed or the mod is unloaded; returns the present value |
 | `modloader.shuffle_objects([seed])` | Before the next step of the game every object of the level trades places with another one that has the same script, sleeping ones too; the same seed gives the same places. Returns how many it were the last time |
-| `modloader.files(folder)` | Names of the files in `mods/data/<folder>`; the folder is made if it is missing |
+| `modloader.files(folder[, recursive])` | Names of the entries in `mods/data/<folder>` (or an absolute folder); relative folders are made if missing. `recursive` returns subfolder paths with `/` (up to 1000 entries, depth 8); hidden names starting with `.` are skipped |
 | `modloader.off(handle)` | Unsubscribe a handle returned by `modloader.on`; returns boolean |
 | `modloader.events([name])` | Snapshot of the retained event history (oldest→newest) as `{seq, name, data}` tables, optionally filtered by event name |
 | `modloader.emit(name, ...)` | Synchronously call all subscribers for `name` with the extra arguments; returns callbacks called |
@@ -319,8 +321,18 @@ on first draw and recreated automatically after a device reset.
 
 ### sound — sounds of a mod
 
-`sound.load(path)` loads a .wav with 8 or 16 bits (relative paths as in `gfx.load`), returns a handle or `nil`; at most 32. `sound.play(handle[, volume])`
-plays it once over the game's own sound, as loud as the sound effects are set, up to 11 at once.
+`sound.load(path)` loads a `.wav` (8 or 16-bit PCM) or `.ogg` (Ogg Vorbis) file (relative paths as in `gfx.load`), returns a handle or `nil`; at most 32 cached sounds (up to 32M decoded mono frames each, 64M frames in total). `.mp3`, `.m4a` and other formats are not supported.
+
+| Function | Description |
+|---|---|
+| `sound.load(path)` | Decode a clip to mono, return a handle or `nil`; the same path returns the same handle |
+| `sound.duration(handle)` | Duration in seconds, or `0` for an invalid handle |
+| `sound.play(handle[, volume[, duck]])` | Play once over the game's own sound at the effects volume, up to 11 at once; returns a voice id or `nil`. `volume` is clamped to `0..1`; `duck=true` lowers the game's audio (and looping shuffleboard music) to 25% while this voice plays |
+| `sound.playing(id)` | True while the voice with that id is playing; finishes by itself at the clip end (or by the wall-clock fallback when no audio device is mixing) |
+| `sound.stop(id)` | Stop that voice; returns true when it was playing |
+| `sound.release(handle)` | Free a cached clip when none of its voices is playing; returns true when freed |
+
+`sound.play` returns a voice id, or `nil` when it cannot play; old scripts that ignore the return value keep working.
 
 ### vars — variables of the game's scripts
 The whole numbers that the scripts share, by the names they have there (`"Waterhole_Complete"`, `"start_point"`).
@@ -521,6 +533,18 @@ effects (`ButtonSwap`, `Phantom`, `SwapDpad`, `SwapSticks`, `StickDrift`,
 `lua5.4 tools/test/input_effects_test.lua` checks the Lua specs, labels,
 durations and weights; `tools/test/input_override_test.c` checks the native
 transforms with scripted raw/overridden pad states.
+
+## PodcastBreak and Podcast HUD (`mods/chaos.lua`, `mods/podcast_hud.lua`, `mods/lib/media_status.lua`)
+
+**PodcastBreak** is the `PodcastBreak` chaos effect (`display`: `Podcast Break`, default weight 5 in the `Podcast` category). It picks a random clip from the folder configured by `podcast_folder` in `mods/data/chaos.cfg` (default `podcast` = `mods/data/podcast`; relative folders are under `mods/data`, absolute paths are accepted, subfolders are scanned recursively). Supported clips are `.wav` (8 or 16-bit PCM) and `.ogg` (Ogg Vorbis); no clips are bundled and `.mp3`/`.m4a` are not decoded. Without a playable clip the effect refuses to activate and logs the reason instead of getting stuck active.
+
+The effect starts the clip with `duck=true` (so looping background audio, including the game's own audio and shuffleboard music, is at 25% while it plays), has no auto-revert timer, ignores a re-trigger while already active, and self-clears when `sound.playing` reports the clip finished. External `clear`, a level change, unload or `Clear all` stops the voice, releases the cached clip and clears status. `Socket`/`mad2music`, excluded player processes and the full background-music player are not used.
+
+`podcast_test_vk` in `chaos.cfg` is the test-trigger virtual key (default `120` = F9, as in the source mod; `0` disables it; the IGT timer also uses F9 by default). The page shows the folder/clip count and a **Rescan podcast clips** button. The test key triggers PodcastBreak in play even when automatic chaos is off.
+
+**Podcast HUD** is a separate mod (`mods/podcast_hud.lua`, page "Podcast HUD", config `mods/data/podcast_hud.cfg` keys `enabled` default on, `font_size` default 16, `x` default 20, `y` default 230). It draws `Music: <track>` (color `#96DCFF`) and/or `Podcast: <track>` (color `#FFC83C`) at `(x, y)`, with `x`/`y` in screen pixels and `font_size` mapped to the built-in bitmap font scales (`16 -> 1`, `24 -> 2`, `36 -> 3`, line spacing `12*scale + 6`). Unknown track names show `(unknown)`. It loads without the chaos mod and draws only while status is fresh: with no published update for 3 seconds (`mad2musichud`'s timeout), both lines hide. The `music` slot exists in the shared interface but currently has no background-music producer in the recomp, so normally only the podcast line appears.
+
+Both feed through `require("media_status")` rather than a socket or external process: `publish({ podcast = { playing = true, track = "Episode" } })` (or `set_podcast`/`set_music`) refreshes the status clock, `clear("podcast"|"music"|nil)` hides slots, `snapshot(now_ms, stale_ms)` returns copies with `fresh`, and `subscribe(fn)` receives snapshots on changes. PodcastBreak heartbeats once per frame while a clip is active. Test hooks: `mod.test_inject(snapshot, now_ms)`, `mod.test_clear(slot, now_ms)` and `mod.test_snapshot(now_ms)` on the HUD mod (or `media_status.inject/clear/snapshot` directly). Headless tests: `lua5.4 tools/test/podcast_test.lua` (status, manual/tick effects, HUD layout/staleness/config, chaos trigger/hotkey/cleanup, fallback failures) and `cc -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections tools/test/modsound_test.c -o /tmp/opencode/modsound_test -lm -lpthread` (WAV/OGG decoding, cache, voice status, duck flag, stop/release, wall-clock finish; includes a synthetic 0.2 s Ogg Vorbis fixture). Actual audio mixing through an output device and real Windows/phone/Xbox playback remain to be verified separately.
 
 ## Randomizer (`mods/randomizer.lua`, 2026-12-28)
 

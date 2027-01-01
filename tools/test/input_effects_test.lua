@@ -96,6 +96,7 @@ input = {
         LEFT_UP = 0x0001, LEFT_DOWN = 0x0002, LEFT_LEFT = 0x0004, LEFT_RIGHT = 0x0008,
         RIGHT_UP = 0x0010, RIGHT_DOWN = 0x0020, RIGHT_LEFT = 0x0040, RIGHT_RIGHT = 0x0080,
     },
+    key_down = function() return false end,
 }
 local function copy_table(t)
     local c = {}
@@ -119,7 +120,10 @@ end
 
 fx = { set = function() end }
 gfx = { load = function() return nil end }
-sound = { load = function() return nil end, play = function() end }
+sound = {
+    load = function() return nil end, play = function() return 1 end, duration = function() return 0 end,
+    playing = function() return false end, stop = function() return false end, release = function() return false end,
+}
 cheatvars = { state = function() return 0 end, lend = function() end, who = function() return "" end }
 log = function() end
 modloader = {
@@ -140,7 +144,7 @@ local function load_mod(cfg_text)
     if cfg_text then write_file(p, cfg_text) else os.remove(p) end
     reset_input()
     now, play = 0, true
-    for _, name in ipairs { "effects", "settings", "world_effects", "level" } do package.loaded[name] = nil end
+    for _, name in ipairs { "effects", "settings", "world_effects", "level", "media_status" } do package.loaded[name] = nil end
     local mod = dofile(root .. "/mods/chaos.lua")
     mod.init()
     mod.on_frame(0)

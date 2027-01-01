@@ -90,19 +90,20 @@ static void mad2_sb_riders(float dt) {
 /* ---- sound: the first game's own (Waterhole.snd, launcher/shuffle.go), mixed in at the output; this game's sounds are off meanwhile ---- */
 static volatile int g_sink_extra;          /* native_audio_sink.h */
 static struct { int tried, n; struct { char name[24]; u32 rate, len; } *e; const s16 **d; } sb_s;
-static struct sb_voice { const s16 *d; u32 len; double pos, step; float vol, want, fade; int loop, music; } sb_v[12]; static float sb_quiet = 1, sb_mvol = .5f, sb_evol = .5f; static volatile int sb_hush, sb_pause; static pthread_mutex_t sb_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct sb_voice { const s16 *d; u32 len; double pos, step; float vol, want, fade; int loop, music; int ms; double ms_start, ms_dur; int duck; } sb_v[12]; static float sb_quiet = 1, sb_mvol = .5f, sb_evol = .5f; static volatile int sb_hush, sb_pause; static pthread_mutex_t sb_mu = PTHREAD_MUTEX_INITIALIZER;
 static void mad2_sb_mix(s16 *pcm, u32 frames, u32 ch, u32 rate) {          /* on the output's thread */
     pthread_mutex_lock(&sb_mu); const float dt = 1.f / rate;
+    float duck = 1.f; for (int k = 0; k < 12; k++) if (sb_v[k].d && sb_v[k].duck) { duck = .25f; break; }
     for (u32 i = 0; i < frames; i++) {
         float g = sb_hush ? 0 : 1, m = 0; sb_quiet += g > sb_quiet ? fminf(dt * 2, g - sb_quiet) : -fminf(dt * 2, sb_quiet - g);
         for (int k = 0; k < 12; k++) {
             struct sb_voice *v = sb_v + k; if (!v->d || (sb_pause && (!v->music || sb_pause == 2))) continue;
             float w = v->want * (sb_pause ? .4f : 1); if (v->fade > 0) { float s = dt / v->fade; v->vol += w > v->vol ? fminf(s, w - v->vol) : -fminf(s, v->vol - w); } else v->vol = w;
             if (v->want <= 0 && v->vol <= 0) { v->d = NULL; continue; }
-            u32 a = (u32)v->pos; float f = (float)(v->pos - a); s16 p = v->d[a], q = v->d[a + 1 < v->len ? a + 1 : v->loop ? 0 : a]; m += (p + (q - p) * f) * v->vol * (v->music ? sb_mvol : sb_evol);
+            u32 a = (u32)v->pos; float f = (float)(v->pos - a); s16 p = v->d[a], q = v->d[a + 1 < v->len ? a + 1 : v->loop ? 0 : a]; m += (p + (q - p) * f) * v->vol * (v->music ? sb_mvol * duck : sb_evol);
             v->pos += v->step / rate; if (v->pos >= v->len) { if (v->loop) v->pos -= v->len; else v->d = NULL; }
         }
-        for (u32 c = 0; c < ch; c++) { float x = pcm[i * ch + c] * sb_quiet + m; pcm[i * ch + c] = x > 32767 ? 32767 : x < -32768 ? -32768 : (s16)x; }
+        for (u32 c = 0; c < ch; c++) { float x = pcm[i * ch + c] * sb_quiet * duck + m; pcm[i * ch + c] = x > 32767 ? 32767 : x < -32768 ? -32768 : (s16)x; }
     }
     int busy = sb_hush || sb_quiet < 1; for (int k = 0; k < 12; k++) busy |= sb_v[k].d != NULL;
     if (!busy) g_sink_extra = 0;

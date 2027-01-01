@@ -1231,13 +1231,20 @@ static int mad2_lua_load_bmp(const char *path, int *out_w, int *out_h, unsigned 
     return 1;
 }
 
-static int mad2_ms_load(const char *path); static void mad2_ms_play(int h, float vol);      /* native_modsound.h */
+static int mad2_ms_load(const char *path); static int mad2_ms_play(int h, float vol, int duck); static double mad2_ms_duration(int h); static int mad2_ms_playing(int id); static int mad2_ms_stop(int id); static int mad2_ms_unload(int h);      /* native_modsound.h */
 static int lua_snd_load(lua_State *L) {
     const char *p = luaL_checkstring(L, 1); char full[1400]; if (p[0] == '/' || (p[0] && p[1] == ':')) snprintf(full, sizeof full, "%s", p); else snprintf(full, sizeof full, "%s/%s", g_lua.mods_dir, p);
     int h = mad2_ms_load(full); if (h) lua_pushinteger(L, h); else lua_pushnil(L); return 1;
 }
-static int lua_snd_play(lua_State *L) { mad2_ms_play((int)luaL_checkinteger(L, 1), (float)luaL_optnumber(L, 2, 1)); return 0; }
-static const luaL_Reg mad2_lua_snd_funcs[] = { {"load", lua_snd_load}, {"play", lua_snd_play}, {NULL, NULL} };
+static int lua_snd_play(lua_State *L) {
+    int id = mad2_ms_play((int)luaL_checkinteger(L, 1), (float)luaL_optnumber(L, 2, 1), lua_toboolean(L, 3));
+    if (id) lua_pushinteger(L, id); else lua_pushnil(L); return 1;
+}
+static int lua_snd_duration(lua_State *L) { lua_pushnumber(L, mad2_ms_duration((int)luaL_checkinteger(L, 1))); return 1; }
+static int lua_snd_playing(lua_State *L) { lua_pushboolean(L, mad2_ms_playing((int)luaL_checkinteger(L, 1))); return 1; }
+static int lua_snd_stop(lua_State *L) { lua_pushboolean(L, mad2_ms_stop((int)luaL_checkinteger(L, 1))); return 1; }
+static int lua_snd_release(lua_State *L) { lua_pushboolean(L, mad2_ms_unload((int)luaL_checkinteger(L, 1))); return 1; }
+static const luaL_Reg mad2_lua_snd_funcs[] = { {"load", lua_snd_load}, {"play", lua_snd_play}, {"duration", lua_snd_duration}, {"playing", lua_snd_playing}, {"stop", lua_snd_stop}, {"release", lua_snd_release}, {NULL, NULL} };
 static int lua_gfx_load(lua_State *L) {
     const char *p = luaL_checkstring(L, 1);
     char full[1400];
@@ -2176,11 +2183,40 @@ static int lua_ml_shuffle_objects(lua_State *L) { mad2_ob.seed = (unsigned)luaL_
 static int lua_ml_in_play(lua_State *L) { lua_pushboolean(L, mad2_in_play()); return 1; }
 /* modloader.time_scale(x): the game's time runs x times as fast (0.2 to 4), 1 = as always */
 static int lua_ml_time_scale(lua_State *L) { if (!lua_isnoneornil(L, 1)) { float x = (float)luaL_checknumber(L, 1); mad2_time_scale = x < .2f ? .2f : x > 4 ? 4 : x; mad2_fx.scale_mod = g_lua.current_mod_index; } lua_pushnumber(L, mad2_time_scale); return 1; }
-/* modloader.files(folder): the names in mods/data/folder; the folder is made when it is not there */
+/* modloader.files(folder[, recursive]): names in mods/data/folder (or an absolute folder); relative paths use /; the
+ * folder is made when it is a relative one that is not there; recursive descends into subfolders (depth 8). */
+static void mad2_lua_files_walk(lua_State *L, int tidx, const char *root, const char *rel, int depth, int recursive, int *n) {
+    char dir[1500];
+    if (rel && *rel) snprintf(dir, sizeof dir, "%s/%s", root, rel); else snprintf(dir, sizeof dir, "%s", root);
+    DIR *d = opendir(dir); if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && *n < 1000) {
+        const char *name = e->d_name; if (name[0] == '.') continue;
+        char child[1500];
+        int clen = snprintf(child, sizeof child, "%s%s%s", rel && *rel ? rel : "", rel && *rel ? "/" : "", name);
+        if (clen < 0 || clen >= (int)sizeof child) continue;
+        if (recursive && depth < 8) {
+            char full[3100]; struct stat st;
+            if (snprintf(full, sizeof full, "%s/%s", root, child) < (int)sizeof full && stat(full, &st) == 0 && S_ISDIR(st.st_mode)) {
+                mad2_lua_files_walk(L, tidx, root, child, depth + 1, recursive, n);
+                continue;
+            }
+        }
+        lua_pushstring(L, child);
+        lua_rawseti(L, tidx, ++(*n));
+    }
+    closedir(d);
+}
 static int lua_ml_files(lua_State *L) {
-    const char *name = luaL_checkstring(L, 1); char path[1500]; if (strstr(name, "..") || strlen(name) > 200) return luaL_error(L, "modloader.files: bad name"); snprintf(path, sizeof path, "%s/%s", g_lua.data_dir, name);
-    lua_newtable(L); DIR *d = opendir(path); int n = 0; if (!d) { mkdir(path, 0755); return 1; }
-    for (struct dirent *e; (e = readdir(d)); ) if (e->d_name[0] != '.' && n < 1000) { lua_pushstring(L, e->d_name); lua_rawseti(L, -2, ++n); } closedir(d); return 1;
+    const char *name = luaL_checkstring(L, 1); char path[1500]; int recursive = lua_toboolean(L, 2);
+    int abs = name[0] == '/' || (name[0] && name[1] == ':');
+    if (abs) { if (strstr(name, "..") || strlen(name) > 1200) return luaL_error(L, "modloader.files: bad name"); snprintf(path, sizeof path, "%s", name); }
+    else { if (strstr(name, "..") || strlen(name) > 200) return luaL_error(L, "modloader.files: bad name"); snprintf(path, sizeof path, "%s/%s", g_lua.data_dir, name); }
+    lua_newtable(L); int n = 0; DIR *d = opendir(path);
+    if (!d) { if (!abs) mkdir(path, 0755); return 1; }
+    closedir(d);
+    mad2_lua_files_walk(L, lua_gettop(L), path, "", 0, recursive, &n);
+    return 1;
 }
 static const luaL_Reg mad2_lua_hud_funcs[] = {
     {"rect", lua_hud_rect}, {"outline", lua_hud_outline}, {"image", lua_hud_image},
