@@ -53,6 +53,7 @@ static const Fmt *format_of(UINT f) { for (const Fmt &x : FORMATS) if (x.d3d9 ==
 
 /* ---- Direct3D 11 */
 static ID3D11Device *dev; static ID3D11DeviceContext *ctx; static ID3D11DeviceContext1 *ctx1; static IDXGIFactory1 *factory; static IDXGIAdapter1 *adapter;
+static bool g_device_lost; static HRESULT g_lost_reason = S_OK; static unsigned g_d3d_gen = 1;
 /* Most Direct3D calls come from the game's one thread, thousands a frame. A recursive lock that is one atomic load and a counter on its
  * own thread (no library call), and only yields to another thread when one really holds it. */
 struct RecursiveLock {
@@ -78,10 +79,24 @@ struct RecursiveLock {
         depth = 1;
     }
     void unlock() { if (--depth) return; owner.store(0, std::memory_order_release); }
+    unsigned release_all() { unsigned d = depth; depth = 0; owner.store(0, std::memory_order_release); return d; }
+    void acquire_all(unsigned d) { if (!d) return; lock(); if (d > 1) depth = d; }
 };
 static RecursiveLock big_lock;
 struct LockHold { RecursiveLock &l; explicit LockHold(RecursiveLock &m) : l(m) { l.lock(); } ~LockHold() { l.unlock(); } };
 #define LOCK LockHold hold(big_lock)
+struct Image; struct AnyTexture; struct Data; struct Program; struct Query; class Device;
+template <class T> struct Registry {
+    std::vector<T *> v;
+    void add(T *p) { v.push_back(p); }
+    void remove(T *p) { for (size_t i = 0; i < v.size(); i++) if (v[i] == p) { v[i] = v.back(); v.pop_back(); return; } }
+};
+static Registry<Image> g_images; static Registry<AnyTexture> g_anytextures; static Registry<Data> g_datas;
+static Registry<Program> g_programs; static Registry<Query> g_queries; static Registry<Device> g_devices;
+static bool test_device_loss_due(); static void mark_device_lost(HRESULT hr); static void release11(); static void device_reset_extra_teardown();
+#ifdef MAD2_UWP
+static void *g_uwp_window; static int make_uwp_swap(void *coreWindow, int logFailed);
+#endif
 static std::string own_folder() {
 #if defined(_WIN32) && defined(MAD2_UWP)
     char b[MAX_PATH] = ""; UINT n = GetModuleFileNameA(NULL, b, MAX_PATH); std::string s(b, n); return s.substr(0, s.find_last_of("\\/") + 1);
@@ -94,6 +109,8 @@ static std::string own_folder() {
 #ifdef MAD2_UWP
 static IDXGISwapChain1 *g_uwp_swap;
 static volatile LONG g_uwp_suspended;
+static std::atomic<int> g_uwp_ui_req{0};     /* 0 idle, 1 requested, 2 done */
+static int g_uwp_ui_rc;
 static bool start11() {
     if (dev) return true;
     /* the same call that worked in the probe app on the Xbox: hardware device, level 11_0 */
@@ -124,6 +141,32 @@ static bool start11() {
     if (FAILED(hr)) { SAY("D3D11CreateDevice: %08x", unsigned(hr)); return false; } ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void **>(&ctx1)); SAY("Direct3D 11, level %x.%x", got >> 12, got >> 8 & 15); return true;
 }
 #endif
+/* Release the Direct3D 11 objects themselves. Live wrappers are released first (device.h, teardown_devices). */
+static void release11() {
+#ifdef MAD2_UWP
+    drop(g_uwp_swap);
+#endif
+    drop(ctx1); drop(ctx); drop(dev); drop(factory); drop(adapter);
+}
+static void mark_device_lost(HRESULT hr) {
+    if (g_device_lost) return;
+    g_device_lost = true;
+    HRESULT reason = dev ? dev->GetDeviceRemovedReason() : S_OK;
+    if (FAILED(reason)) hr = reason;
+    g_lost_reason = hr;
+    SAY("device lost (%08x%s)", unsigned(hr),
+        hr == DXGI_ERROR_DEVICE_REMOVED ? ", the graphics driver stopped" :
+        hr == DXGI_ERROR_DEVICE_RESET ? ", the graphics driver reset" :
+        hr == DXGI_ERROR_DEVICE_HUNG ? ", the graphics driver hung" : "");
+}
+/* MAD2_D3D11_TEST_LOST=N: report the device lost at the Nth Present, to exercise the recovery path without a real GPU reset. */
+static bool test_device_loss_due() {
+    static unsigned long at = 0, seen = 0; static int parsed = 0;
+    if (!parsed) { parsed = 1; const char *e = getenv("MAD2_D3D11_TEST_LOST"); if (e && *e) at = strtoul(e, nullptr, 10); }
+    if (!at) return false;
+    if (++seen == at) { SAY("test device loss at Present %lu", at); return true; }
+    return false;
+}
 
 static bool lod_changed;      /* a texture that may be in a slot got another first level */
 /* ---- one picture in memory: a texture with all its levels, or a surface */
@@ -134,7 +177,14 @@ struct Image {
     UINT lw(UINT l) const { return std::max(1u, w >> l); } UINT lh(UINT l) const { return std::max(1u, h >> l); } UINT ld(UINT l) const { return std::max(1u, d >> l); }
     UINT pitch(UINT l) const { return f->block ? (lw(l) + 3) / 4 * f->bytes : (lw(l) * f->bytes + 3) & ~3u; } UINT rows(UINT l) const { return f->block ? (lh(l) + 3) / 4 : lh(l); } UINT slice(UINT l) const { return pitch(l) * rows(l); }
     bool depth() const { return f->depth != DXGI_FORMAT_UNKNOWN; }
-    ~Image() { for (auto *v : rtv) if (v) v->Release(); for (auto *v : dsv) if (v) v->Release(); for (auto *v : dsv_read) if (v) v->Release(); drop(srv); drop(res); for (Sub &s : sub) free(s.mem); }
+    Image() { g_images.add(this); }
+    ~Image() { g_images.remove(this); release_gpu(); for (Sub &s : sub) free(s.mem); }
+    void release_gpu() {
+        for (auto *v : rtv) if (v) v->Release(); rtv.clear();
+        for (auto *v : dsv) if (v) v->Release(); dsv.clear();
+        for (auto *v : dsv_read) if (v) v->Release(); dsv_read.clear();
+        drop(srv); drop(res);
+    }
     HRESULT make() {
         if (!levels) { UINT m = std::max(w, std::max(h, d)); for (levels = 1; m > 1; m >>= 1) levels++; } sub.resize(size_t(levels) * layers); gpu = pool == D3DPOOL_DEFAULT || pool == D3DPOOL_MANAGED; if (!gpu) return D3D_OK;
         mips = (usage & D3DUSAGE_AUTOGENMIPMAP) && f->target; UINT bind = 0; if (usage & D3DUSAGE_DEPTHSTENCIL) bind |= D3D11_BIND_DEPTH_STENCIL; if (((usage & D3DUSAGE_RENDERTARGET) || mips) && !depth()) bind |= D3D11_BIND_RENDER_TARGET; if (samples == 1 || !depth()) bind |= D3D11_BIND_SHADER_RESOURCE; if (mips && levels == 1) { UINT m = std::max(w, h); for (; m > 1; m >>= 1) levels++; sub.resize(size_t(levels) * layers); }
@@ -142,6 +192,16 @@ struct Image {
         if (kind == 4) { D3D11_TEXTURE3D_DESC t = { w, h, d, levels, f->tex, D3D11_USAGE_DEFAULT, bind, 0, 0 }; ID3D11Texture3D *x = nullptr; hr = dev->CreateTexture3D(&t, nullptr, &x); res = x; }
         else { D3D11_TEXTURE2D_DESC t = { w, h, levels, layers, f->tex, { samples, quality }, D3D11_USAGE_DEFAULT, bind, 0, UINT((kind == 3 ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0) | (mips ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0)) }; ID3D11Texture2D *x = nullptr; hr = dev->CreateTexture2D(&t, nullptr, &x); res = x; }
         if (FAILED(hr)) { SAY("texture %ux%ux%u, format %u (%x), %u levels, usage %x, %u samples: %08x", w, h, d, unsigned(f->tex), f->d3d9, levels, unsigned(usage), samples, unsigned(hr)); return D3DERR_INVALIDCALL; } return D3D_OK;
+    }
+    HRESULT rebuild() {
+        release_gpu();
+        HRESULT hr = make();
+        if (FAILED(hr) || !res) return FAILED(hr) ? hr : D3DERR_INVALIDCALL;
+        if (gpu && !depth() && !(usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL))) {
+            for (UINT s = 0; s < sub.size(); s++) if (sub[s].mem) upload(s, full(s % levels));
+            if (mips && view()) ctx->GenerateMips(srv);
+        }
+        return D3D_OK;
     }
     ID3D11ShaderResourceView *view() {
         if (srv || !res) return srv; D3D11_SHADER_RESOURCE_VIEW_DESC v = {}; v.Format = f->view;
@@ -189,7 +249,7 @@ struct Image {
     }
     HRESULT unlock(UINT s) {
         if (s >= sub.size() || !sub[s].locked) return D3DERR_INVALIDCALL; Sub &x = sub[s]; x.locked = false; if (!gpu) return D3D_OK; if (!(x.flags & D3DLOCK_READONLY)) { upload(s, x.box); if (mips && s % levels == 0) { if (view()) ctx->GenerateMips(srv); } }
-        if (x.locks < 2 && !(usage & D3DUSAGE_DYNAMIC) && !depth()) { free(x.mem); x.mem = nullptr; } return D3D_OK;      /* most are filled once: no second copy of them (32 bits are small) */
+        if (x.locks < 2 && !(usage & D3DUSAGE_DYNAMIC) && !depth() && pool != D3DPOOL_MANAGED) { free(x.mem); x.mem = nullptr; } return D3D_OK;      /* managed textures keep their CPU copy for device-loss restore; default-pool resources are volatile */
     }
 };
 
@@ -222,7 +282,7 @@ struct Surface final : Object<IDirect3DSurface9> {
     HRESULT STDMETHODCALLTYPE UnlockRect() override { LOCK; return img->unlock(s); }
     HRESULT STDMETHODCALLTYPE GetDC(HDC *) override { NOT_DONE("Surface::GetDC"); return D3DERR_INVALIDCALL; } HRESULT STDMETHODCALLTYPE ReleaseDC(HDC) override { return D3DERR_INVALIDCALL; }
 };
-struct AnyTexture { std::shared_ptr<Image> img; DWORD lod = 0; Image *image = nullptr; const Fmt *fmt = nullptr; ID3D11ShaderResourceView *srv = nullptr; UINT samples = 1; void setup_any() { image = img.get(); fmt = img->f; samples = img->samples; } virtual void keep_it() = 0; virtual void let_it() = 0; virtual IDirect3DBaseTexture9 *face() = 0; virtual ~AnyTexture() {} };
+struct AnyTexture { std::shared_ptr<Image> img; DWORD lod = 0; Image *image = nullptr; const Fmt *fmt = nullptr; ID3D11ShaderResourceView *srv = nullptr; UINT samples = 1; void setup_any() { image = img.get(); fmt = img->f; samples = img->samples; } virtual void keep_it() = 0; virtual void let_it() = 0; virtual IDirect3DBaseTexture9 *face() = 0; AnyTexture() { g_anytextures.add(this); } virtual ~AnyTexture() { g_anytextures.remove(this); } };
 #define TEXTURE(I, T) RESOURCE(T) bool other(REFIID id) override { return id == __uuidof(IDirect3DResource9) || id == __uuidof(IDirect3DBaseTexture9); } void keep_it() override { keep(); } void let_it() override { let(); } IDirect3DBaseTexture9 *face() override { return this; } \
     DWORD STDMETHODCALLTYPE SetLOD(DWORD l) override { DWORD o = lod; lod = l; if (o != l) lod_changed = true; return o; } DWORD STDMETHODCALLTYPE GetLOD() override { return lod; } DWORD STDMETHODCALLTYPE GetLevelCount() override { return img->mips ? 1 : img->levels; } \
     HRESULT STDMETHODCALLTYPE SetAutoGenFilterType(D3DTEXTUREFILTERTYPE) override { return D3D_OK; } D3DTEXTUREFILTERTYPE STDMETHODCALLTYPE GetAutoGenFilterType() override { return D3DTEXF_LINEAR; } void STDMETHODCALLTYPE GenerateMipSubLevels() override { LOCK; if (img->mips && img->view()) ctx->GenerateMips(img->srv); }
@@ -265,9 +325,21 @@ static AnyTexture *any(IDirect3DBaseTexture9 *t) { if (!t) return nullptr; retur
 
 /* vertices and indices: our copy and the card's */
 struct Data {
-    UINT size; DWORD usage; D3DPOOL pool; std::vector<uint8_t> mem; ID3D11Buffer *buf = nullptr; bool dynamic; UINT from = 0, to = 0; DWORD flags = 0; int locks = 0;
-    Data(UINT n, DWORD u, D3DPOOL p, UINT bind) : size(n), usage(u), pool(p), mem(n + 16), dynamic(u & D3DUSAGE_DYNAMIC) { D3D11_BUFFER_DESC d = { (n + 15) & ~15u, dynamic ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_DEFAULT, bind, dynamic ? UINT(D3D11_CPU_ACCESS_WRITE) : 0u, 0, 0 }; mem.resize(d.ByteWidth); D3D11_SUBRESOURCE_DATA i = { mem.data(), 0, 0 }; if (FAILED(dev->CreateBuffer(&d, &i, &buf))) SAY("buffer of %u bytes", n); }
-    ~Data() { drop(buf); }
+    UINT size; DWORD usage; D3DPOOL pool; UINT bind; std::vector<uint8_t> mem; ID3D11Buffer *buf = nullptr; bool dynamic; UINT from = 0, to = 0; DWORD flags = 0; int locks = 0;
+    Data(UINT n, DWORD u, D3DPOOL p, UINT b) : size(n), usage(u), pool(p), bind(b), mem(n + 16), dynamic(u & D3DUSAGE_DYNAMIC) { mem.resize((n + 15) & ~15u); g_datas.add(this); create(); }
+    void create() {
+        drop(buf);
+        D3D11_BUFFER_DESC d = { UINT(mem.size()), dynamic ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_DEFAULT, bind, dynamic ? UINT(D3D11_CPU_ACCESS_WRITE) : 0u, 0, 0 };
+        if (dynamic) {
+            if (FAILED(dev->CreateBuffer(&d, nullptr, &buf))) { SAY("buffer of %u bytes", size); return; }
+            D3D11_MAPPED_SUBRESOURCE m; if (SUCCEEDED(ctx->Map(buf, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { memcpy(m.pData, mem.data(), mem.size()); ctx->Unmap(buf, 0); }
+        } else {
+            D3D11_SUBRESOURCE_DATA i = { mem.data(), 0, 0 };
+            if (FAILED(dev->CreateBuffer(&d, &i, &buf))) SAY("buffer of %u bytes", size);
+        }
+    }
+    void recreate() { create(); }
+    ~Data() { g_datas.remove(this); drop(buf); }
     HRESULT lock(UINT off, UINT n, void **o, DWORD f) { LOCK; if (off > size) return D3DERR_INVALIDCALL; if (!n || off + n > size) n = size - off; if (!locks++) { from = off; to = off + n; flags = f; } else { from = std::min(from, off); to = std::max(to, off + n); if (!(f & D3DLOCK_NOOVERWRITE)) flags &= ~DWORD(D3DLOCK_NOOVERWRITE); flags &= f | ~DWORD(D3DLOCK_READONLY); } *o = mem.data() + off; return D3D_OK; }
     HRESULT unlock() {
         LOCK; if (!locks || --locks) return D3D_OK; if ((flags & D3DLOCK_READONLY) || !buf || to <= from) return D3D_OK;
@@ -291,18 +363,35 @@ struct Declaration final : Object<IDirect3DVertexDeclaration9> {
 };
 
 /* ---- programs */
-struct Variant { Sm3Key key; ID3D11VertexShader *vs = nullptr; ID3D11PixelShader *ps = nullptr; Blob code; std::map<UINT, ID3D11InputLayout *> layouts; };
+struct Variant { Sm3Key key; ID3D11VertexShader *vs = nullptr; ID3D11PixelShader *ps = nullptr; Blob code; std::map<UINT, ID3D11InputLayout *> layouts; bool pixel = false; unsigned gen = 0; };
 struct Program {
     std::vector<DWORD> words; Sm3Info info; std::vector<std::unique_ptr<Variant>> made; Variant *last = nullptr; bool bad = false, scanned = false;
-    explicit Program(const DWORD *w) { if (!w) return; UINT i = 1; while (w[i] != 0xffff) i += 1 + ((w[i] & 0xffff) == 0xfffe ? w[i] >> 16 & 0x7fff : w[i] >> 24 & 15); words.assign(w, w + i + 1); }
-    ~Program() { for (auto &v : made) { if (v->vs) v->vs->Release(); if (v->ps) v->ps->Release(); for (auto &l : v->layouts) if (l.second) l.second->Release(); } }
+    explicit Program(const DWORD *w) { g_programs.add(this); if (!w) return; UINT i = 1; while (w[i] != 0xffff) i += 1 + ((w[i] & 0xffff) == 0xfffe ? w[i] >> 16 & 0x7fff : w[i] >> 24 & 15); words.assign(w, w + i + 1); }
+    ~Program() { g_programs.remove(this); for (auto &v : made) { if (v->vs) v->vs->Release(); if (v->ps) v->ps->Release(); for (auto &l : v->layouts) if (l.second) l.second->Release(); } }
+    void release_gpu() {
+        for (auto &v : made) {
+            for (auto &l : v->layouts) if (l.second) l.second->Release();
+            v->layouts.clear(); drop(v->vs); drop(v->ps); v->gen = 0;
+        }
+        last = nullptr; bad = false;
+    }
     void look() { if (scanned) return; scanned = true; Sm3Key k; Sm3Hlsl(reinterpret_cast<const uint32_t *>(words.data()), k, info).text(); }
+    Variant *ensure(Variant *v) {
+        if (!v) return nullptr;
+        if (v->gen == g_d3d_gen && (v->pixel ? v->ps != nullptr : v->vs != nullptr)) return v;
+        for (auto &l : v->layouts) if (l.second) l.second->Release(); v->layouts.clear(); drop(v->vs); drop(v->ps);
+        HRESULT hr = v->pixel ? dev->CreatePixelShader(v->code.data(), v->code.size(), nullptr, &v->ps) : dev->CreateVertexShader(v->code.data(), v->code.size(), nullptr, &v->vs);
+        if (FAILED(hr)) { SAY("a program is refused: %08x", unsigned(hr)); return nullptr; }
+        v->gen = g_d3d_gen; return v;
+    }
     Variant *get(const Sm3Key &k, const std::string *given = nullptr, bool pixel = false) {
-        if (last && last->key == k) return last; for (auto &v : made) if (v->key == k) return last = v.get(); if (bad) return nullptr;
+        if (last && last->key == k) { Variant *e = ensure(last); if (!e) bad = true; return e; }
+        for (auto &v : made) if (v->key == k) { Variant *e = ensure(v.get()); if (!e) bad = true; else last = e; return e; }
+        if (bad) return nullptr;
         std::string t; if (given) t = *given; else { Sm3Info i; t = Sm3Hlsl(reinterpret_cast<const uint32_t *>(words.data()), k, i).text(); pixel = i.pixel; if (!i.problem.empty()) SAY("program: %s", i.problem.c_str()); }
-        auto v = std::make_unique<Variant>(); v->key = k; std::string msg; if (!compile_hlsl(t, pixel ? "ps_4_1" : "vs_4_1", v->code, msg)) { SAY("a program does not compile: %.600s", msg.c_str()); bad = true; return nullptr; }
+        auto v = std::make_unique<Variant>(); v->key = k; v->pixel = pixel; std::string msg; if (!compile_hlsl(t, pixel ? "ps_4_1" : "vs_4_1", v->code, msg)) { SAY("a program does not compile: %.600s", msg.c_str()); bad = true; return nullptr; }
         HRESULT hr = pixel ? dev->CreatePixelShader(v->code.data(), v->code.size(), nullptr, &v->ps) : dev->CreateVertexShader(v->code.data(), v->code.size(), nullptr, &v->vs); if (FAILED(hr)) { SAY("a program is refused: %08x", unsigned(hr)); bad = true; return nullptr; }
-        made.push_back(std::move(v)); return last = made.back().get();
+        v->gen = g_d3d_gen; made.push_back(std::move(v)); return last = made.back().get();
     }
 };
 #define SHADER(NAME, I) struct NAME final : Object<I> { Program p; NAME(Device *d, const DWORD *w) : Object(d), p(w) {} GET_DEVICE HRESULT STDMETHODCALLTYPE GetFunction(void *o, UINT *n) override { UINT b = UINT(p.words.size() * 4); if (o) memcpy(o, p.words.data(), std::min(b, *n)); *n = b; return D3D_OK; } };
@@ -310,7 +399,10 @@ SHADER(VertexShader, IDirect3DVertexShader9)
 SHADER(PixelShader, IDirect3DPixelShader9)
 
 struct Query final : Object<IDirect3DQuery9> {
-    D3DQUERYTYPE t; ID3D11Query *q = nullptr; bool begun = false; Query(Device *d, D3DQUERYTYPE k) : Object(d), t(k) { D3D11_QUERY_DESC x = { k == D3DQUERYTYPE_EVENT ? D3D11_QUERY_EVENT : k == D3DQUERYTYPE_OCCLUSION ? D3D11_QUERY_OCCLUSION : k == D3DQUERYTYPE_TIMESTAMP ? D3D11_QUERY_TIMESTAMP : D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }; dev->CreateQuery(&x, &q); } ~Query() override { drop(q); } GET_DEVICE
+    D3DQUERYTYPE t; ID3D11Query *q = nullptr; bool begun = false; Query(Device *d, D3DQUERYTYPE k) : Object(d), t(k) { g_queries.add(this); create(); }
+    void create() { D3D11_QUERY_DESC x = { t == D3DQUERYTYPE_EVENT ? D3D11_QUERY_EVENT : t == D3DQUERYTYPE_OCCLUSION ? D3D11_QUERY_OCCLUSION : t == D3DQUERYTYPE_TIMESTAMP ? D3D11_QUERY_TIMESTAMP : D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }; drop(q); if (FAILED(dev->CreateQuery(&x, &q))) q = nullptr; }
+    void recreate() { begun = false; create(); }
+    ~Query() override { g_queries.remove(this); drop(q); } GET_DEVICE
     D3DQUERYTYPE STDMETHODCALLTYPE GetType() override { return t; } DWORD STDMETHODCALLTYPE GetDataSize() override { return t == D3DQUERYTYPE_TIMESTAMP || t == D3DQUERYTYPE_TIMESTAMPFREQ ? 8 : 4; }
     HRESULT STDMETHODCALLTYPE Issue(DWORD f) override { LOCK; if (!q) return D3D_OK; const bool pair = t == D3DQUERYTYPE_OCCLUSION || t == D3DQUERYTYPE_TIMESTAMPFREQ || t == D3DQUERYTYPE_TIMESTAMPDISJOINT; if (f & D3DISSUE_BEGIN) { if (pair) ctx->Begin(q); begun = true; } else { if (pair && !begun) ctx->Begin(q); ctx->End(q); begun = false; } return D3D_OK; }
     HRESULT STDMETHODCALLTYPE GetData(void *o, DWORD n, DWORD f) override { LOCK; const UINT g = f & D3DGETDATA_FLUSH ? 0 : D3D11_ASYNC_GETDATA_DONOTFLUSH; if (!q) { if (o) memset(o, 1, n); return S_OK; }

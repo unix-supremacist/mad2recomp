@@ -10,7 +10,7 @@ struct State {      /* everything a state block can hold; what it points to is h
     void hold(bool on) { auto h = [on](auto *p) { if (p) { if (on) p->keep(); else p->let(); } }; for (auto *t : tex) if (AnyTexture *a = any(t)) { if (on) a->keep_it(); else a->let_it(); } h(vs); h(ps); h(decl); for (auto &s : st) h(s.vb); h(ib); }
 };
 static UINT samplers_at(DWORD s) { return s < 16 ? s : s >= D3DVERTEXTEXTURESAMPLER0 && s <= D3DVERTEXTEXTURESAMPLER3 ? 16 + s - D3DVERTEXTEXTURESAMPLER0 : 99; }
-template <class D, class O> struct Cache { std::vector<std::pair<D, O *>> v; template <class F> O *get(const D &d, F make) { for (size_t i = 0; i < v.size(); i++) if (!memcmp(&v[i].first, &d, sizeof d)) { if (i) std::swap(v[i], v[i / 2]); return v[i / 2].second; } O *o = make(); v.emplace_back(d, o); return o; } ~Cache() { for (auto &x : v) if (x.second) x.second->Release(); } };
+template <class D, class O> struct Cache { std::vector<std::pair<D, O *>> v; template <class F> O *get(const D &d, F make) { for (size_t i = 0; i < v.size(); i++) if (!memcmp(&v[i].first, &d, sizeof d)) { if (i) std::swap(v[i], v[i / 2]); return v[i / 2].second; } O *o = make(); v.emplace_back(d, o); return o; } void clear() { for (auto &x : v) if (x.second) x.second->Release(); v.clear(); } ~Cache() { clear(); } };
 struct ConstVS { float half[4]; int i[16][4]; int b[16]; float view[4], plane[6][4]; }; struct ConstPS { float alpha[4], tfactor[4]; int i[16][4]; int b[16]; };
 struct SwapChain;
 enum : unsigned { D_VSC = 1, D_PSC = 2, D_VSX = 4, D_PSX = 8, D_BLEND = 16, D_DEPTH = 32, D_RASTER = 64, D_VIEW = 128, D_TEX = 256 /* all SRVs (target changed or state block) */, D_INDEX = 1024, D_TARGET = 2048, D_SLOT = 4096 /* all samplers */, D_KEY = 8192 /* what decides which variant of the programs is taken */, D_ALL = 0xffff };
@@ -25,7 +25,10 @@ public:
     std::map<DWORD, Declaration *> fvfs; std::map<UINT, std::unique_ptr<Program>> ff_vs; std::map<std::string, std::unique_ptr<Program>> ff_ps; std::unique_ptr<Program> blit_vs, blit_ps[2], blit_depth; ID3D11Buffer *blit_cb = nullptr; D3DGAMMARAMP ramp;
     unsigned dirty = D_ALL; UINT vs_top = 0, ps_top = 0, vs_have = 0, ps_have = 0 /* constants the card has */, bound_streams = 0, frames = 0, now_topo = ~0u; Program *defs_in = nullptr, *now_vp = nullptr, *now_pp = nullptr; Variant *now_v = nullptr, *now_p = nullptr; ID3D11InputLayout *now_il = nullptr; struct Block *recording = nullptr; bool stale = true; uint32_t srv_dirty = 0, samp_dirty = 0, tex_bound = 0, stream_dirty = 0, tshadow_ps = 0, tfill_ps = 0, tshadow_vs = 0, tfill_vs = 0; ID3D11ShaderResourceView *bound_srv[20] = {}; std::unique_ptr<State> before;
 
-    Device(IDirect3D9 *o, const D3DDEVICE_CREATION_PARAMETERS &c) : Object(this), d3d(o), cp(c) { d3d->AddRef(); static const UINT SIZE[4] = { 4096, sizeof(ConstVS), 224 * 16, sizeof(ConstPS) }; for (int i = 0; i < 4; i++) buffer(cb[i], (SIZE[i] + 15) & ~15u, D3D11_BIND_CONSTANT_BUFFER); }
+    Device(IDirect3D9 *o, const D3DDEVICE_CREATION_PARAMETERS &c) : Object(this), d3d(o), cp(c) { d3d->AddRef(); g_devices.add(this); static const UINT SIZE[4] = { 4096, sizeof(ConstVS), 224 * 16, sizeof(ConstPS) }; for (int i = 0; i < 4; i++) buffer(cb[i], (SIZE[i] + 15) & ~15u, D3D11_BIND_CONSTANT_BUFFER); }
+    void drop_gpu();
+    void make_gpu();
+    HRESULT reset_lost(D3DPRESENT_PARAMETERS *p);
     static void buffer(ID3D11Buffer *&b, UINT n, UINT bind, const void *init = nullptr) { D3D11_BUFFER_DESC d = { n, init ? D3D11_USAGE_IMMUTABLE : D3D11_USAGE_DYNAMIC, bind, init ? 0u : UINT(D3D11_CPU_ACCESS_WRITE), 0, 0 }; D3D11_SUBRESOURCE_DATA i = { init, 0, 0 }; if (FAILED(dev->CreateBuffer(&d, init ? &i : nullptr, &b))) SAY("buffer %u", n); }
     static bool fill(ID3D11Buffer *b, const void *p, size_t n) { D3D11_MAPPED_SUBRESOURCE m; if (!b || FAILED(ctx->Map(b, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return false; memcpy(m.pData, p, n); ctx->Unmap(b, 0); return true; }
     ~Device() override;
@@ -140,11 +143,17 @@ public:
     static void *ring(ID3D11Buffer *&b, UINT &at, UINT n, UINT step, UINT size, UINT bind) { if (!b) buffer(b, size, bind), at = size; if (step) at = (at + step - 1) / step * step; const bool wrap = at + n > size; if (wrap) at = 0; D3D11_MAPPED_SUBRESOURCE m; if (n > size || !b || FAILED(ctx->Map(b, 0, wrap ? D3D11_MAP_WRITE_DISCARD : D3D11_MAP_WRITE_NO_OVERWRITE, 0, &m))) return nullptr; return static_cast<uint8_t *>(m.pData) + at; }
 
     /* ---- the interface */
-    HRESULT STDMETHODCALLTYPE TestCooperativeLevel() override { return D3D_OK; } UINT STDMETHODCALLTYPE GetAvailableTextureMem() override { return 0xffe00000u; } HRESULT STDMETHODCALLTYPE EvictManagedResources() override { return D3D_OK; }
+    HRESULT STDMETHODCALLTYPE TestCooperativeLevel() override {
+        if (!g_device_lost) return D3D_OK;
+#ifdef MAD2_UWP
+        if (InterlockedCompareExchange(&g_uwp_suspended, 0, 0)) return D3DERR_DEVICELOST;
+#endif
+        return D3DERR_DEVICENOTRESET;
+    } UINT STDMETHODCALLTYPE GetAvailableTextureMem() override { return 0xffe00000u; } HRESULT STDMETHODCALLTYPE EvictManagedResources() override { return D3D_OK; }
     HRESULT STDMETHODCALLTYPE GetDirect3D(IDirect3D9 **o) override { *o = d3d; d3d->AddRef(); return D3D_OK; } HRESULT STDMETHODCALLTYPE GetDeviceCaps(D3DCAPS9 *c) override { memcpy(c, CAPS, sizeof *c); return D3D_OK; } HRESULT STDMETHODCALLTYPE GetDisplayMode(UINT, D3DDISPLAYMODE *m) override { return d3d->GetAdapterDisplayMode(0, m); }
     HRESULT STDMETHODCALLTYPE GetCreationParameters(D3DDEVICE_CREATION_PARAMETERS *p) override { *p = cp; return D3D_OK; } HRESULT STDMETHODCALLTYPE SetCursorProperties(UINT, UINT, IDirect3DSurface9 *) override { return D3D_OK; } void STDMETHODCALLTYPE SetCursorPosition(int, int, DWORD) override {} WINBOOL STDMETHODCALLTYPE ShowCursor(WINBOOL) override { return FALSE; }
     HRESULT STDMETHODCALLTYPE CreateAdditionalSwapChain(D3DPRESENT_PARAMETERS *, IDirect3DSwapChain9 **) override { NOT_DONE("a second window"); return D3DERR_NOTAVAILABLE; } HRESULT STDMETHODCALLTYPE GetSwapChain(UINT i, IDirect3DSwapChain9 **o) override; UINT STDMETHODCALLTYPE GetNumberOfSwapChains() override { return 1; }
-    HRESULT STDMETHODCALLTYPE Reset(D3DPRESENT_PARAMETERS *p) override { LOCK; return start(p); } HRESULT STDMETHODCALLTYPE Present(const RECT *, const RECT *, HWND w, const RGNDATA *) override { LOCK; return present(w); }
+    HRESULT STDMETHODCALLTYPE Reset(D3DPRESENT_PARAMETERS *p) override { LOCK; if (!p) return D3DERR_INVALIDCALL; if (!g_device_lost) return start(p); return reset_lost(p); } HRESULT STDMETHODCALLTYPE Present(const RECT *, const RECT *, HWND w, const RGNDATA *) override { LOCK; return present(w); }
     HRESULT STDMETHODCALLTYPE GetBackBuffer(UINT, UINT i, D3DBACKBUFFER_TYPE, IDirect3DSurface9 **o) override { LOCK; if (i || !back) return D3DERR_INVALIDCALL; *o = back; back->AddRef(); return D3D_OK; } HRESULT STDMETHODCALLTYPE GetRasterStatus(UINT, D3DRASTER_STATUS *s) override { s->InVBlank = TRUE; s->ScanLine = 0; return D3D_OK; }
     HRESULT STDMETHODCALLTYPE SetDialogBoxMode(WINBOOL) override { return D3D_OK; } void STDMETHODCALLTYPE SetGammaRamp(UINT, DWORD, const D3DGAMMARAMP *r) override { ramp = *r; NOT_DONE("the brightness curve of the screen"); } void STDMETHODCALLTYPE GetGammaRamp(UINT, D3DGAMMARAMP *r) override { *r = ramp; }
     HRESULT STDMETHODCALLTYPE CreateTexture(UINT w, UINT h, UINT l, DWORD u, D3DFORMAT f, D3DPOOL p, IDirect3DTexture9 **o, HANDLE *) override { LOCK; HRESULT hr; *o = nullptr; auto i = image(w, h, 1, l, 1, 2, u, f, p, 1, hr); if (i) *o = new Texture2(this, i); return hr; }
@@ -158,7 +167,7 @@ public:
         const UINT sl = s->s % s->img->levels, dl = d->s % d->img->levels; const Fmt *f = s->img->f; RECT q = { 0, 0, LONG(s->w()), LONG(s->h()) }; if (r) q = *r; const UINT x = p ? UINT(p->x) : 0, y = p ? UINT(p->y) : 0; const uint8_t *from = s->img->memory(s->s); uint8_t *to = d->img->memory(d->s); const UINT k = f->block ? 4 : 1; D3D11_BOX b = { x, y, 0, std::min(d->w(), x + UINT(q.right - q.left)), std::min(d->h(), y + UINT(q.bottom - q.top)), 1 }; if (f->bytes != d->img->f->bytes) { NOT_DONE("copying between formats"); return; }
         for (UINT i = 0; i < (b.bottom - b.top + k - 1) / k; i++) memcpy(to + size_t(d->img->pitch(dl)) * (y / k + i) + x / k * f->bytes, from + size_t(s->img->pitch(sl)) * (UINT(q.top) / k + i) + size_t(UINT(q.left) / k) * f->bytes, size_t((b.right - b.left + k - 1) / k) * f->bytes); if (d->img->gpu) d->img->upload(d->s, b);
     }
-    HRESULT STDMETHODCALLTYPE UpdateTexture(IDirect3DBaseTexture9 *a, IDirect3DBaseTexture9 *b) override { LOCK; AnyTexture *s = any(a), *d = any(b); if (!s || !d) return D3DERR_INVALIDCALL; const UINT skip = s->img->levels > d->img->levels ? s->img->levels - d->img->levels : 0; for (UINT y = 0; y < std::min(s->img->layers, d->img->layers); y++) for (UINT l = 0; l < d->img->levels && l + skip < s->img->levels; l++) { const UINT si = y * s->img->levels + l + skip, di = y * d->img->levels + l; const size_t n = size_t(d->img->slice(l)) * d->img->ld(l); if (d->img->lw(l) != s->img->lw(l + skip)) return D3DERR_INVALIDCALL; memcpy(d->img->memory(di), s->img->memory(si), n); d->img->upload(di, d->img->full(l)); if (d->img->sub[di].locks < 2 && !(d->img->usage & D3DUSAGE_DYNAMIC)) { free(d->img->sub[di].mem); d->img->sub[di].mem = nullptr; } } return D3D_OK; }
+    HRESULT STDMETHODCALLTYPE UpdateTexture(IDirect3DBaseTexture9 *a, IDirect3DBaseTexture9 *b) override { LOCK; AnyTexture *s = any(a), *d = any(b); if (!s || !d) return D3DERR_INVALIDCALL; const UINT skip = s->img->levels > d->img->levels ? s->img->levels - d->img->levels : 0; for (UINT y = 0; y < std::min(s->img->layers, d->img->layers); y++) for (UINT l = 0; l < d->img->levels && l + skip < s->img->levels; l++) { const UINT si = y * s->img->levels + l + skip, di = y * d->img->levels + l; const size_t n = size_t(d->img->slice(l)) * d->img->ld(l); if (d->img->lw(l) != s->img->lw(l + skip)) return D3DERR_INVALIDCALL; memcpy(d->img->memory(di), s->img->memory(si), n); d->img->upload(di, d->img->full(l)); if (d->img->sub[di].locks < 2 && !(d->img->usage & D3DUSAGE_DYNAMIC) && d->img->pool != D3DPOOL_MANAGED) { free(d->img->sub[di].mem); d->img->sub[di].mem = nullptr; } } return D3D_OK; }
     HRESULT STDMETHODCALLTYPE GetRenderTargetData(IDirect3DSurface9 *a, IDirect3DSurface9 *b) override { LOCK; auto *s = static_cast<Surface *>(a), *d = static_cast<Surface *>(b); if (!s || !d || s->w() != d->w() || s->h() != d->h()) return D3DERR_INVALIDCALL; HRESULT hr = s->img->read_back(s->s); if (FAILED(hr)) return hr; memcpy(d->img->memory(d->s), s->img->memory(s->s), std::min(d->img->slice(d->s % d->img->levels), s->img->slice(s->s % s->img->levels))); return D3D_OK; }
     HRESULT STDMETHODCALLTYPE GetFrontBufferData(UINT, IDirect3DSurface9 *b) override { return back ? GetRenderTargetData(back, b) : D3DERR_INVALIDCALL; }
     HRESULT STDMETHODCALLTYPE StretchRect(IDirect3DSurface9 *a, const RECT *ra, IDirect3DSurface9 *b, const RECT *rb, D3DTEXTUREFILTERTYPE f) override {
@@ -232,6 +241,92 @@ public:
     HRESULT STDMETHODCALLTYPE DrawRectPatch(UINT, const float *, const D3DRECTPATCH_INFO *) override { return D3DERR_INVALIDCALL; } HRESULT STDMETHODCALLTYPE DrawTriPatch(UINT, const float *, const D3DTRIPATCH_INFO *) override { return D3DERR_INVALIDCALL; } HRESULT STDMETHODCALLTYPE DeletePatch(UINT) override { return D3D_OK; }
     HRESULT STDMETHODCALLTYPE CreateQuery(D3DQUERYTYPE t, IDirect3DQuery9 **o) override { LOCK; if (t != D3DQUERYTYPE_EVENT && t != D3DQUERYTYPE_OCCLUSION && t != D3DQUERYTYPE_TIMESTAMP && t != D3DQUERYTYPE_TIMESTAMPFREQ && t != D3DQUERYTYPE_TIMESTAMPDISJOINT) return D3DERR_NOTAVAILABLE; if (o) *o = new Query(this, t); return D3D_OK; }
 };
+void Device::drop_gpu() {
+    drop(swap); swap_flags = 0;
+    for (auto &b : cb) drop(b);
+    drop(up_v); drop(up_i); drop(fan); drop(blit_cb); up_v_at = up_i_at = 0;
+    blends.clear(); depths.clear(); rasters.clear(); samplers.clear();
+    for (auto &s : samp) { s.bound = nullptr; s.valid = false; }
+    memset(bound_srv, 0xff, sizeof bound_srv);
+    now_vp = now_pp = nullptr; now_v = now_p = nullptr; now_il = nullptr; defs_in = nullptr;
+    stale = true; dirty = D_ALL; bound_streams = 0; stream_dirty = 0; srv_dirty = samp_dirty = 0; tex_bound = 0; now_topo = ~0u;
+}
+void Device::make_gpu() {
+    static const UINT SIZE[4] = { 4096, sizeof(ConstVS), 224 * 16, sizeof(ConstPS) };
+    for (int i = 0; i < 4; i++) buffer(cb[i], (SIZE[i] + 15) & ~15u, D3D11_BIND_CONSTANT_BUFFER);
+    if (blit_vs) buffer(blit_cb, sizeof(Pass), D3D11_BIND_CONSTANT_BUFFER);
+    up_v_at = up_i_at = 0; now_topo = ~0u; bound_streams = 0; stream_dirty = 0;
+    dirty = D_ALL; stale = true; defs_in = nullptr; now_vp = now_pp = nullptr; now_v = now_p = nullptr; now_il = nullptr;
+    memset(bound_srv, 0xff, sizeof bound_srv);
+    for (auto &s : samp) { s.bound = nullptr; s.valid = false; }
+}
+static void reset_wait_gpu() {
+    if (!ctx || !dev) return;
+    D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 }; ID3D11Query *ev = nullptr;
+    if (SUCCEEDED(dev->CreateQuery(&qd, &ev)) && ev) {
+        ctx->End(ev); ctx->Flush();
+        for (int i = 0; i < 200000; i++) {
+            HRESULT hr = ctx->GetData(ev, nullptr, 0, 0);
+            if (hr != S_FALSE) break;
+#ifdef _WIN32
+            if (i > 2000) Sleep(0);
+#else
+            if (i > 2000) sched_yield();
+#endif
+        }
+        ev->Release();
+    } else ctx->Flush();
+    ctx->ClearState(); ctx->Flush();
+}
+HRESULT Device::reset_lost(D3DPRESENT_PARAMETERS *p) {
+    D3DPRESENT_PARAMETERS want = *p;
+#ifdef MAD2_UWP
+    if (InterlockedCompareExchange(&g_uwp_suspended, 0, 0)) return D3DERR_DEVICELOST;
+#endif
+    /* Release every object made from the old Direct3D 11 device, then build a new one. The wrappers stay: the
+     * engine releases and restores its volatile resources around Reset, and managed textures are rebuilt from
+     * the copies kept in memory. */
+    reset_wait_gpu();
+    device_reset_extra_teardown();
+    for (Device *d : g_devices.v) d->drop_gpu();
+    for (Image *i : g_images.v) i->release_gpu();
+    for (AnyTexture *t : g_anytextures.v) t->srv = nullptr;
+    for (Data *d : g_datas.v) drop(d->buf);
+    for (Query *q : g_queries.v) { drop(q->q); q->begun = false; }
+    for (Program *pr : g_programs.v) pr->release_gpu();
+    release11();
+    if (!start11()) return D3DERR_DEVICELOST;
+    ++g_d3d_gen;
+#ifdef MAD2_UWP
+    if (!g_uwp_window) return D3DERR_DEVICELOST;
+    g_uwp_ui_rc = -1;
+    g_uwp_ui_req.store(1, std::memory_order_release);
+    {
+        const unsigned depth = big_lock.release_all();
+        for (int waited = 0; g_uwp_ui_req.load(std::memory_order_acquire) != 2 && waited < 2000; waited++) Sleep(1);
+        big_lock.acquire_all(depth);
+    }
+    if (g_uwp_ui_req.load(std::memory_order_acquire) != 2 || g_uwp_ui_rc != 0) {
+        g_uwp_ui_req.store(0, std::memory_order_release);
+        SAY("CoreWindow swap chain rebuild failed (%d)", g_uwp_ui_rc);
+        return D3DERR_DEVICELOST;
+    }
+    g_uwp_ui_req.store(0, std::memory_order_release);
+#endif
+    for (Image *i : g_images.v) {
+        if (!i->gpu) continue;
+        HRESULT r = i->rebuild();
+        if (FAILED(r)) SAY("device restore: texture: %08x", unsigned(r));
+    }
+    for (Data *d : g_datas.v) d->recreate();
+    for (Query *q : g_queries.v) q->recreate();
+    for (Device *d : g_devices.v) d->make_gpu();
+    HRESULT hr = start(&want);
+    if (FAILED(hr)) { SAY("device restore: picture: %08x", unsigned(hr)); return D3DERR_DEVICELOST; }
+    g_device_lost = false; g_lost_reason = S_OK;
+    SAY("device restored (%ux%u)", want.BackBufferWidth, want.BackBufferHeight);
+    return D3D_OK;
+}
 #define DEVICE_OF(T) HRESULT T::GetDevice(IDirect3DDevice9 **d) { *d = owner; owner->AddRef(); return D3D_OK; }
 DEVICE_OF(Surface) DEVICE_OF(Texture2) DEVICE_OF(TextureCube) DEVICE_OF(Texture3) DEVICE_OF(VertexBuffer) DEVICE_OF(IndexBuffer) DEVICE_OF(Declaration) DEVICE_OF(VertexShader) DEVICE_OF(PixelShader) DEVICE_OF(Query)
 
@@ -247,7 +342,7 @@ struct SwapChain final : Object<IDirect3DSwapChain9> {
 };
 DEVICE_OF(SwapChain)
 HRESULT Device::GetSwapChain(UINT i, IDirect3DSwapChain9 **o) { LOCK; *o = nullptr; if (i) return D3DERR_INVALIDCALL; if (!chain) { chain = new SwapChain(this); chain->pub = 0; chain->keep(); } *o = chain; chain->AddRef(); return D3D_OK; }
-Device::~Device() { S.hold(false); S = State(); for (auto &r : rt) bind(r, static_cast<Surface *>(nullptr)); bind(ds, static_cast<Surface *>(nullptr)); bind(back, static_cast<Surface *>(nullptr)); bind(auto_ds, static_cast<Surface *>(nullptr)); for (auto &f : fvfs) f.second->let(); if (chain) chain->let(); for (auto &b : cb) drop(b); drop(up_v); drop(up_i); drop(fan); drop(blit_cb); ctx->ClearState(); ctx->Flush(); drop(swap); d3d->Release(); }
+Device::~Device() { g_devices.remove(this); S.hold(false); S = State(); for (auto &r : rt) bind(r, static_cast<Surface *>(nullptr)); bind(ds, static_cast<Surface *>(nullptr)); bind(back, static_cast<Surface *>(nullptr)); bind(auto_ds, static_cast<Surface *>(nullptr)); for (auto &f : fvfs) f.second->let(); if (chain) chain->let(); for (auto &b : cb) drop(b); drop(up_v); drop(up_i); drop(fan); drop(blit_cb); if (ctx) { ctx->ClearState(); ctx->Flush(); } drop(swap); d3d->Release(); }
 HRESULT Device::start(D3DPRESENT_PARAMETERS *p) {
     HWND w = p->hDeviceWindow ? p->hDeviceWindow : cp.hFocusWindow;
 #ifdef MAD2_UWP
@@ -285,10 +380,18 @@ HRESULT Device::present(HWND) {
 #ifdef MAD2_UWP
     if (InterlockedCompareExchange(&g_uwp_suspended, 0, 0)) return D3D_OK;
 #endif
-    ID3D11Texture2D *t = nullptr; if (!swap || FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&t)))) return D3D_OK; ID3D11RenderTargetView *v = nullptr; D3D11_TEXTURE2D_DESC d; t->GetDesc(&d); ID3D11ShaderResourceView *s = nullptr; ID3D11Texture2D *one = nullptr; Image &b = *back->img; ctx->OMSetRenderTargets(0, nullptr, nullptr); dirty |= D_TARGET;
+    if (g_device_lost) return D3DERR_DEVICELOST;
+    if (test_device_loss_due()) { mark_device_lost(DXGI_ERROR_DEVICE_REMOVED); return D3DERR_DEVICELOST; }
+    ID3D11Texture2D *t = nullptr; if (!swap || FAILED(swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&t)))) { if (swap && dev) { HRESULT r = dev->GetDeviceRemovedReason(); if (FAILED(r)) { mark_device_lost(r); return D3DERR_DEVICELOST; } } return D3D_OK; } ID3D11RenderTargetView *v = nullptr; D3D11_TEXTURE2D_DESC d; t->GetDesc(&d); ID3D11ShaderResourceView *s = nullptr; ID3D11Texture2D *one = nullptr; Image &b = *back->img; ctx->OMSetRenderTargets(0, nullptr, nullptr); dirty |= D_TARGET;
     if (b.samples > 1) { D3D11_TEXTURE2D_DESC c = { b.w, b.h, 1, 1, b.f->tex, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 }; if (SUCCEEDED(dev->CreateTexture2D(&c, nullptr, &one))) { ctx->ResolveSubresource(one, 0, b.res, 0, b.f->view); dev->CreateShaderResourceView(one, nullptr, &s); } } else { s = b.view(); if (s) s->AddRef(); }
     if (s && SUCCEEDED(dev->CreateRenderTargetView(t, nullptr, &v))) { Pass p = { { -1, 1, 1, -1 }, { 0, 0, 1, 1 }, {} }; blit(v, nullptr, s, p, true, d.Width, d.Height); ctx->OMSetRenderTargets(0, nullptr, nullptr); } drop(v); drop(s); drop(one); t->Release();
-    const bool now = pp.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE; UINT n = now ? 0 : pp.PresentationInterval >= 2 && pp.PresentationInterval <= 8 ? (pp.PresentationInterval == 2 ? 2 : pp.PresentationInterval == 4 ? 3 : 4) : 1; HRESULT hr = swap->Present(n, now && (swap_flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) ? DXGI_PRESENT_ALLOW_TEARING : 0); if (FAILED(hr)) { static int said; if (said++ < 5) SAY("Present: %08x%s", unsigned(hr), hr == DXGI_ERROR_DEVICE_REMOVED ? " (the graphics driver stopped)" : ""); }
+    const bool now = pp.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE; UINT n = now ? 0 : pp.PresentationInterval >= 2 && pp.PresentationInterval <= 8 ? (pp.PresentationInterval == 2 ? 2 : pp.PresentationInterval == 4 ? 3 : 4) : 1; HRESULT hr = swap->Present(n, now && (swap_flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    if (FAILED(hr)) {
+        HRESULT reason = dev ? dev->GetDeviceRemovedReason() : S_OK;
+        if (FAILED(reason)) hr = reason;
+        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_HUNG || hr == (HRESULT)0x887a0020u) { mark_device_lost(hr); return D3DERR_DEVICELOST; }
+        static int said; if (said++ < 5) SAY("Present: %08x%s", unsigned(hr), hr == DXGI_ERROR_DEVICE_REMOVED ? " (the graphics driver stopped)" : "");
+    }
 #ifdef MAD2_UWP
     { static int said_present; if (!said_present && hr == S_OK) { said_present = 1; SAY("first swap chain Present accepted"); } }
 #endif
@@ -317,16 +420,12 @@ class Direct3D final : public IDirect3D9 {
 #endif
 EXPORT IDirect3D9 *WINAPI Direct3DCreate9(UINT) { LOCK; return start11() ? new Direct3D : nullptr; }
 #ifdef MAD2_UWP
-/* Called by the UWP host on the UI thread before the game starts: create the
- * device and the CoreWindow swap chain there (CoreWindow belongs to the UI
- * thread), and keep the swap chain for Device::start on the game thread. */
-EXPORT int __cdecl mad2_uwp_d3d_init(void *coreWindow, int logFailed) {
-    LOCK;
-    if (!start11()) return 1;
-    if (!coreWindow) { SAY("no CoreWindow"); return 2; }
-    if (g_uwp_swap) return 0;
+/* Create the CoreWindow swap chain on the UI thread with whatever Direct3D 11 device is current. */
+static int make_uwp_swap(void *coreWindow, int logFailed) {
+    (void)logFailed;
+    drop(g_uwp_swap); drop(adapter);
     IDXGIDevice *dxdev = nullptr;
-    if (FAILED(dev->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(&dxdev))) || !dxdev) { SAY("no IDXGIDevice"); return 3; }
+    if (!dev || FAILED(dev->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(&dxdev))) || !dxdev) { SAY("no IDXGIDevice"); return 3; }
     IDXGIAdapter *ad = nullptr;
     HRESULT hr = dxdev->GetAdapter(&ad);
     dxdev->Release();
@@ -345,9 +444,22 @@ EXPORT int __cdecl mad2_uwp_d3d_init(void *coreWindow, int logFailed) {
     f2->Release();
     if (FAILED(hr) || !g_uwp_swap) { SAY("CreateSwapChainForCoreWindow: %08x", unsigned(hr)); g_uwp_swap = nullptr; return 4; }
     SAY("CoreWindow swap chain created");
+    return 0;
+}
+/* Called by the UWP host on the UI thread before the game starts: create the
+ * device and the CoreWindow swap chain there (CoreWindow belongs to the UI
+ * thread), and keep the swap chain for Device::start on the game thread. */
+EXPORT int __cdecl mad2_uwp_d3d_init(void *coreWindow, int logFailed) {
+    LOCK;
+    if (!start11()) return 1;
+    if (!coreWindow) { SAY("no CoreWindow"); return 2; }
+    g_uwp_window = coreWindow;
+    if (g_uwp_swap) return 0;
+    int rc = make_uwp_swap(coreWindow, 0);
+    if (rc) return rc;
     if (logFailed) {
         ID3D11Texture2D *back = nullptr;
-        hr = g_uwp_swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&back));
+        HRESULT hr = g_uwp_swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&back));
         ID3D11RenderTargetView *target = nullptr;
         if (SUCCEEDED(hr)) hr = dev->CreateRenderTargetView(back, nullptr, &target);
         if (SUCCEEDED(hr)) {
@@ -361,10 +473,26 @@ EXPORT int __cdecl mad2_uwp_d3d_init(void *coreWindow, int logFailed) {
     }
     return 0;
 }
+/* Called from the host's UI-thread message pump: a device Reset from the game thread asks for a new CoreWindow
+ * swap chain here, because CoreWindow belongs to the UI thread. */
+EXPORT void __cdecl mad2_uwp_d3d_pump(void) {
+    if (g_uwp_ui_req.load(std::memory_order_acquire) != 1) return;
+    LOCK;
+    if (g_uwp_ui_req.load(std::memory_order_acquire) == 1) {
+        int rc = 1;
+        if (dev && g_uwp_window) rc = make_uwp_swap(g_uwp_window, 0);
+        g_uwp_ui_rc = rc;
+        g_uwp_ui_req.store(2, std::memory_order_release);
+    }
+}
 EXPORT void __cdecl mad2_uwp_d3d_suspend(int suspended) {
     // Do not wait for the render thread here: Present can need the UI pump.
     InterlockedExchange(&g_uwp_suspended, suspended != 0);
 }
+static void device_reset_extra_teardown() {}
 #elif defined(_WIN64)
 #include "upscale.h"
+static void device_reset_extra_teardown() { if (upscaler) upscaler->device_lost(); }
+#else
+static void device_reset_extra_teardown() {}
 #endif

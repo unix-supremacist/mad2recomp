@@ -41,6 +41,7 @@ extern "C" DWORD __cdecl mad2_uwp_xinput_set_state(DWORD index, XINPUT_VIBRATION
 
 typedef int (__cdecl *FnD3dInit)(void *coreWindow, int logFailed);
 typedef void (__cdecl *FnD3dSuspend)(int suspended);
+typedef void (__cdecl *FnD3dPump)(void);
 typedef int (*SdlMainFunc)(int, char **);
 
 typedef struct Sdl3Api {
@@ -108,6 +109,7 @@ static void *g_coreWindow;
 static void *g_dispatcher;
 static int g_boundsW, g_boundsH;
 static FnD3dSuspend g_d3dSuspend;
+static FnD3dPump g_d3dPump;
 static bool g_log_ready;
 static int g_exit_code = 1;
 
@@ -175,6 +177,8 @@ static bool initRendererForCoreWindow() {
     int dr = init(g_coreWindow, !g_log_ready);
     auto suspend = (FnD3dSuspend)(void *)GetProcAddress(renderer, "mad2_uwp_d3d_suspend");
     __atomic_store_n(&g_d3dSuspend, suspend, __ATOMIC_RELEASE);
+    auto pump = (FnD3dPump)(void *)GetProcAddress(renderer, "mad2_uwp_d3d_pump");
+    __atomic_store_n(&g_d3dPump, pump, __ATOMIC_RELEASE);
     fprintf(stderr, "mad2-uwp: d3d9on11 mad2_uwp_d3d_init -> %d\n", dr); fflush(stderr);
     return dr == 0;
 }
@@ -366,6 +370,8 @@ static void sdlPumpEvents() {
 }
 
 extern "C" void mad2_uwp_pump_events(void) {
+    auto d3dPump = __atomic_load_n(&g_d3dPump, __ATOMIC_ACQUIRE);
+    if (d3dPump) d3dPump();
     if (g_sdlActive) { sdlPumpEvents(); return; }
     if (!g_dispatcher) return;
     typedef HRESULT (STDMETHODCALLTYPE *FnProcess)(void *, int);

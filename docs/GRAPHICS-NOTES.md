@@ -78,6 +78,7 @@ of the game and is shipped finished; `tools/ship/build_parts.sh` makes it.
 - What is below: `MAD2_D3D11_LIB` = a `d3d11` library with its `dxgi` beside it (DXVK's), nothing = Windows' own. `MAD2_D3D11_DEBUG=1` asks for Microsoft's checks, `MAD2_D3D11_DUMP=folder` writes the
   HLSL texts, `MAD2_D3D11_VKD3D=1` leaves Microsoft's compiler out.
 - Something it cannot do says so once in the log: `mad2-d3d11: not done: ...`.
+- Device loss follows D3D9's contract: Present returns `D3DERR_DEVICELOST`, `TestCooperativeLevel` answers `D3DERR_DEVICELOST` or `D3DERR_DEVICENOTRESET`, and `Reset` rebuilds the Direct3D 11 device, swap chain, buffers, state caches, programs and views; managed textures are restored from CPU copies while volatile default-pool resources come back empty for the engine to restore. On UWP the CoreWindow swap chain is recreated on the UI thread via `mad2_uwp_d3d_pump`; on 64-bit Windows the upscaler objects are dropped and rebuilt. `MAD2_D3D11_TEST_LOST=N` simulates a loss at the Nth Present for headless tests.
 - It keeps D3D9's state and sets D3D11's lazily before a draw. 2026-12-28: variant keys, sampler cache, SRV/stream dirty masks and the lock were reworked after measuring it slower than
   Direct3D 9; why it was slower and what is left is in [RENDERER-NOTES.md](RENDERER-NOTES.md) and the fourth round of PERFORMANCE-NOTES.md.
 

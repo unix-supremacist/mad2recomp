@@ -38,6 +38,17 @@ struct Upscaler {
         if (dev && ctx && SUCCEEDED(dev->CreateQuery(&q, &e))) { ctx->End(e); ctx->Flush(); for (int i = 0; i < 2000 && ctx->GetData(e, nullptr, 0, 0) == S_FALSE; i++) Sleep(1); e->Release(); }
         else if (ctx) ctx->Flush();
     }
+    void device_lost() {
+        if (!state && !d12 && !d5) return;
+        drop_all();
+        drop(cbuf); drop(d5); drop(c4); drop(list);
+        for (auto &a : alloc) drop(a);
+        drop(queue); drop(f12); drop(f11); drop(d12);
+        if (event) { CloseHandle(event); event = nullptr; }
+        state = 0; value = 0; turn = 0; used[0] = used[1] = used[2] = 0;
+        kind = 0; rw = rh = w = h = 0; name.clear();
+        for (bool &f : failed) f = false;
+    }
     void drop_all() {
         idle();
         if (ngx.handle && ngx.release_feature) { dlss_done(); ngx.release_feature(ngx.handle); ngx.handle = nullptr; }
