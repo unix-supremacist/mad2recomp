@@ -22,7 +22,9 @@ BUYABLE_CHEATS = {
     'DF_Gloria_Pepper_Charge': 25, 'DF_Giant_Frogs': 25, 'DF_Gloria_swims_backwards': 25, 'DF_Invisible_Zooster': 25,
     'DF_Alex_Fast_Mango': 25, 'Cheat_GiantMangoes': 25, 'Cheat_Penguin_Mangoes': 25, 'DF_Gloria_Buttbounce': 25,
     'Cheat_Debug_FixThePlane': 10,      # Melman's Trash
-    'Cheat_Debug_VolcanoRave': 25, 'Cheat_Debug_Upwarp': 25,
+    # Issue #1 economy pass: these three niche debug/option cheats moved from 25 to 10, bringing the
+    # 40 buyable cheats + 32 goods from 1645 to exactly the 1600 coins obtainable in the 18 levels.
+    'Cheat_Debug_VolcanoRave': 10, 'Cheat_Debug_Upwarp': 10,
     # Original hidden cheats and the mod's own buyable cheats.
     'Cheat_MirrorMode': 25, 'Cheat_Switcher': 25, 'Cheat_CoinMagnet': 25,
     # Monkey + Cub share one family (old Cheat_CubMagnet/Cheat_CubRepulser are retired and migrate to these).
@@ -30,7 +32,7 @@ BUYABLE_CHEATS = {
     # Fruit = peppers, carrots, durians and mangoes (old Cheat_DurianMagnet/Cheat_DurianRepulser are retired).
     'Cheat_FruitMagnet': 10, 'Cheat_FruitRepulser': 10, 'Cheat_CoinRepulser': 10,
     'Cheat_AlexClaws': 25, 'Cheat_MartyKick': 25, 'Cheat_SkipMonkeys': 25, 'Cheat_MortMangoes': 25,
-    'Cheat_PalMort': 25, 'DF_Photo_Album': 10, 'DF_Minigames_Minigolf_Stop': 25,
+    'Cheat_PalMort': 10, 'DF_Photo_Album': 10, 'DF_Minigames_Minigolf_Stop': 25,
     'Cheat_Golf72Stop': 25, 'Cheat_GolfStopNow': 25,
     'Cheat_Mad1Moves_Alex': 25, 'Cheat_Mad1Moves_Marty': 25, 'Cheat_Mad1Moves_Gloria': 25, 'Cheat_Mad1Moves_Melman': 25,
     'Cheat_GiveCoins': 100, 'Cheat_UnlimitedMangoes': 25,
@@ -151,9 +153,9 @@ def category(var):
     return 'Cheats'
 
 COIN_SUPPLY = 1600  # sum of the 18 levels' CoinValue values in global.bld (13_Minigolf is 0)
-# The user's 2026-12-31 menu additions (Mort and Melman invulnerability, 25 each) take the permanent buyable total over
-# 1600 by this amount on purpose; the issue #1 economy pass is deferred and must not change prices or coin supply yet.
-ECONOMY_PENDING_OVERAGE = 45
+# Issue #1 economy pass: the permanent buyable set (40 buyable cheats + 32 goods) costs exactly 1600 coins,
+# matching the 18 levels' supply (Give Coins is 100 charged and returns 1, so a complete fair-play purchase
+# costs 1599 net and leaves 1 coin). Keep ECONOMY_PENDING_OVERAGE = 0: the catalogue must stay affordable.
 
 
 def total_cost():

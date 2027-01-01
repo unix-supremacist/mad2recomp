@@ -45,9 +45,9 @@ Variables live in `global.bld` and start **locked** (a profile keeps whatever it
 | Cheat | Code | Symbol ids | Effect |
 |---|---|---|---|
 | Melman's Trash | Flower, Flower, Giraffe, Giraffe, Hippo, Hippo, Leaf, Leaf | `0 0 1 1 2 2 3 3` | debug inputs in the Fix The Plane level (effect not yet verified). 10 coins; also in Duty Free and the pause page |
-| Song Skip | Lion, Lion, Monkey, Monkey, Pawprint, Pawprint, Pink, Pink | `4 4 5 5 6 6 9 9` | debug inputs in Volcano Rave (effect not yet verified) |
+| Song Skip | Lion, Lion, Monkey, Monkey, Pawprint, Pawprint, Pink, Pink | `4 4 5 5 6 6 9 9` | debug inputs in Volcano Rave (effect not yet verified). 10 coins; also in Duty Free and the pause page |
 | Checkpoint Select | Giraffe, Leaf, Monkey, Pink, Flower, Hippo, Lion, Pawprint | `1 3 5 9 0 2 4 6` | LB/RB checkpoint select on the title |
-| Upwarp | Pawprint, Pawprint, Lion, Lion, Hippo, Hippo, Flower, Flower | `6 6 4 4 2 2 0 0` | native recomp only: walking off an edge snaps you back up (MAD2_OOBWARP=1 forces it always on) |
+| Upwarp | Pawprint, Pawprint, Lion, Lion, Hippo, Hippo, Flower, Flower | `6 6 4 4 2 2 0 0` | native recomp only: walking off an edge snaps you back up (MAD2_OOBWARP=1 forces it always on). 10 coins; also in Duty Free and the pause page |
 | Forced Story Mode | Pink, Monkey, Giraffe, Pawprint, Hippo, Lion, Flower, Leaf | `9 5 1 6 2 4 0 3` | native recomp only: clears the stuck Minigame Launch Mode flag outside real minigames |
 | Debug Mode | Pink, Pink, Pink, Pink, Flower, Flower, Flower, Flower | `9 9 9 9 0 0 0 0` | shows the title screen's DEBUG Menu; no Toggle Cheats row; built, not yet verified in game |
 | Character Switch | Lion, Zebra, Hippo, Giraffe, Lion, Zebra, Hippo, Giraffe | `4 8 2 1 4 8 2 1` | adds pause > Character Switch where a switcher totem is awake (nowhere else); after it, O opens Select Character, but only near a switcher totem (its script sleeps when you are far away). Only in levels that have the switcher script. Also in Duty Free |
@@ -70,7 +70,7 @@ Variables live in `global.bld` and start **locked** (a profile keeps whatever it
 | First Game Gloria | Hippo, Pink ×4 | `2 9 2 9 2 9 2 9` | Gloria: the same, and ledges. Also in Duty Free and the pause page |
 | First Game Melman | Giraffe, Pink ×4 | `1 9 1 9 1 9 1 9` | Melman: the same, and ledges. Also in Duty Free and the pause page |
 | Photo Album | Leaf, Monkey ×4 | `3 5 3 5 3 5 3 5` | the album the game never switched on: pause > Extras gets Take a Photo and View Photos, good safari and photo-shoot pictures go in by themselves. Every kept picture is also a PNG in `photos/` next to the saves. Also in Duty Free (10 coins) and the pause page |
-| Fast Mort | Hippo, Monkey, Hippo, Monkey, Hippo, Monkey, Hippo, Monkey | `2 5 2 5 2 5 2 5` | Mort's Adventure with the faster rolling, stronger boosters, bumpers and see-saws of the European PlayStation 2 version (25 fps), at any frame rate. Also in Duty Free |
+| Fast Mort | Hippo, Monkey, Hippo, Monkey, Hippo, Monkey, Hippo, Monkey | `2 5 2 5 2 5 2 5` | Mort's Adventure with the faster rolling, stronger boosters, bumpers and see-saws of the European PlayStation 2 version (25 fps), at any frame rate. 10 coins; also in Duty Free and the pause page |
 | Ball Speed (72 fps) | Penguin, Hippo ×4 | `7 2 7 2 7 2 7 2` | the golf Ball Stopper does what the original does at 72 frames per second, at any frame rate: holding it makes the ball faster instead of stopping it. Needs the Ball Stopper itself switched on. Nothing else of the golf changes. Also in Duty Free and the pause page |
 | Ball Stop | Penguin, Hippo, Hippo, Penguin, Penguin, Hippo, Hippo, Penguin | `7 2 2 7 7 2 2 7` | the golf ball stops at once (button Y). The three ball cheats have a button each and work alone or together: Ball Slow B, Ball Speed X, Ball Stop Y |
 | First Game Mini-Golf | Flower, Pink ×4 | `0 9 0 9 0 9 0 9` | the first game's nine holes appear in Minigames: "Mini-Golf (2005)" alone, "Mini-Golf (2+1)" after Mad2's own course. Needs First minigames in the launcher. Also in Duty Free, 25 coins |
@@ -106,7 +106,7 @@ Pause > Extras lists every row of Toggle Cheats under its group (general Cheats,
 
 ## Duty Free shop unlocks (Minigames list, after Ball Stop's slot)
 Each of these cheats can also be bought in Duty Free > Minigames (the item labels reuse unused Monkey Gallery fun-fact lines, Fact(00)-Fact(14)).
-All buyable cheats cost 25 or 10 coins (Give Coins 100, Photo Album 10, Fruit Magnet 10, all repulsers 10, Monkey Match bonus card 10, Melman's Trash 10); the cheapest fair-play completion now costs 1645 of the 1600 coins in the 18 levels: **45 over**, because adding Invulnerability - Mort and Invulnerability - Melman was asked for without changing prices or coin supply; the economy pass is still pending and must decide how to cover that overage. A purchase sets the cheat's variable to 1 (unlocked, off); it then appears in Extras where it is switched on (2). Codes still work too.
+All buyable cheats and goods cost 10, 25 or 50 coins, except Give Coins at 100 (99 net after its 1-coin return): Photo Album, Fruit Magnet, all repulsers, Monkey Match bonus card, Melman's Trash, Song Skip, Fast Mort and Upwarp are 10. The complete permanent buyable set (40 buyable cheats and 32 goods) costs exactly 1600 coins, matching the 1600 coins in the 18 levels (1599 net after Give Coins' 1-coin return), so fair play can buy everything. A purchase sets the cheat's variable to 1 (unlocked, off); it then appears in Extras where it is switched on (2). Codes still work too.
 Infinite Sprint, Invulnerability - Alex/Gloria/Marty/Mort/Melman, Peppers at Will, Giant Frogs, Swim Backwards, Invisible New York Pals, Fast Mangoes, Super Mangoes,
 Penguin Projectiles, Gloria Super-Buttbounce (Super Butt Bounce), Melman's Trash, Song Skip, Upwarp. Since 2026-12-22 also Character Switch, Coin Magnet and Mirror Mode.
 

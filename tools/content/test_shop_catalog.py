@@ -46,7 +46,9 @@ def main():
     # Requested prices (issue #1 / PLAN-POST-RC20 section 3.6).
     expected = {'DF_Photo_Album': 10, 'Cheat_FruitMagnet': 10, 'DF_Minigames_CardMatch_Extra_1': 10,
                 'Cheat_Debug_FixThePlane': 10, 'Cheat_CoinRepulser': 10, 'Cheat_MonkeyRepulser': 10,
-                'Cheat_FruitRepulser': 10}
+                'Cheat_FruitRepulser': 10,
+                # Issue #1 economy rebalance: three niche 25-coin items moved to the 10-coin tier.
+                'Cheat_Debug_VolcanoRave': 10, 'Cheat_Debug_Upwarp': 10, 'Cheat_PalMort': 10}
     for retired in ('Cheat_DurianRepulser', 'Cheat_CubRepulser', 'Cheat_DurianMagnet', 'Cheat_CubMagnet'):
         if retired in c.PRICE or retired in c.BUYABLE_CHEATS:
             fail('retired entry %s is still sold' % retired)
@@ -136,10 +138,18 @@ def main():
     total = c.total_cost()
     print('test_shop_catalog: %d buyable cheats, %d goods, %d code-only cheats' % (len(b), len(g), len(co)))
     print('test_shop_catalog: total permanent buyable cost %d vs %d obtainable coins (margin %+d)' % (total, supply, supply - total))
-    if total > supply + c.ECONOMY_PENDING_OVERAGE:
-        fail('total buyable cost %d exceeds %d obtainable coins by more than the documented pending overage %d' % (total, supply, c.ECONOMY_PENDING_OVERAGE))
     if total > supply:
-        print('test_shop_catalog: note: over 1600 by %d coins (Mort/Melman invulnerability); economy changes deferred per user' % (total - supply))
+        fail('total buyable cost %d exceeds %d obtainable coins' % (total, supply))
+    if getattr(c, 'ECONOMY_PENDING_OVERAGE', 0):
+        fail('ECONOMY_PENDING_OVERAGE must be gone after the issue #1 economy pass')
+    # Only tiers with a shared RH_Price_* global (5/10/25/50) are scalable in pause, plus Give Coins at 100.
+    for var, price in c.PRICE.items():
+        if var == 'Cheat_GiveCoins':
+            if price != 100: fail('Give Coins must stay 100 coins')
+        elif price not in (5, 10, 25, 50):
+            fail('%s price %r has no shared RH_Price tier' % (var, price))
+    if total != supply:
+        fail('expected the vanilla economy to cost exactly the %d coins obtainable, got %d' % (supply, total))
     print('test_shop_catalog: PASS')
 
 
