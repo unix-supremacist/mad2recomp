@@ -3,7 +3,7 @@
  * native_modsound.h and stb_vorbis.c with tiny mixer stubs.
  *
  * cc -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections \
- *    tools/test/modsound_test.c -o /tmp/opencode/modsound_test -lm -lpthread
+ *    tools/test/modsound_test.c -o /tmp/mad2_modsound_test -lm -lpthread
  */
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API
@@ -137,7 +137,7 @@ static u8 *b64decode(const char *s, size_t *outn) {
 }
 
 int main(void) {
-    char dir[] = "/tmp/opencode/modsound-XXXXXX";
+    char dir[] = "/tmp/mad2_modsound-XXXXXX";
     if (!mkdtemp(dir)) { fprintf(stderr, "mkdtemp failed\n"); return 2; }
     char path[512], path2[512];
 
@@ -185,7 +185,7 @@ int main(void) {
     snprintf(path, sizeof path, "%s/garbage.ogg", dir);
     f = fopen(path, "wb"); fwrite("OggSnot really vorbis", 1, 21, f); fclose(f);
     check(mad2_ms_load(path) == 0, "corrupt OGG rejected");
-    check(mad2_ms_load("/tmp/opencode/definitely-missing-clip.wav") == 0, "missing file rejected");
+    check(mad2_ms_load("/tmp/mad2_definitely-missing-clip.wav") == 0, "missing file rejected");
     check(mad2_ms_duration(0) == 0 && mad2_ms_duration(-1) == 0 && mad2_ms_duration(999) == 0, "invalid duration handle 0");
 
     /* ---- Ogg Vorbis decoding ---- */

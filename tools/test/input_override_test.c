@@ -4,7 +4,7 @@
  *
  * cc -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections \
  *    -I source/third_party/include tools/test/input_override_test.c \
- *    -o /tmp/opencode/input_override_test -lm -ldl -lpthread
+ *    -o /tmp/mad2_input_override_test -lm -ldl -lpthread
  */
 #include <stdint.h>
 #include <stddef.h>
