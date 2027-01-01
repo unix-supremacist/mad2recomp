@@ -50,7 +50,15 @@ local function begin()
     local seed = cfg.seed > 0 and cfg.seed or (os.time() * 7919 + modloader.time_ms() // 1) % 999999 + 1
     local r = R.new(seed, not cfg.levels and "off" or cfg.minigames and "all" or "kind")
     r.coins, r.monkeys, r.enemies = cfg.coins, cfg.monkeys, cfg.enemies
-    log("a new round, seed " .. seed)
+    if not r.checked then
+        local why = r.check_info and r.check_info.why or "unknown"
+        log("no guaranteed route under the current romhack policy (" .. why .. "); the new game is not randomized")
+        return nil
+    elseif r.fallback then
+        log("a new round, seed " .. seed .. " (fixed fallback route)")
+    else
+        log("a new round, seed " .. seed)
+    end
     return r
 end
 

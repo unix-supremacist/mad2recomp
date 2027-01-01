@@ -31,21 +31,37 @@ end
 local function sync_route()
     if not cfg.enabled then route.set_monkey_policy(nil); return end
     local p = romhack.policy and romhack.policy() or nil
-    local extras = {}
+    local ready = p and p.ready
+    -- Until the host has computed the first capped thresholds, keep the vanilla route default.
+    if (cfg.gate_enabled and not ready) then route.set_monkey_policy(nil); return end
+    local extras, coins = {}, {}
     local any_extra = false
     for _, e in ipairs(romhack.placements()) do
-        if e.enabled and e.kind == "monkey" then
-            extras[e.level] = (extras[e.level] or 0) + 1
-            any_extra = true
+        if e.enabled then
+            if e.kind == "monkey" then
+                extras[e.level] = (extras[e.level] or 0) + 1
+                any_extra = true
+            elseif e.kind == "coin" then
+                local v = math.max(1, math.floor(tonumber(e.value) or 1))
+                coins[e.level] = (coins[e.level] or 0) + v
+                if v > 0 then any_extra = true end
+            end
         end
     end
-    local threshold = 60
-    local ready = p and p.ready
-    if p and p.gate_thresholds and p.gate_thresholds[60] then threshold = p.gate_thresholds[60] end
-    -- Until the host has computed the first capped threshold, keep the vanilla route default.
-    if (cfg.gate_enabled and not ready) then route.set_monkey_policy(nil); return end
-    if any_extra or threshold ~= 60 then
-        route.set_monkey_policy({ threshold = threshold, extra_monkeys = extras })
+    local gates = {}
+    for _, b in ipairs({ 10, 20, 30, 40, 60, 100 }) do
+        gates[b] = (p and p.gate_thresholds and p.gate_thresholds[b]) or b
+    end
+    local price25 = (p and p.price_tiers and p.price_tiers[25]) or 25
+    local scaled = cfg.gate_enabled and true or false
+    local non_vanilla = any_extra or cfg.price_enabled or scaled
+    for _, b in ipairs({ 10, 20, 30, 40, 60, 100 }) do if gates[b] ~= b then non_vanilla = true end end
+    if price25 ~= 25 then non_vanilla = true end
+    if non_vanilla then
+        route.set_monkey_policy({
+            threshold = gates[60], gates = gates, extra_monkeys = extras, extra_coins = coins,
+            price25 = price25, gate_scaled = scaled,
+        })
     else
         route.set_monkey_policy(nil)
     end
@@ -157,7 +173,7 @@ local function render(ui)
     local pc = ui.prop_int_row("Price cap per item", cfg.price_cap, 1, 1000000, 25)
     if pe ~= cfg.price_enabled or math.abs(pm - cfg.price_multiplier) > 1e-6 or pc ~= cfg.price_cap then
         cfg.price_enabled, cfg.price_multiplier, cfg.price_cap = pe, pm, pc
-        apply_policy()
+        apply_policy(); sync_route()
     end
     ui.section("Monkey gate scaling")
     ui.hint("Scales the Waterhole repair gate (10) and Fix the Plane monkey checks (20/30/40/60/100) by total monkeys; capped per check by monkeys obtainable before it (all 13 story clusters except Fix the Plane and Dam Busters extras). Native 101-monkey/Four of a Kind achievements stay vanilla. Shown goal text becomes generic while scaled.", 52)
