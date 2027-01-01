@@ -732,6 +732,7 @@ static void mad2_menu_render_graphics(struct nk_context *ctx) {
     if (nk_button_label(ctx, "Reset graphics defaults")) {
         mad2_ws.on = 1; mad2_ws.hud_unstretched = 1; mad2_ws.fov_scale = 1.0f; mad2_ws.aspect_override = 0.0f;
         mad2_sf.alpha_on = 1; mad2_sf.remap_on = 1;
+        mad2_eng.on = 0; mad2_eng.smooth = 1; mad2_eng.slide = 1;
         mad2_menu_log("graphics defaults restored\n");
     }
 }

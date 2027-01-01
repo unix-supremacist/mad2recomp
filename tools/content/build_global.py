@@ -53,6 +53,24 @@ LEVEL_TEXTS = ['Pause_Level_Free', 'Pause_Level_Hunt', 'Pause_Level_Chase']     
 for n in LEVEL_TEXTS: e.clone(e.one('StringInfo', 'Menu_On'), name=n, top=True); e.strings.append(n)
 more('Unlimited_Mangoes', 'Cheat_UnlimitedMangoes')      # last: after the level texts, so every older place stays
 more('AnimalChess_Technoblade', 'DF_Minigames_Animal_Chess_Technoblade')      # (build_chess.py) after everything else: buyable Animal Chess AI
+# Romhack integration: shared effective shop price tiers (updated by native_romhack.h when the policy is on),
+# extra collectible totals for HUD/wallet, and effective monkey-gate thresholds (defaults = vanilla).
+# Appended after every existing variable/level text so old positions stay unchanged.
+RH_LATE = []
+for k, v in (('RH_Price_5', 5), ('RH_Price_10', 10), ('RH_Price_25', 25), ('RH_Price_50', 50),
+             ('RH_Gate_FixThePlane_30', 30), ('RH_Gate_FixThePlane_40', 40), ('RH_Gate_FixThePlane_60', 60)):
+    new[k] = k; refs[k] = e.value(k, v, src=u7); RH_LATE.append(k)
+for k in ('RH_Extra_Monkeys_Collected', 'RH_Extra_Monkeys_Total', 'RH_Extra_CoinValue_Collected', 'RH_Extra_CoinValue_Total', 'RH_Level_Extra_CoinValue'):
+    new[k] = k; refs[k] = e.value(k, 0, src=u7); RH_LATE.append(k)
+# Per-world progress/map groups (the game's own progress rows combine some level files).
+RH_GROUPS = ('BraveNewWild', 'DamBusters', 'FixThePlane', 'IslandFever', 'JeepChase', 'MortsAdventures',
+             'PenguinSafari', 'PrepareToLaunch', 'RitesOfPassage', 'VolcanoRave', 'WaterCaves', 'Waterhole', 'WooingGloria')
+for g in RH_GROUPS:
+    for suffix in ('Monkeys_Collected', 'Monkeys_Total', 'CoinValue_Collected', 'CoinValue_Total'):
+        k = 'RH_%s_%s' % (g, suffix); new[k] = k; refs[k] = e.value(k, 0, src=u7); RH_LATE.append(k)
+# Additional audited monkey-count thresholds (appended after the existing entries so their places stay unchanged).
+for k, v in (('RH_Gate_Waterhole_10', 10), ('RH_Gate_FixThePlane_20', 20), ('RH_Gate_FixThePlane_100', 100)):
+    new[k] = k; refs[k] = e.value(k, v, src=u7); RH_LATE.append(k)
 album = e.one('ValueInfo', 'DF_Photo_Album')
 for o in (0x24, 0x28): e.poke(mirror + o, 0)          # Mirror Mode starts locked like the others (it now has its code and a shop item)
 for si in u.find('ScriptInfo'):                       # membership of the "Cheats" list, done at start-up
@@ -201,8 +219,9 @@ at = [x for x in at if u.obj_class(pc.ops[x - 2]) == 'OpCheckValue' and u.obj_cl
 Lines(e, pc).insert(at - 2, f'GOTO @{at}')
 ix = e.save(f'{O}/global.level.bld')
 T = [u.name(a) if a in u.objects else '' for a in top_list(u)]
-NL = len(e.values) - 2      # (the values before the level texts; Unlimited_Mangoes and AnimalChess_Technoblade were added behind them)
+NL = len(e.values) - 2 - len(RH_LATE)      # (the values before the level texts; Unlimited_Mangoes, AnimalChess_Technoblade and RH_LATE were added behind them)
 idx = {**{n: len(top_list(u)) + NL + i for i, n in enumerate(LEVEL_TEXTS)}, 'Mirror_Mode': 1559, 'Photo_Album': T.index('DF_Photo_Album'), **{k: ix[n] for k, n in new.items() if n != 'DF_Minigames_Animal_Chess_Technoblade'}, 'Unlimited_Mangoes': len(top_list(u)) + NL + len(LEVEL_TEXTS), 'AnimalChess_Technoblade': len(top_list(u)) + NL + len(LEVEL_TEXTS) + 1}
+idx.update({k: len(top_list(u)) + NL + len(LEVEL_TEXTS) + 2 + j for j, k in enumerate(RH_LATE)})
 idx['places'] = {n: T.index(n) for n in ('Coins Spent', 'MonkeyIDs', 'Minigame_Levels', 'levelName_Credits', 'levelName_animal_chess_minigame', 'Monkey_CubeConfigs', 'Monkey_ClothingConfigs', 'MonkeyGallery_Initialized', 'Reward Sequence State', 'Minigame Launch Mode', 'Tournament Mode Active',
                                        'DF_Minigames_Minigolf_Stop', 'option_bonusHoles_disable', 'Player_1_Golfer_ID', 'filename_golf_minigame', 'filename_golf_lovelylumps')}
 json.dump(idx, open(f'{O}/global_index.json', 'w')); print(idx)

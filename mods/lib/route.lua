@@ -48,12 +48,35 @@ end
 local function shuffle(list, r) for i = #list, 2, -1 do local j = r(i); list[i], list[j] = list[j], list[i] end return list end
 
 R.MONKEYS = { DrMelman = 2, BraveNewWild = 15, ConvoyChase = 10, RitesOfPassage = 15, VolcanoRave = 5, Watercaves = 10, Waterhole = 25, Wooing_Gloria = 15, MartyRace = 3 }
+R.BASE_GATE = 60
+
+-- Romhack hook: the loader/host owns the monkey-gate policy and passes the already-capped effective
+-- threshold (default 60) plus the extra monkeys each level has. Sets nil / no extras restores vanilla.
+R.MONKEY_POLICY = nil
+function R.set_monkey_policy(policy)
+    if not policy then R.MONKEY_POLICY = nil; return end
+    local extras = {}
+    for level, n in pairs(policy.extra_monkeys or {}) do
+        local unit = R.unit(level)
+        n = math.max(0, math.floor(tonumber(n) or 0))
+        if unit and n > 0 then extras[unit] = (extras[unit] or 0) + n end
+    end
+    R.MONKEY_POLICY = { threshold = math.max(1, math.floor(tonumber(policy.threshold) or R.BASE_GATE)), extras = extras }
+end
+function R.gate_threshold() return R.MONKEY_POLICY and R.MONKEY_POLICY.threshold or R.BASE_GATE end
+function R.monkeys(level)
+    local unit = R.unit(level) or level
+    local n = R.MONKEYS[unit] or 0
+    if R.MONKEY_POLICY then n = n + (R.MONKEY_POLICY.extras[unit] or 0) end
+    return n
+end
 
 -- The only door to the dam is inside Fix the Plane, and opens with 60 monkeys: both that level and the Watering Hole have to be met on the
 -- way there, and enough monkeys (75 of the 100, so that nobody has to find them all). The title's menu is never needed for the story.
+-- With the romhack gate active the same 15-monkey margin above the effective threshold is kept.
 local function fits(map)
-    local monkeys = 0; for slot, level in pairs(map) do if R.KIND[slot] == "story" and slot ~= "Dam_Busters" then monkeys = monkeys + (R.MONKEYS[level] or 0) end end
-    if monkeys < 75 then return false end
+    local monkeys = 0; for slot, level in pairs(map) do if R.KIND[slot] == "story" and slot ~= "Dam_Busters" then monkeys = monkeys + R.monkeys(level) end end
+    if monkeys < R.gate_threshold() + (75 - R.BASE_GATE) then return false end
     if map.Dam_Busters == "FixThePlane" or map.Dam_Busters == "Waterhole" then return false end
     for slot, level in pairs(map) do if R.KIND[slot] == "mini" and (level == "FixThePlane" or level == "Waterhole") then return false end end
     return true

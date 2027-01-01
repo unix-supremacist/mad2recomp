@@ -1,7 +1,7 @@
 /* An option to compare with, off by default: the game's logic runs at a fixed rate whatever the frame rate, and the pictures in between show moving things and the camera
  * part of the way. MAD2_TICK60=N: N steps a second, 10 to 1000; 1 = 60 (launcher: Game logic; menu: Graphics). MAD2_TICK60_SMOOTH=0: no pictures in between.
  * The recomp's own way is one step per picture and every line that counted pictures corrected (docs/PHYSICS-NOTES.md).
- * One thing works in both ways, always on: no speed boost out of a landing (t60_run). MAD2_LANDING_SLIDE=1 brings it back as in the original (menu: Graphics), MAD2_LANDING_LOG=1 lists the landings.
+ * One thing works in both ways: the landing speed boost of the original is kept by default (t60_run; mad2patch Boost=1). MAD2_LANDING_SLIDE=0 removes it (menu: Graphics, "No speed boost out of a landing", off by default); MAD2_LANDING_LOG=1 lists the landings.
  * After mad2fps.dll, a mod for the original game by setlore (its way of doing it, its checks and its numbers); here without its sound fixes, which the recomp has in its own way.
  *
  * The main loop calls igInsightCore::handleEvents (clock, input, then all managers: scripts, characters, physics, camera, sprites), then drawFrame. The first is left out until 1/60 s is over;
@@ -24,7 +24,7 @@ static int t60_ok(u32 a, u32 n) {
 }
 static void mad2_eng_init(void) {
     const char *e; const char *core = "igInsight.dll", *al = "AlchemyCommonLib.dll";
-    mad2_eng.on = mad2_t60_rate(getenv("MAD2_TICK60")); mad2_eng.smooth = !((e = getenv("MAD2_TICK60_SMOOTH")) && *e == '0'); mad2_eng.slide = ((e = getenv("MAD2_LANDING_SLIDE")) || (e = getenv("MAD2_TICK60_SLIDE"))) && *e == '1';
+    mad2_eng.on = mad2_t60_rate(getenv("MAD2_TICK60")); mad2_eng.smooth = !((e = getenv("MAD2_TICK60_SMOOTH")) && *e == '0'); mad2_eng.slide = 1; if (((e = getenv("MAD2_LANDING_SLIDE")) || (e = getenv("MAD2_TICK60_SLIDE"))) && *e) mad2_eng.slide = *e != '0';
     u32 t = mad2_oob_export(core, "?handleEvents@igInsightCore@Insight@Gap@@QAEXXZ"), d = mad2_oob_export(core, "?drawFrame@igInsightCore@Insight@Gap@@QAEXXZ");
     mad2_eng.timer = mad2_oob_export("igCore.dll", "?getElapsedTicks@igTimer@Core@Gap@@QBEIXZ"); mad2_eng.scene = mad2_oob_export(al, "?_curScene@sceneState@AlchemyCommonLib@Gap@@0PAV123@A");
     mad2_eng.state = mad2_oob_export(al, "?_traverseStateVec@sceneState@AlchemyCommonLib@Gap@@0HA"); mad2_eng.viewport = mad2_oob_export("ViewportInfoLib.dll", "?getDefaultViewport@ViewportInfo@TFBViewportInfo@Gap@@SAPAV123@XZ");
@@ -175,12 +175,13 @@ static void mad2_drop_service(XCtx *c);      /* native_camdrop.h */
 static void mad2_cl_service(void);      /* native_cheatlend.h */
 static void mad2_ach_service(XCtx *c);      /* native_achievements.h */
 static void mad2_door_place(XCtx *c, u32 mgr), mad2_door_service(XCtx *c);      /* native_doors.h */
+static void mad2_rh_service(XCtx *c), mad2_rh_after_place(XCtx *c);      /* native_romhack.h */
 static void mad2_clock_before(u32 core), mad2_clock_after(u32 core);      /* native_clockfix.h (test hook) */
 #include "native_bench.h"
 static int mad2_eng_hook(XCtx *c, u32 target, void (*call)(XCtx *, u32)) {      /* 1: the call is done */
     static __thread int in_tick, in_draw, in_place;
-    if (target == mad2_eng.place) { if (in_place) return 0; mad2_place_mgr = c->ecx; mad2_door_place(c, c->ecx); in_place = 1; call(c, target); in_place = 0; return 1; }
-    if (target == mad2_eng.tick) { if (in_tick) return 0; mad2_ch_service(c); mad2_tp_service(c); mad2_ob_service(c); mad2_drop_service(c); mad2_cl_service(); mad2_ach_service(c); mad2_door_service(c); mad2_view_service(c); in_tick = 1; mad2_fmod_asked((c->esp - 0x800) & ~15u); { u32 core = c->ecx; mad2_clock_before(core); if (!bn_tick(c, target, call)) t60_tick(c, target, call); mad2_clock_after(core); } mad2_view_after(c); in_tick = 0; return 1; }
+    if (target == mad2_eng.place) { if (in_place) return 0; mad2_place_mgr = c->ecx; mad2_door_place(c, c->ecx); in_place = 1; call(c, target); in_place = 0; mad2_rh_after_place(c); return 1; }
+    if (target == mad2_eng.tick) { if (in_tick) return 0; mad2_ch_service(c); mad2_tp_service(c); mad2_ob_service(c); mad2_drop_service(c); mad2_cl_service(); mad2_ach_service(c); mad2_door_service(c); mad2_rh_service(c); mad2_view_service(c); in_tick = 1; mad2_fmod_asked((c->esp - 0x800) & ~15u); { u32 core = c->ecx; mad2_clock_before(core); if (!bn_tick(c, target, call)) t60_tick(c, target, call); mad2_clock_after(core); } mad2_view_after(c); in_tick = 0; return 1; }
     if (in_draw) return 0;
     if (bn_draw(c)) return 1;
     in_draw = 1; t60_draw(c, target, call); in_draw = 0; return 1;

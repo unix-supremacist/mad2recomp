@@ -7,6 +7,7 @@
 #ifndef NATIVE_OBJECTS_H
 #define NATIVE_OBJECTS_H
 extern void mad2_ach_repulsed(int kind);      /* native_achievements.h: 0 coin, 1 monkey, 2 durian, 3 cub, 4 pepper, 5 carrot, 6 mango */
+static int mad2_rh_is_extra_actor(u32 a);      /* native_romhack.h */
 enum { OB_COIN, OB_MONKEY, OB_DURIAN, OB_CUB, OB_FRUIT, OB_MANGO, OB_KINDS };
 enum { OB_FAM_COIN, OB_FAM_MONKEY, OB_FAM_FRUIT, OB_FAMS };
 #define OB_MAX 1024
@@ -53,7 +54,7 @@ static u32 ob_vr(u32 a, const char *name) { u32 v = ob_var(a, name); return v ? 
 static void ob_caught(const float *pl) {
     if (!(mad2_ob.on >> OB_COIN & 1) || mad2_cv_lent[CV_COINREPULSER]) return;
     for (int i = 0; i < mad2_ob.n; i++) { struct ob_one *o = &mad2_ob.o[i]; if (o->kind != OB_COIN || !t60_ok(o->a, 0x170)) continue; u32 id = rd32(o->a + 0xe4); const float *p = ob_at(o->a);
-        if (id == 1000 && o->id != 1000 && hypotf(p[0] - pl[0], p[2] - pl[2]) < 6) { extern void mad2_ach_repulsed(int); mad2_ach_repulsed(0); } o->id = id; }
+        if (id == 1000 && o->id != 1000 && !mad2_rh_is_extra_actor(o->a) && hypotf(p[0] - pl[0], p[2] - pl[2]) < 6) { extern void mad2_ach_repulsed(int); mad2_ach_repulsed(0); } o->id = id; }
     static double at = -1; if (at < 0) { const char *e = getenv("MAD2_COIN_TEST"); at = e ? atof(e) : 1e9; } if (mad2_game_clock > at && mad2_game_clock < at + 2) for (int k = 0; k < 2; k++) for (int i = 0; i < mad2_ob.n; i++) if (mad2_ob.o[i].kind == OB_COIN && (k || ch_state(mad2_ob.o[i].a) < 2) && mad2_ob.o[i].id != 1000) { ob_put(mad2_ob.o[i].a, pl); return; }      /* test: from that second on a coin comes to the player */
 }
 static void ob_events(const float *pl, int fresh, float dt, int lg, int say) {
@@ -126,7 +127,7 @@ static void ob_repulse(const float *pl, float dt, int fresh) {
  * once where it is. The order comes from the seed and the names alone. What has no model (triggers, helpers of the scripts) stays, and so does whoever can be played. */
 static struct ob_sh { u32 a; const char *script, *name; float o[16]; } ob_sh[2048]; static int ob_shn;
 static void ob_gather(u32 a) {
-    if (!ch_isactor(a) || ob_shn >= 2048 || !ch_rd(a + CH_MODEL) || ch_rd(a + CH_CTRL) || ch_state(a) == 3) return;
+    if (!ch_isactor(a) || mad2_rh_is_extra_actor(a) || ob_shn >= 2048 || !ch_rd(a + CH_MODEL) || ch_rd(a + CH_CTRL) || ch_state(a) == 3) return;
     const char *s = ch_base(ch_name(ch_rd(a + CH_SCRIPT))); if (!*s || !strncasecmp(s, "Player", 6) || strcasestr(s, "camera") || strcasestr(s, "switch")) return;
     for (int i = 0; i < ob_shn; i++) if (ob_sh[i].a == a) return;
     struct ob_sh *o = &ob_sh[ob_shn++]; o->a = a; o->script = s; o->name = ch_name(a);

@@ -26,6 +26,8 @@ The shipped mods replace the features that used to live inside the C overlay:
 | `mods/two_players.lua` | More Players: two to four on one screen (settings page, `mods/data/two_players.cfg`; see below) |
 | `mods/randomizer.lua` + `mods/lib/route.lua` | Randomizer: the levels of a new game change places, and the coins and monkeys inside them (config `mods/data/randomizer.cfg`; see below) |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
+| `mods/romhack_loader.lua` | Romhack Loader: enables placement packs in `mods/data/romhack/*.pack` through the native `romhack` host layer, shows extra counts and toggles packs per install (off by default) |
+| `mods/romhack_dev.lua` | Romhack Dev: authoring-only page/hotkeys to add a monkey or coin at the player's position, undo the last placement and write the pack atomically (off by default; config `mods/data/romhack_dev.cfg`) |
 | `mods/texture_shuffle.lua` | Texture Shuffle: the pictures on scenery and models change places; menus, letters, button icons and effects keep theirs (config `mods/data/texture_shuffle.cfg`) |
 | `mods/text_sound_shuffle.lua` | Text and Sound Shuffle: the game's texts, voice lines, sound effects and music change places, each on its own switch, from all languages if wanted (config `mods/data/text_sound_shuffle.cfg`) |
 
@@ -36,6 +38,7 @@ Shared libraries:
 | `mods/lib/level.lua` | `require("level")` → tracks the current level from generic `file_open` events; `level.current()`, `level.lower()`, `level.is(name)` |
 | `mods/lib/settings.lua` | `require("settings")` → `load("name.cfg", defaults)` gives a table with the settings of the last time, `keep(cfg)` at the end of a page's `render` writes them if something changed |
 | `mods/lib/effects.lua` | `require("effects").new()` → reusable effect registry/timer (`register`, `trigger`, `clear`, `tick`, `active`, `pick_weighted`) |
+| `mods/lib/romhack.lua` | `require("romhack")` → wraps the native `romhack` table and reads/writes strict placement packs safely (stable IDs, seq counters, retired IDs, atomic write) |
 
 ## More Players
 
@@ -509,3 +512,111 @@ in-level warps, not a Lua mod: the converter repurposes BNW trigger actors
 an extended startup branch table for the `0B<->0C` and `0D<->0E` pairs. The
 earlier `mods/bob_warps.lua` + `mods/data/bob_warps.cfg` mod was removed. See
 `SM64-LEVEL-CONVERTER-NOTES.md` for the in-level warp details.
+
+
+## Romhack extra collectibles
+
+The host layer (`source/runtime/native_romhack.h`) loads placement packs from
+`mods/data/romhack/*.pack` and clones the level's own coin/monkey actors with
+`AbstractPlacement::AddClone`. Extra actors carry IDs `>= 1000000`; the
+one-time script patch built by `tools/content/build_packs.sh` (step
+`tools/content/build_romhack.py`) keeps normal presentation, magnet/repulser
+behavior and pickup removal while routing bookkeeping to the host. The game's
+save file and format are untouched; collected extra IDs live in the per-save
+sidecar `save_gameN.romhack` beside the slot (with `.replaced`, `.corrupt` and
+`.deleted_by_game` preserved files).
+
+Pack format (strict line-based ASCII, one directive per line):
+
+```
+romhack-pack 1
+id test
+name Waterhole test
+version 1
+seq Waterhole monkey 2
+seq Waterhole coin 2
+entry Waterhole coin 1 50.32 0.98 -94.49 0
+entry Waterhole monkey 1 56.32 0.98 -94.49 0
+```
+
+- `id <pack>`: `[A-Za-z0-9_-]+`; `name` is plain words; `version` positive int.
+- `seq <level> <kind> <next>`: next creation sequence for that level/kind (must be larger than every used/retired sequence).
+- `retired <level> <kind> <seq>`: retired IDs are never reused.
+- `entry <level> <kind> <seq> <x> <y> <z> <yaw> [value]`: value defaults to 1 (coins; 1..1000) and is always 1 for monkeys. The stable ID is `<pack>.<level>.<kind>.<seq>`.
+- Canonical levels are the `.bld` basenames (`Waterhole`, `FixThePlane`, `BraveNewWild`, …).
+- Caps: 16 packs, 4096 entries total, 256 per level, 512 live actors, 4096 collected records.
+- Duplicate IDs, reused retired IDs, missing/duplicate seq counters, unknown levels/kinds, malformed lines and non-finite coordinates reject the pack. Same-kind entries within 0.1 m of each other are kept but logged as a warning.
+
+For local testing, a pack under the per-install `mods/data/romhack/` folder can
+place extra coins and monkeys (for example one coin and one monkey in Waterhole;
+`mods/data/` is not part of the release). `romhack_loader.lua` exposes pack toggles, extra counts
+and the scaling policies on its **Romhack** page; `romhack_dev.lua` is the
+off-by-default authoring mod (F10 add monkey, F11 add coin, F12 undo by
+default) that writes packs only and never edits level files or saves.
+
+### Host API and persistence
+
+Lua API (`mods/lib/romhack.lua` wraps the native table; collection emits the
+`romhack_collected` event with the stable ID):
+
+| Function | What it does |
+|---|---|
+| `romhack.reload()` | Re-reads `mods/data/romhack/*.pack`; keeps per-pack enabled preferences |
+| `romhack.packs()`, `romhack.placements([level])` | Pack metadata and entries with stable ID, kind, coordinates and collected flag |
+| `romhack.counts([level])` | Extra monkeys/coins and coin value totals/collected for all packs or one level |
+| `romhack.collected()` / `romhack.is_collected(id)` / `romhack.collect(id)` | Collected ID query and host-side test hook (also marks dirty for the sidecar; the `romhack_collected` event fires once when a new ID is recorded) |
+| `romhack.player()` / `romhack.level()` / `romhack.state()` | Capture query and live host state/error |
+| `romhack.enabled([bool])` / `romhack.set_pack(id, bool)` | Enable/disable the layer or one pack; disabling removes live actors and stops policies |
+| `romhack.set_price_policy(on, multiplier[, cap])` | Shared buyable price policy (default off, multiplier 1, cap 9999) |
+| `romhack.set_gate_policy(on[, multiplier])` | Shared monkey-gate policy (default off, multiplier 1) |
+| `romhack.policy()` | Current effective prices, gate thresholds/script remainders, totals, and per-group counters |
+
+Sidecar format is `romhack-sidecar 1` followed by sorted `collected <pack>.<level>.<kind>.<seq>` lines. It is keyed only by stable IDs; records for absent/disabled packs stay preserved. Loading a corrupt/truncated/empty sidecar fails safe: it is copied to `.corrupt` and ignored, without marking anything collected. `save_gameN` bytes and format are untouched. `save_new` moves the slot sidecar to `.replaced`; `save_write` commits atomically (temp + rename); in-game delete moves it to `.deleted_by_game`. Write failures leave the old sidecar intact and report `romhack.last_error()`.
+
+### Counters, HUD and wallet integration
+
+The host maintains global values added by `tools/content/build_global.py` (defaults = vanilla) and writes them lazily to the loaded level's globals:
+
+- Totals: `RH_Extra_Monkeys_Collected/Total`, `RH_Extra_CoinValue_Collected/Total`, `RH_Level_Extra_CoinValue`.
+- 13 groups: `RH_<Group>_Monkeys_Collected/Total` and `RH_<Group>_CoinValue_Collected/Total` for `BraveNewWild`, `DamBusters`, `FixThePlane`, `IslandFever`, `JeepChase`, `MortsAdventures`, `PenguinSafari`, `PrepareToLaunch`, `RitesOfPassage`, `VolcanoRave`, `WaterCaves`, `Waterhole`, `WooingGloria`.
+
+`tools/content/build_romhack_policy.py` patches the built scripts once:
+
+- `PlayerUIController.ai`: current-level coin HUD counts `Level_CoinCount + RH_Level_Extra_CoinValue` in init, change detection, gained/populate paths and condition checks. The vanilla achievement condition (`Level_CoinCount == Level_CoincountMax`) is left untouched.
+- `MonkeyPickup.ai` (all levels and the global copy) and DrMelman's `Monkey_Reward.ai`: collected-monkey HUD number adds `RH_Extra_Monkeys_Collected`.
+- `PauseController.ai`: Progress rows add the matching group coins/monkeys and totals; its spendable balance includes `RH_Extra_CoinValue_Collected`. `DutyFree_master.ai`: `Total Money` adds `RH_Extra_CoinValue_Collected`; `UI_CoinCount = Total Money - Coins Spent` feeds both affordability and display.
+- `map_master.ai`: the 7 area monkey counters add the corresponding group collected/total extras.
+- Native `Good With Monkeys` (101), `Four of a Kind`, and the 10/20/40/60 monkey achievements keep their vanilla fixed-target predicates; extra progress is exposed to Lua for future mod achievements.
+
+### Buyable price policy
+
+Base prices are 5, 10, 25 and 50 coins. `DutyFree_master.ai` cost assignments and both pause-shop paths (`pausepage.py`: list cost display and selection copy) read the four shared globals `RH_Price_5/10/25/50`; `PauseController` copies the selected tier into its numeric price scratch (`math scratch 2`) for the confirmation dialog. With the policy off these globals hold the base prices.
+
+When enabled, with `extra_coin_total` = sum of values of enabled pack coin entries and `price_multiplier`:
+`ratio = ((1600 + extra_coin_total) / 1600) * price_multiplier; price = clamp(max(base, ceil(base * ratio)), base, price_cap)`.
+Default base-coin total is the vanilla 1600. `Give Coins` is explicitly exempt: it stays fixed at 100 coins (99 net after the 1-coin return) in both shops. Display, affordability, debit, `Coins Spent` and `Number_Items_Purchased` all use the same effective price; the 72 Duty Free price branches and all pause-shop price sites are patched, and no price site remains on a hardcoded non-tier value except `Give Coins`.
+
+### Monkey-gate policy
+
+All monkey-count threshold comparisons were audited in level/global scripts. The scaled checks and stable IDs (base PC numbers are pre-patch positions in the current built scripts; the same effective global is shared by each threshold):
+
+| Check ID | Base | Site(s) |
+|---|---|---|
+| `wh.repair.10` | 10 | Waterhole `Airplane_Repair_Gate_Keeper.ai`: worker chimp gate `>= 10` (base pc 46), repair cutscene trigger `< 10` (pc 67), cached `$How mana Monkeys collected` |
+| `ftp.monkey.20` | 20 | FixThePlane `A_Start_Level.ai` (pc 235), `Activator_Crushing_Ball.ai` (pcs 33, 174), `Monkey_Barrier.ai` cached `$MonkeyCount` (pc 75) |
+| `ftp.monkey.30` | 30 | FixThePlane `Gate.ai` (pc 4) |
+| `ftp.monkey.40` | 40 | FixThePlane `A_Start_Level.ai` (pc 243), `Activator_Crushing_Ball.ai` (pc 1106), `Monkey_Barrier.ai` (pc 12) |
+| `ftp.monkey.60` | 60 | FixThePlane `A_Start_Level.ai` (pcs 207, 251), `Gate.ai` (pc 32), `Monkey_Barrier.ai` (pc 61) |
+| `ftp.monkey.100` | 100 | FixThePlane `A_Start_Level.ai` (pcs 39, 259) |
+
+Other monkey-count hits are not thresholds (specific monkey-ID checks, HUD/gallery display, save initialization) and stay vanilla.
+
+`RH_Gate_Waterhole_10` and `RH_Gate_FixThePlane_20/30/40/60/100` carry what the level scripts compare against. With `gate_multiplier` and `total_monkeys = 101 + all enabled extra monkeys`:
+`effective = clamp(max(base, ceil(base * total_monkeys * gate_multiplier / 101)), base, pre_obtainable)`.
+`pre_obtainable = 101 + enabled extra monkeys in all mapped story groups except `FixThePlane` and `Dam_Busters`; unmapped/minigame/golf extras are excluded from the prerequisite cap for safety. This is the per-check prerequisite ceiling: Fix the Plane checks never require monkeys placed behind themselves or in Dam Busters. Scripts compare the vanilla `MonkeyIDs` count (0..100, Pietro tracked outside): the host sets each gate global to `max(0, effective - extra_monkeys_collected - (Pietro if scaling on else 0))`; with scaling off the effective requirement is the unchanged base while collected extras can count toward it (Pietro stays excluded as in vanilla). Native fixed-collection achievements remain at vanilla targets.
+
+When any gate is scaled (`RH_Gate_FixThePlane_60 != 60` for FixThePlane, `RH_Gate_Waterhole_10 != 10` for Waterhole), numeric monkey-goal display strings are replaced at runtime by the game's localized global `DEBUG_SGEd_CollectMonkeys` ("Collect Monkeys") so a shown number never contradicts the effective requirement; the original local/global strings remain in the inactive branch. Waterhole's `Goal String == Goal_Monkeys` checks accept the generic string under the same condition.
+
+### Verification status
+
+Headless Linux checks (2026-12-31): full pack rebuild and scope checks; shipped `patches/new-cheats` global delta applies to retail and matches the final `global.level.bld` byte for byte (including the identity-based pause `Give Coins` guard); pack parsing/rejection and duplicate warnings; spawning/live tracking with a cached global `MonkeyPickup` template in Island Fever and pickup/cleanup at authored positions; Host collection and counters, duplicate collection emits one event, and `PlayerUIController`/pause progress/map patches plus live pause Progress counts update; `romhack_dev.lua` capture, undo/retire, atomic write and reload; price-policy recompute/tiers/rounding/cap, ordinary 100-coin items and `Give Coins` checked in both Duty Free and pause (wallet 99 rejected, wallet 100 debit 100/99 net as appropriate), price lock; gate-policy recompute/caps/Pietro-remaining semantics and script dumps of all patched sites; randomizer route tests; `achievements.define`/progress/unlock persistence across restarts and duplicate collection; sidecar title-load commit with absent-pack records preserved, corrupt `.corrupt` preservation/ignore, new-game `.replaced`, delete `.deleted_by_game`, profile isolation, failing write left old sidecar intact and reported, plus a C unit harness for the same persistence paths. Final live checks covered Island Fever with extra spawn/pickup and pause Progress showing combined extra counts; real Windows/phone/Xbox verification is still separate and has not been done for the romhack system.

@@ -132,6 +132,7 @@ def add(e, new):
         # written out, like Duty Free's "Total Money": a copy of the game's LOOP over the set CoinCollectedVals only ever added the first level (until 2026-12-22)
         v = V['math scratch 4']; c.put(e.op(ops[ZERO], {cur: v}))
         for n in COINS: add_op(c, v, val(n + '_Coin_Collected'))
+        add_op(c, v, val('RH_Extra_CoinValue_Collected'))
         add_op(c, v, val('Coins Spent'), minus=True)
     def find(c, s, name, to, like=None):                                                                                               # variable `name` of the menu s; op `like` finds one of the same type
         k = like or P_map; o = e.op(ops[k], {spawn_of(k): s}); words(o, (0x30, u.tstr.index(name))); return c.put(o, to)
@@ -237,7 +238,11 @@ def add(e, new):
                 if kind == 2: sub(c, i, b, m, row['Owned'][idx], 1)
                 else: l1, l2 = Lab(), Lab(); if_val(c, val(v), '>', 1, l1); sub(c, i, b, m, row['On'][idx], 1); flow(c, l2); c.lab(l1); sub(c, i, b, m, row['Off'][idx], 1); c.lab(l2)
                 flow(c, end_); c.lab(els)
-                if p: sub(c, i, b, m, row['Cost'][idx], p)
+                if p:
+                    if v == 'Cheat_GiveCoins': sub(c, i, b, m, row['Cost'][idx], p)      # Give Coins is exempt from scaling
+                    else:
+                        tier = new.get('RH_Price_%d' % p); assert tier is not None, p
+                        sub(c, i, b, m, row['Cost'][idx], 0, tier)
                 c.lab(end_); item(c, i, s); c.lab(hide)
         spawn(c, 'options menu current actor', s_worn if cat == 'Costumes' else name, fill); flow(c, outside); c.lab(no)
     # which thing was chosen: in a list, or (Buy) the title of the page
@@ -247,10 +252,17 @@ def add(e, new):
     title_of = e.op(ops[COPY], {V['loaded level']: t}); c.put(title_of); flow(c, lt); c.lab(lt); flow(c, no); c.lab(no)
     price, kind, thing = V['math scratch 2'], V['math scratch 3'], V['value scratch 2']
     for v, p, s, k, cat in entries:
-        nx = Lab(); if_str(c, 'string scratch', s, nx); set_ref(c, 'value scratch 2', val(v)); set_val(c, price, p or 0); set_val(c, kind, k); flow(c, common); c.lab(nx)
+        nx = Lab(); if_str(c, 'string scratch', s, nx); set_ref(c, 'value scratch 2', val(v))
+        if p is None: set_val(c, price, 0)
+        elif v == 'Cheat_GiveCoins': set_val(c, price, p)      # Give Coins keeps its 100 -> 99 net semantics
+        else:
+            tier = new.get('RH_Price_%d' % p); assert tier is not None, p
+            set_val(c, price, 0); add_op(c, price, tier)      # copy/lock the effective price for this dialog
+        set_val(c, kind, k); flow(c, common); c.lab(nx)
     flow(c, none); c.lab(common); not_buy, poor, game1, game2, toggle, turn_on, heads = (Lab() for _ in range(7))
     if_str(c, 'menu return', s_buy, not_buy); money(c); if_val(c, V['math scratch 4'], '>=', 0, poor, var=price)
-    full = Lab(); if_val(c, price, '==', 100, full); set_val(c, price, 99); c.lab(full)      # Give Coins costs 100 and gives 1 back: that is all it does
+    full = Lab(); give_s = next(s for v, _, s, _, _ in entries if v == 'Cheat_GiveCoins')
+    if_str(c, 'string scratch', give_s, full); set_val(c, price, 99); c.lab(full)      # Give Coins costs 100 and gives 1 back: that is all it does
     add_op(c, val('Coins Spent'), price); one_more = e.op(ops[SETV], {V['value scratch']: kind}); e.const(one_more, 1)
     if_val(c, kind, '==', 2, game1); set_val(c, thing, 1); new_sub(c, 'options menu current actor', s_own); flow(c, game2); c.lab(game1); set_val(c, thing, 2); new_sub(c, 'options menu current actor', on); c.lab(game2)
     c.put(one_more); add_op(c, val('Number_Items_Purchased'), kind); c.put(e.op(ops[REMOVE])); money(c)

@@ -158,4 +158,4 @@ for lv in sys.argv[3:] or DEFAULT:
     inel = invincible_if(e, sc.ops[mc], newkey, ('pc', hurt))
     skip = e.op(sc.ops[mc + 1], br=('pc', skip_to))
     e.insert(sc, at, [chk, inel, skip])
-    e.save(p); print('invulnerability:', lv, actor, 'hurt', hurt, 'skip', skip_to, ('guards ' + str(guards)) if guards else '')
+    e.save(p); print('invulnerability:', lv, actor, 'hurt', hurt, 'skip', skip_to)

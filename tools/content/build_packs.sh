@@ -3,12 +3,18 @@
 # usage: build_packs.sh RETAIL_DIR DEMO_DIR WORK_DIR      WORK_DIR: scratch, about 1.5 GB. Extracted files already there are reused.
 #   LEVELS="global title DutyFree"   levels to put back into the pack (default: all of them)
 #   CZECH=DIR POLISH=DIR RUSSIAN=DIR  Content/Streams/win of those releases: needed for patches/languages (their texts build on these packs, so give all three every time)
+# Re-run at idle CPU/IO priority so a rebuild leaves the desktop responsive (best effort).
+if [ -z "${MAD2_BP_LOW:-}" ]; then
+    export MAD2_BP_LOW=1
+    if command -v ionice >/dev/null 2>&1; then exec nice -n 19 ionice -c 3 bash "$0" "$@"; fi
+    if command -v nice >/dev/null 2>&1; then exec nice -n 19 bash "$0" "$@"; fi
+fi
 set -e
 R=$(cd "$1" && pwd); D=$(cd "$2" && pwd); mkdir -p "$3"; W=$(cd "$3" && pwd); HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); S=Content/Streams/win
 ALL="global title DutyFree animal_chess"; [ -f "$HERE/build_rave.py" ] && ALL="$ALL VolcanoRave"; ALL="$ALL ConvoyChase FixThePlane Waterhole RoP_MusicalChairs RitesOfPassage IslandFever MartyRace BraveNewWild DrMelman map Watercaves Wooing_Gloria DivingLocation_IslandFever DivingLocation_PrepareToLaunch DivingLocation_RitesOfPassage DivingLocation_Waterhole"
 FR="Morts_Adventure Prepare2Launch Prepare2Launch_Plane Golf_minigame golf_3holes golf_baggagecheck golf_cake golf_cratercrossing golf_crossedpaths golf_foosaBall golf_junkyard golf_lovelylumps golf_maze golf_ravenousRhinos golf_targetTree"      # (build_framerate.py)
 ALL="$ALL $FR Dam_Busters"; SRC="penguins"; LEVELS=${LEVELS:-$ALL}
-PJOBS=${PJOBS:-3}      # parallel level jobs (3 keeps the desktop responsive on slow disks)
+PJOBS=${PJOBS:-1}      # parallel level jobs: 1 (serial, lowest memory/IO load) by default; raise explicitly if wanted
 export XDG_CONFIG_HOME=$W/cfg MAD2_GAME_DIR=$R; ML=$ROOT/launcher/mad2launcher; mkdir -p "$W/cfg" "$W/base" "$W/retail" "$W/out" "$W/root"
 ln -sfn "$HERE/base-packs" "$W/root/patches"; : > "$W/root/run.sh"      # (the launcher knows a recomp folder by its run script)
 {
@@ -31,9 +37,15 @@ python3 "$HERE/build_mango.py" "$W/base" "$W/out" IslandFever Prepare2Launch Pre
 python3 "$HERE/build_chess.py" "$W/base" "$W/out"      # Animal Chess Technoblade: needs global_index.json
 python3 "$HERE/build_freecam.py" "$W/out"      # behind build_global.py
 python3 "$HERE/build_map.py" "$W/retail" "$W/out"
-python3 "$HERE/build_title.py" "$W/base" "$W/out" & P1=$!; python3 "$HERE/build_shop.py" "$W/base" "$W/retail" "$W/out" & P2=$!
-if [ -f "$HERE/build_rave.py" ]; then python3 "$HERE/build_rave.py" "$W/base" "$W/out" & P3=$!; wait $P3; fi
-python3 "$HERE/build_hats.py" "$W/base" "$W/retail" "$W/out" & P4=$!; python3 "$HERE/build_chairs.py" "$W/base" "$W/out"; wait $P4; wait $P1; wait $P2
+if [ "$PJOBS" -gt 1 ]; then
+    python3 "$HERE/build_title.py" "$W/base" "$W/out" & P1=$!; python3 "$HERE/build_shop.py" "$W/base" "$W/retail" "$W/out" & P2=$!
+    if [ -f "$HERE/build_rave.py" ]; then python3 "$HERE/build_rave.py" "$W/base" "$W/out" & P3=$!; wait $P3; fi
+    python3 "$HERE/build_hats.py" "$W/base" "$W/retail" "$W/out" & P4=$!; python3 "$HERE/build_chairs.py" "$W/base" "$W/out"; wait $P4; wait $P1; wait $P2
+else
+    python3 "$HERE/build_title.py" "$W/base" "$W/out"; python3 "$HERE/build_shop.py" "$W/base" "$W/retail" "$W/out"
+    if [ -f "$HERE/build_rave.py" ]; then python3 "$HERE/build_rave.py" "$W/base" "$W/out"; fi
+    python3 "$HERE/build_hats.py" "$W/base" "$W/retail" "$W/out"; python3 "$HERE/build_chairs.py" "$W/base" "$W/out"
+fi
 python3 "$HERE/build_card.py" "$W/base" "$W/out"      # behind build_hats.py (FixThePlane)
 python3 "$HERE/build_convoy.py" "$W/base" "$W/out"      # behind build_hats.py (ConvoyChase)
 for l in $FR ConvoyChase FixThePlane MartyRace BraveNewWild RitesOfPassage Waterhole; do echo $l; done | xargs -P "$PJOBS" -I{} python3 "$HERE/build_framerate.py" "$W/base" "$W/out" {}      # behind build_hats.py/build_card.py/build_convoy.py
@@ -55,6 +67,9 @@ for l in Waterhole BraveNewWild RitesOfPassage IslandFever FixThePlane Prepare2L
 python3 "$HERE/build_launch.py" "$W/base" "$W/retail" "$W/out"      # behind everything: joins the finished launch levels (the plane goes into Prepare2Launch)
 python3 "$HERE/build_progress.py" "$W/out" IslandFever Prepare2Launch Prepare2Launch_Plane      # behind everything: free roam leaves the saved story alone
 python3 "$HERE/build_gloria.py" "$W/base" "$W/out" check      # (still there behind all the others)
+python3 "$HERE/build_monkey_global.py" "$W/base" "$W/out"      # reusable monkey pickup in global (from finished Waterhole), before romhack patches and figures
+for l in $ALL; do case $l in title|DutyFree) continue;; esac; echo $l; done | xargs -P "$PJOBS" -I{} python3 "$HERE/build_romhack.py" "$W/out" {}
+python3 "$HERE/build_romhack_policy.py" "$W/base" "$W/out"      # price/counter/gate hooks after every script builder
 for l in $ALL; do echo $l; done | xargs -P "$PJOBS" -I{} python3 "$HERE/check_scopes.py" "$W/base/{}.level.bld" "$W/out/{}.level.bld" || { echo "a copied script line uses another script's variables (above)"; exit 1; }
 mv -f "$W/out/global.level.bld" "$W/out/global.plain.bld"; python3 -I "$HERE/../fold/figures_global.py" "$W/out/global.plain.bld" "$W/retail" "$W/out/global.level.bld"      # behind everything: bodies for players 2 to 4, at the end of global's list
 echo '[{"archive":"Content/Streams/win/Waterhole.bld","entry":"level.bld"},{"archive":"Content/Streams/win/RitesOfPassage.bld","entry":"level.bld"},{"archive":"Content/Streams/win/Wooing_Gloria.bld","entry":"level.bld"},{"archive":"Content/Streams/win/penguins.bld","entry":"level.bld"}]' > "$W/out/global.level.bld.also.json"

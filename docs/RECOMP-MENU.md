@@ -68,8 +68,8 @@ Built-in C pages:
   shadow-pass alpha-test fix (`MAD2_SHADOW_FIX` equivalent), depth format
   remap (`MAD2_DEPTH_REMAP` equivalent), and reset-to-defaults. Also a fixed
   rate for the game's logic with its steps a second (`MAD2_TICK60=N`, 10 to
-  1000, off by default, only to compare) and "No speed boost out of a landing" (on; `MAD2_LANDING_SLIDE=1`
-  = as in the original), `docs/PHYSICS-NOTES.md` section 4.
+  1000, off by default, only to compare) and "No speed boost out of a landing" (off by default; turning it on
+  removes the original landing boost via `MAD2_LANDING_SLIDE=0`), `docs/PHYSICS-NOTES.md` section 4.
 - The achievements have a window of their own: Tab, or Select on a controller
   (docs/ACHIEVEMENTS.md).
 - **Mods** — live enable/disable checkboxes for every Lua mod (unloads/loads

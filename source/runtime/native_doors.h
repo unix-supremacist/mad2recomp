@@ -13,6 +13,8 @@
 #ifndef NATIVE_DOORS_H
 #define NATIVE_DOORS_H
 #define DL_MYSELF 0x4a0a2578u      /* ScriptInfoLib's Placement::_myself: a ScriptReference to whoever's script is running */
+static void mad2_rh_note_level(const char *level);      /* native_romhack.h */
+static int mad2_rh_is_extra_actor(u32 a);      /* native_romhack.h */
 u32 mad2_door_var;      /* where the variable "Change Level" keeps what it refers to (ScriptInfoLib.doors.edit) */
 static struct { u32 cl, cls, ll, lls; } dl;
 static struct { char name[48]; u32 o, s; int looked; unsigned loads; } dl_v[64]; static int dl_vn;
@@ -88,7 +90,7 @@ static int mad2_door_restart_level(void) {
 #define DL_MAXO 2048
 static struct dl_ob { u32 a; char script[48], name[64]; float o[16]; int group, stands; u32 way; } *dl_ob; static u32 dl_wayat;      /* where an ActorInfo has its list of waypoints */ static int dl_on; static char dl_want[24][48]; static int dl_wg[24], dl_wn;
 static void dl_gather(u32 a) {
-    if (!ch_isactor(a) || dl_on >= DL_MAXO) return; const char *s = ch_base(ch_name(ch_rd(a + CH_SCRIPT))); int k = 0; while (k < dl_wn && strcasecmp(s, dl_want[k]) && dl_want[k][0] != '*') k++; if (k == dl_wn) return;
+    if (!ch_isactor(a) || mad2_rh_is_extra_actor(a) || dl_on >= DL_MAXO) return; const char *s = ch_base(ch_name(ch_rd(a + CH_SCRIPT))); int k = 0; while (k < dl_wn && strcasecmp(s, dl_want[k]) && dl_want[k][0] != '*') k++; if (k == dl_wn) return;
     for (int i = 0; i < dl_on; i++) if (dl_ob[i].a == a) return;
     struct dl_ob *o = &dl_ob[dl_on++]; o->a = a; o->group = dl_wg[k]; snprintf(o->script, sizeof o->script, "%s", s); snprintf(o->name, sizeof o->name, "%s", ch_name(a)); memcpy(o->o, xrc_mem + a + CH_ORIGIN, 64); o->stands = strcasecmp(s, "Generic_Coin.ai") != 0;
 }
@@ -157,6 +159,6 @@ static void mad2_door_place(XCtx *c, u32 mgr) {      /* the engine is about to g
     watch = 0; loads = (unsigned)mad2_cv_loads;
     if (!dl.cl || !t60_ok(dl.cl, 0x28) || rd32(dl.cl + 8) != dl.cls) dl.cl = mad2_cv_find("Change Level", -1, &dl.cls); if (!dl.ll || !t60_ok(dl.ll, 0x28) || rd32(dl.ll + 8) != dl.lls) dl.ll = mad2_cv_find("loaded level", -1, &dl.lls);
     mad2_door_var = dl.cl ? dl.cl + 0x24 : 0; char n[64] = ""; if (dl.ll) dl_text(rd32(dl.ll + 0x24), n, sizeof n); const char *arg[1] = { n[0] && strncasecmp(mad2_level_file, "title", 5) ? n : mad2_level_file };
-    fprintf(stderr, "mad2-doors: %s begins (%d objects asleep)\n", arg[0], dl_asleep); mad2_load_trace("begins %s", arg[0]); dl_ask("level_start", arg, 1, NULL, 0);
+    fprintf(stderr, "mad2-doors: %s begins (%d objects asleep)\n", arg[0], dl_asleep); mad2_load_trace("begins %s", arg[0]); mad2_rh_note_level(arg[0]); dl_ask("level_start", arg, 1, NULL, 0);
 }
 #endif

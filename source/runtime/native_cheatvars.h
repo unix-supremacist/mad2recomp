@@ -177,11 +177,13 @@ static const struct { const char *level, *var; } mad2_sw_level_vars[] = {
 static volatile int mad2_cv_open_slot = -1;
 static volatile unsigned mad2_cv_open_mask;   /* slots opened in the current burst */
 static volatile unsigned long mad2_cv_open_ms;
+static void mad2_rh_note_open(int slot), mad2_rh_note_write(int slot, int fresh), mad2_rh_note_delete(int slot);      /* native_romhack.h */
 static unsigned long mad2_cv_now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long)t.tv_sec * 1000ul + t.tv_nsec / 1000000ul; }
 /* called from the CreateFile / DeleteFile hooks with the base name ("save_game2") */
 static void mad2_cv_note_save(const char *bn) {
     if (strncmp(bn, "save_game", 9) || bn[9] < '0' || bn[9] > '9' || bn[10]) return;
     mad2_cv_open_slot = bn[9] - '0'; mad2_cv_open_mask |= 1u << (bn[9] - '0'); mad2_cv_open_ms = mad2_cv_now_ms();
+    mad2_rh_note_open(mad2_cv_open_slot);
 }
 static void mad2_cv_slot_path(int slot, char *out, size_t n) { char sd[1024]; mad2_save_dir(sd, sizeof sd); snprintf(out, n, "%s/save_game%d.cheats", sd, slot); }
 /* A new game was begun in a slot (also over an old one, which the game writes over without deleting it): nothing of the old profile is kept. The fourth word of a save
@@ -192,12 +194,14 @@ static void mad2_lua_event_push(const char *name, const char *data);      /* nat
 static void mad2_cv_note_write(const u8 *b, u32 n) {
     u32 pct; int slot = mad2_cv_writing; if (slot < 0 || n < 0x1000) return;
     mad2_cv_writing = -1; memcpy(&pct, b + 12, 4); if (!pct || pct == 0xffffffffu) mad2_cv_fresh = slot;
-    char t[4] = { (char)('0' + slot), 0 }; mad2_lua_event_push(!pct || pct == 0xffffffffu ? "save_new" : "save_write", t);
+    { int fresh = !pct || pct == 0xffffffffu; mad2_rh_note_write(slot, fresh);
+      char t[4] = { (char)('0' + slot), 0 }; mad2_lua_event_push(fresh ? "save_new" : "save_write", t); }
 }
 /* a profile deleted in-game takes its cheats with it (same recoverable rename as the save) */
 static void mad2_cv_note_delete(const char *bn) {
     if (strncmp(bn, "save_game", 9) || bn[9] < '0' || bn[9] > '9' || bn[10]) return;
     char f[1100], t[1150]; mad2_cv_slot_path(bn[9] - '0', f, sizeof f); snprintf(t, sizeof t, "%s.deleted_by_game", f); rename(f, t);
+    mad2_rh_note_delete(bn[9] - '0');
 }
 /* Retired variables from merged families (issue #1 / plan 3.4). Old sidecars keep loading: their value
  * migrates to the canonical cheat (on wins over merely unlocked), and only the canonical name is written back. */

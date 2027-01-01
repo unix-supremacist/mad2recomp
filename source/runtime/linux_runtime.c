@@ -2248,6 +2248,7 @@ static u32 guest_free(u32 p) {
 #include "native_chess.h"
 #undef MAD2_CHESS_LIVE
 #include "native_doors.h"
+#include "native_romhack.h"
 #include "native_loadfast.h"
 #include "native_sliders.h"
 #include "native_screencopy.h"
