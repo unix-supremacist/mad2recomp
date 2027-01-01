@@ -34,7 +34,7 @@
 
 #define MAD2_LUA_MAX_MODS 64
 #define MAD2_LUA_MAX_PAGES 64
-#define MAD2_LUA_MAX_TEXTURES 64
+#define MAD2_LUA_MAX_TEXTURES 128
 #define MAD2_LUA_MAX_ENABLED 128
 #define MAD2_LUA_MAX_EVENT_SUBS 128
 #define MAD2_LUA_MAX_INPUT_OVERRIDES 64
@@ -1245,28 +1245,140 @@ static int lua_snd_playing(lua_State *L) { lua_pushboolean(L, mad2_ms_playing((i
 static int lua_snd_stop(lua_State *L) { lua_pushboolean(L, mad2_ms_stop((int)luaL_checkinteger(L, 1))); return 1; }
 static int lua_snd_release(lua_State *L) { lua_pushboolean(L, mad2_ms_unload((int)luaL_checkinteger(L, 1))); return 1; }
 static const luaL_Reg mad2_lua_snd_funcs[] = { {"load", lua_snd_load}, {"play", lua_snd_play}, {"duration", lua_snd_duration}, {"playing", lua_snd_playing}, {"stop", lua_snd_stop}, {"release", lua_snd_release}, {NULL, NULL} };
+static void mad2_lua_resolve_path(const char *p, char *full, size_t n) {
+    if (p[0] == '/' || (p[0] && p[1] == ':')) snprintf(full, n, "%s", p);
+    else snprintf(full, n, "%s/%s", g_lua.mods_dir, p);
+}
+static int mad2_lua_tex_find_key(const char *key) {
+    for (int i = 0; i < g_lua.ntex; i++)
+        if (g_lua.tex[i].used && !strcmp(g_lua.tex[i].path, key)) return i + 1;
+    return 0;
+}
+static int mad2_lua_tex_register(const char *key, int w, int h, unsigned char *pixels) {
+    int slot = -1;
+    for (int i = 0; i < MAD2_LUA_MAX_TEXTURES; i++) if (!g_lua.tex[i].used && slot < 0) slot = i;
+    if (slot < 0) { free(pixels); return 0; }
+    Mad2LuaTex *t = &g_lua.tex[slot];
+    memset(t, 0, sizeof *t);
+    t->used = 1; t->w = w; t->h = h; t->pixels = pixels;
+    snprintf(t->path, sizeof t->path, "%s", key);
+    if (slot + 1 > g_lua.ntex) g_lua.ntex = slot + 1;
+    return slot + 1;
+}
+static unsigned char *mad2_lua_rgba_to_bgra(const unsigned char *rgba, int w, int h) {
+    size_t n = (size_t)w * (size_t)h;
+    unsigned char *out = (unsigned char *)malloc(n * 4u);
+    if (!out) return NULL;
+    for (size_t i = 0; i < n; i++) {
+        out[i * 4 + 0] = rgba[i * 4 + 2];
+        out[i * 4 + 1] = rgba[i * 4 + 1];
+        out[i * 4 + 2] = rgba[i * 4 + 0];
+        out[i * 4 + 3] = rgba[i * 4 + 3];
+    }
+    return out;
+}
 static int lua_gfx_load(lua_State *L) {
     const char *p = luaL_checkstring(L, 1);
     char full[1400];
-    if (p[0] == '/') snprintf(full, sizeof full, "%s", p);
-    else snprintf(full, sizeof full, "%s/%s", g_lua.mods_dir, p);
-    int w = 0, h = 0; unsigned char *px = NULL;
-    if (!mad2_lua_load_bmp(full, &w, &h, &px)) {
-        if (p[0] != '/' && mad2_lua_load_bmp(p, &w, &h, &px)) snprintf(full, sizeof full, "%s", p);
-        else { lua_pushnil(L); return 1; }
+    mad2_lua_resolve_path(p, full, sizeof full);
+    int w = 0, h = 0;
+    unsigned char *px = NULL;
+    int ok = mad2_lua_load_bmp(full, &w, &h, &px);
+    if (!ok && p[0] != '/' && mad2_lua_load_bmp(p, &w, &h, &px)) { snprintf(full, sizeof full, "%s", p); ok = 1; }
+    if (!ok) {
+        Mad2ImgAnim anim; char err[128] = "";
+        if (mad2_img_load(full, &anim, err, sizeof err)) { ok = 1; }
+        else if (p[0] != '/' && mad2_img_load(p, &anim, err, sizeof err)) { ok = 1; snprintf(full, sizeof full, "%s", p); }
+        if (ok) {
+            w = anim.frame[0].w; h = anim.frame[0].h;
+            px = mad2_lua_rgba_to_bgra(anim.frame[0].rgba, w, h);
+            mad2_img_anim_free(&anim);
+            if (!px) { lua_pushnil(L); return 1; }
+        } else { lua_pushnil(L); return 1; }
     }
-    int slot = -1;
-    for (int i = 0; i < g_lua.ntex; i++) {
-        if (g_lua.tex[i].used && !strcmp(g_lua.tex[i].path, full)) { free(px); lua_pushinteger(L, i + 1); return 1; }
+    int existing = mad2_lua_tex_find_key(full);
+    if (existing) { free(px); lua_pushinteger(L, existing); return 1; }
+    int hnd = mad2_lua_tex_register(full, w, h, px);
+    if (!hnd) { lua_pushnil(L); return 1; }
+    lua_pushinteger(L, hnd);
+    return 1;
+}
+/* gfx.load_image(path): PNG/GIF/BMP as { frames = {handle,...}, delays = {ms,...}, w =, h =, count = }; nil, err on failure */
+static int lua_gfx_load_image(lua_State *L) {
+    const char *p = luaL_checkstring(L, 1);
+    char full[1400];
+    mad2_lua_resolve_path(p, full, sizeof full);
+    int w = 0, h = 0, nf = 0;
+    unsigned char *bmp = NULL;
+    Mad2ImgAnim anim;
+    memset(&anim, 0, sizeof anim);
+    char err[128] = "";
+    int bmp_ok = mad2_lua_load_bmp(full, &w, &h, &bmp);
+    if (!bmp_ok && p[0] != '/' && mad2_lua_load_bmp(p, &w, &h, &bmp)) { snprintf(full, sizeof full, "%s", p); bmp_ok = 1; }
+    if (bmp_ok) nf = 1;
+    else {
+        int ok = mad2_img_load(full, &anim, err, sizeof err);
+        if (!ok && p[0] != '/' && mad2_img_load(p, &anim, err, sizeof err)) { ok = 1; snprintf(full, sizeof full, "%s", p); }
+        if (!ok) { free(bmp); lua_pushnil(L); lua_pushstring(L, err); return 2; }
+        nf = anim.n; w = anim.frame[0].w; h = anim.frame[0].h;
     }
-    for (int i = 0; i < MAD2_LUA_MAX_TEXTURES; i++) if (!g_lua.tex[i].used && slot < 0) slot = i;
-    if (slot < 0) { free(px); lua_pushnil(L); return 1; }
-    Mad2LuaTex *t = &g_lua.tex[slot];
-    memset(t, 0, sizeof *t);
-    t->used = 1; t->w = w; t->h = h; t->pixels = px;
-    snprintf(t->path, sizeof t->path, "%s", full);
-    if (slot + 1 > g_lua.ntex) g_lua.ntex = slot + 1;
-    lua_pushinteger(L, slot + 1);
+    char keys[MAD2_IMG_MAX_FRAMES][512];
+    int handles[MAD2_IMG_MAX_FRAMES];
+    int need = 0;
+    for (int i = 0; i < nf; i++) {
+        if (i == 0) snprintf(keys[i], sizeof keys[i], "%s", full);
+        else snprintf(keys[i], sizeof keys[i], "%s#%d", full, i);
+        handles[i] = mad2_lua_tex_find_key(keys[i]);
+        if (!handles[i]) need++;
+    }
+    int free_slots = 0;
+    for (int i = 0; i < MAD2_LUA_MAX_TEXTURES; i++) if (!g_lua.tex[i].used) free_slots++;
+    if (need > free_slots) {
+        free(bmp); mad2_img_anim_free(&anim);
+        lua_pushnil(L); lua_pushstring(L, "too many textures loaded");
+        return 2;
+    }
+    int created[MAD2_IMG_MAX_FRAMES]; memset(created, 0, sizeof created);
+    int fail = 0;
+    for (int i = 0; i < nf && !fail; i++) {
+        if (handles[i]) continue;
+        unsigned char *bgra = NULL;
+        if (bmp_ok) {
+            if (i == 0) { bgra = bmp; bmp = NULL; }
+            else fail = 1;
+        } else {
+            bgra = mad2_lua_rgba_to_bgra(anim.frame[i].rgba, w, h);
+            if (!bgra) fail = 1;
+        }
+        if (fail) break;
+        handles[i] = mad2_lua_tex_register(keys[i], w, h, bgra);
+        if (!handles[i]) fail = 1;
+        else created[i] = 1;
+    }
+    if (fail) {
+        for (int i = 0; i < nf; i++) if (created[i] && handles[i] > 0) {
+            Mad2LuaTex *t = &g_lua.tex[handles[i] - 1];
+            free(t->pixels); memset(t, 0, sizeof *t);
+        }
+        free(bmp); mad2_img_anim_free(&anim);
+        lua_pushnil(L); lua_pushstring(L, "failed to create textures");
+        return 2;
+    }
+    free(bmp);
+    lua_newtable(L);
+    lua_newtable(L);
+    for (int i = 0; i < nf; i++) { lua_pushinteger(L, handles[i]); lua_rawseti(L, -2, i + 1); }
+    lua_setfield(L, -2, "frames");
+    lua_newtable(L);
+    for (int i = 0; i < nf; i++) {
+        int d = bmp_ok ? 0 : anim.frame[i].delay_ms;
+        lua_pushinteger(L, d); lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "delays");
+    lua_pushinteger(L, w); lua_setfield(L, -2, "w");
+    lua_pushinteger(L, h); lua_setfield(L, -2, "h");
+    lua_pushinteger(L, nf); lua_setfield(L, -2, "count");
+    mad2_img_anim_free(&anim);
     return 1;
 }
 static int lua_gfx_size(lua_State *L) {
@@ -1499,6 +1611,26 @@ static int lua_ui_prop_float_row(lua_State *L) {
     nk_label(g_lua.ui_ctx, label, NK_TEXT_LEFT);
     nk_property_float(g_lua.ui_ctx, "#", mn, &val, mx, step, inc);
     lua_pushnumber(L, (lua_Number)val);
+    return 1;
+}
+static int lua_ui_text_row(lua_State *L) {
+    const char *label = luaL_checkstring(L, 1);
+    const char *val = luaL_optstring(L, 2, "");
+    int max = (int)luaL_optinteger(L, 3, 128);
+    if (max < 1) max = 1;
+    if (max > 1024) max = 1024;
+    if (!g_lua.ui_ctx) { lua_pushstring(L, val); return 1; }
+    char buf[1025];
+    snprintf(buf, sizeof buf, "%s", val);
+    int len = (int)strlen(buf);
+    if (len > max) { len = max; buf[len] = 0; }
+    nk_layout_row_dynamic(g_lua.ui_ctx, 24, 2);
+    nk_label(g_lua.ui_ctx, label, NK_TEXT_LEFT);
+    nk_edit_string(g_lua.ui_ctx, NK_EDIT_FIELD, buf, &len, max, nk_filter_default);
+    if (len < 0) len = 0;
+    if (len > max) len = max;
+    buf[len] = 0;
+    lua_pushstring(L, buf);
     return 1;
 }
 static int lua_ui_slider_float_row(lua_State *L) {
@@ -1749,6 +1881,7 @@ static void mad2_lua_clear_subs_for_mod(lua_State *L, int mi) {
 }
 static void mad2_lua_clear_overrides_for_mod(int mi) {
     mad2_fx_clear(mi);
+    if (mi >= 0 && mi < g_lua.nmods) mad2_net_close_owner(g_lua.mods[mi].id);
     if (mi < 0) return;
     int w = 0;
     for (int i = 0; i < g_lua.niovs; i++) {
@@ -1929,8 +2062,8 @@ static void mad2_lua_load_file(lua_State *L, const char *path, const char *stem)
         return;
     }
     int def_ref = LUA_NOREF, mi = g_lua.nmods;
-    unsigned ach_before = mad2_ach_stamp(); unsigned fx_before = mad2_fx_stamp();
-    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) { mad2_ach_unload_mod(id, 0, ach_before); mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); return; }
+    unsigned ach_before = mad2_ach_stamp(); unsigned fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp();
+    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) { mad2_ach_unload_mod(id, 0, ach_before); mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); return; }
     mad2_lua_install_def(L, def_ref, -1, stem, 0, 0, 0, 0, 0, 0);
     Mad2LuaMod *m = &g_lua.mods[mi];
     m->enabled = 1;
@@ -1954,8 +2087,8 @@ static int mad2_lua_reload_slot(int mi, int enable, int run_init) {
     if (!stem[0]) snprintf(stem, sizeof stem, "%s", m->id);
     snprintf(path, sizeof path, "%s/%s.lua", g_lua.mods_dir, stem);
     int def_ref = LUA_NOREF;
-    unsigned ach_before = mad2_ach_stamp(), fx_before = mad2_fx_stamp();
-    if (!mad2_lua_exec_file(g_lua.L, path, stem, &def_ref)) { mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); return 0; }
+    unsigned ach_before = mad2_ach_stamp(), fx_before = mad2_fx_stamp(); long long net_before = mad2_net_stamp();
+    if (!mad2_lua_exec_file(g_lua.L, path, stem, &def_ref)) { mad2_fx_rollback_stamp(fx_before, mad2_fx_stamp()); mad2_net_rollback_after(net_before); return 0; }
     unsigned ach_after = mad2_ach_stamp(), fx_after = mad2_fx_stamp();
     mad2_lua_install_def(g_lua.L, def_ref, mi, stem, enable, run_init, ach_before, ach_after, fx_before, fx_after);
     return 1;
@@ -2165,8 +2298,64 @@ static const luaL_Reg mad2_lua_cv_funcs[] = {
     {"names", lua_cheatvars_names}, {"get", lua_cheatvars_get}, {"found", lua_cheatvars_found},
     {"set", lua_cheatvars_set}, {"count", lua_cheatvars_count}, {NULL, NULL}
 };
+static int lua_net_connect(lua_State *L) {
+    const char *host = luaL_checkstring(L, 1);
+    int port = (int)luaL_checkinteger(L, 2);
+    const char *owner = mad2_lua_current_mod_id();
+    long long id = 0; char err[160] = "";
+    if (!mad2_net_open(owner ? owner : "", host, port, &id, err, sizeof err)) {
+        lua_pushnil(L); lua_pushstring(L, err); return 2;
+    }
+    lua_pushinteger(L, (lua_Integer)id);
+    return 1;
+}
+static int lua_net_send(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    size_t len = 0; const char *data = luaL_checklstring(L, 2, &len);
+    char err[160] = "";
+    if (!mad2_net_send(id, data, len, err, sizeof err)) { lua_pushnil(L); lua_pushstring(L, err); return 2; }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+static int lua_net_status(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    char st[16], err[160];
+    mad2_net_status(id, st, sizeof st, err, sizeof err);
+    lua_pushstring(L, st); lua_pushstring(L, err);
+    return 2;
+}
+static int lua_net_poll(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    lua_newtable(L);
+    char *lines[64]; int n = 0;
+    for (;;) {
+        int got = 0;
+        if (!mad2_net_poll(id, lines, 64, &got)) break;
+        for (int i = 0; i < got; i++) {
+            if (lines[i]) { lua_pushstring(L, lines[i]); free(lines[i]); lua_rawseti(L, -2, ++n); }
+        }
+        if (got < 64 || n >= 1024) break;
+    }
+    char st[16], err[160];
+    mad2_net_status(id, st, sizeof st, err, sizeof err);
+    lua_pushstring(L, st);
+    return 2;
+}
+static int lua_net_close(lua_State *L) {
+    long long id = (long long)luaL_checkinteger(L, 1);
+    lua_pushboolean(L, mad2_net_close(id));
+    return 1;
+}
+static int lua_net_active(lua_State *L) {
+    lua_pushinteger(L, mad2_net_active());
+    return 1;
+}
+static const luaL_Reg mad2_lua_net_funcs[] = {
+    {"connect", lua_net_connect}, {"send", lua_net_send}, {"status", lua_net_status},
+    {"poll", lua_net_poll}, {"close", lua_net_close}, {"active", lua_net_active}, {NULL, NULL}
+};
 static const luaL_Reg mad2_lua_gfx_funcs[] = {
-    {"load", lua_gfx_load}, {"size", lua_gfx_size}, {NULL, NULL}
+    {"load", lua_gfx_load}, {"load_image", lua_gfx_load_image}, {"size", lua_gfx_size}, {NULL, NULL}
 };
 /* fx.set{ {"name", up to 8 numbers}, ... }: the picture filters of this mod until the next call; fx.set{} = none (native_fx.h) */
 static int lua_fx_set(lua_State *L) {
@@ -2247,6 +2436,7 @@ static const luaL_Reg mad2_lua_ui_funcs[] = {
     {"hint", lua_ui_hint}, {"button", lua_ui_button}, {"button_row", lua_ui_button_row},
     {"checkbox_row", lua_ui_checkbox_row}, {"prop_int_row", lua_ui_prop_int_row},
     {"prop_float_row", lua_ui_prop_float_row}, {"slider_float_row", lua_ui_slider_float_row},
+    {"text_row", lua_ui_text_row},
     {NULL, NULL}
 };
 static const luaL_Reg mad2_lua_ml_funcs[] = {
@@ -2339,12 +2529,13 @@ static void mad2_lua_init(void) {
     luaL_newlib(L, mad2_lua_characters); lua_setfield(L, -2, "characters");
     luaL_newlib(L, mad2_lua_snd_funcs); lua_setfield(L, -2, "sound");
     luaL_newlib(L, mad2_lua_gfx_funcs); lua_setfield(L, -2, "gfx");
+    luaL_newlib(L, mad2_lua_net_funcs); lua_setfield(L, -2, "net");
     luaL_newlib(L, mad2_lua_fx_funcs); lua_setfield(L, -2, "fx");
     mad2_lua_ach_open(L); lua_setfield(L, -2, "achievements"); mad2_lua_doors_open(L);
     mad2_lua_rh_open(L); lua_setfield(L, -2, "romhack");
     lua_setglobal(L, "modloader");
     lua_getglobal(L, "modloader");
-    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "fx", "characters", "sound", "achievements", "vars", "objects", "romhack" };
+    static const char *subs[] = { "mem", "input", "cheatvars", "gfx", "net", "fx", "characters", "sound", "achievements", "vars", "objects", "romhack" };
     for (unsigned i = 0; i < sizeof subs / sizeof subs[0]; i++) {
         lua_getfield(L, -1, subs[i]);
         lua_setglobal(L, subs[i]);

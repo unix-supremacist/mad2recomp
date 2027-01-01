@@ -24,6 +24,7 @@ The shipped mods replace the features that used to live inside the C overlay:
 | `mods/input_display.lua` + `mods/assets/input_display/*.bmp` | Input display mod port: Xbox icon HUD, d-pad dot, stick indicators, L3/R3 badges, settings page |
 | `mods/chaos.lua` + `mods/lib/world_effects.lua` + `mods/assets/game_effects/coordinates.yaml` | Chaos Mode: every few seconds something happens to the picture (38 filters), the controls, the world or, with the shuffle mods on, to textures, texts and sounds, plus the `PodcastBreak` chaos effect (you supply the clips); names on the screen, how often for each, your own jumpscare pictures (config `mods/data/chaos.cfg`) |
 | `mods/podcast_hud.lua` | Podcast HUD (`mad2musichud` style): now-playing `Music:`/`Podcast:` lines from the shared `media_status` interface, configurable position/size, 3 s stale timeout, settings page (config `mods/data/podcast_hud.cfg`) |
+| `mods/twitch_chat.lua` | Twitch chat overlay (`mad2twitchchat` style): read-only anonymous IRC on `irc.chat.twitch.tv:6667`, no token, channel cap/lifetime/font/panel/emote-size settings, local PNG/GIF emotes, reconnect handling, settings page (config `mods/data/twitch_chat.cfg`) |
 | `mods/two_players.lua` | More Players: two to four on one screen (settings page, `mods/data/two_players.cfg`; see below) |
 | `mods/randomizer.lua` + `mods/lib/route.lua` | Randomizer: the levels of a new game change places, and the coins and monkeys inside them (config `mods/data/randomizer.cfg`; see below) |
 | `mods/monkey_name_randomizer.lua` | Shuffles the 100 Monkey Gallery name strings at runtime (menu page with Enable toggle + Reshuffle; config `mods/data/monkey_name_randomizer.cfg`) |
@@ -313,11 +314,47 @@ Backed by `native_cheatvars.h` (the `Cheat_*` ValueInfos in `global.bld`).
 
 ### gfx — textures
 
-`gfx.load(path)` loads a 32-bit or 24-bit uncompressed BMP (relative paths are
-resolved against the mods directory, e.g. `"assets/input_display/xbox_a.bmp"`),
-returns an integer texture handle or `nil`. D3D9 textures are created lazily
-on first draw and recreated automatically after a device reset.
-`gfx.size(handle)` returns `width, height` or `nil`.
+`gfx.load(path)` loads a 32-bit or 24-bit uncompressed BMP, an 8-bit
+non-interlaced PNG (gray/RGB/palette/alpha, with tRNS) or a GIF (first frame
+for an animation); relative paths are resolved against the mods directory,
+e.g. `"assets/input_display/xbox_a.bmp"`. It returns an integer texture handle
+or `nil`. D3D9 textures are created lazily on first draw and recreated
+automatically after a device reset. `gfx.size(handle)` returns `width, height`
+or `nil`.
+
+`gfx.load_image(path)` decodes a PNG/GIF (or BMP) as an animated image and
+returns a table `{ frames = { handle, ... }, delays = { ms, ... }, w = width,
+h = height, count = frames }`, or `nil, error` when the file is missing or
+unsupported. Up to 32 frames per image, 1024×1024 side, 8 MiB file and 16M pixels per image; GIF disposal 0–3, transparency and interlacing are handled,
+and each frame is a normal texture handle usable with `hud.image`. Textures are
+deduplicated by path (and `path#frame` for frame 2 onward) and released with
+the rest of the Lua textures on device reset.
+
+### net — TCP line client
+
+A small non-blocking TCP client for mods (e.g. the Twitch chat overlay). Each
+connection owns a detached host thread that resolves/connects (10 s connect
+wait), splits incoming bytes into `\n`-terminated lines (stripping `\r`) and
+flushes queued outgoing bytes, so the game thread never blocks. Calls work on
+a numeric connection handle. The runtime closes all connections owned by a mod
+when the mod is unloaded, disabled, auto-disabled or fails to load.
+
+| Function / field | Description |
+|---|---|
+| `net.connect(host, port)` | Start a connection; returns an integer connection handle, or `nil, error`. At most 8 live handles in total (closed/errored handles keep queued lines until `net.close`). `host` is a name or numeric address, `port` 1–65535 |
+| `net.send(handle, data)` | Queue bytes for sending (at most 256 KiB pending); returns `true`, or `nil, error` when closed/full |
+| `net.poll(handle)` | Return a table of received lines (up to 1024 per call, oldest first) and the current status |
+| `net.status(handle)` | Return `status, error_text`: `"connecting"`, `"connected"`, `"closed"` (peer closed cleanly) or `"error"` (connect/send/recv failure, text says why) |
+| `net.close(handle)` | Close and release the handle (worker shuts down and frees the slot); returns `true` if the handle existed |
+| `net.active()` | Number of connection slots currently in use (mostly a test/diagnostic helper) |
+
+Receiving at most 256 queued lines: the oldest are dropped when full. Lines
+longer than 4096 bytes are discarded up to the next newline. Plain TCP only (no
+TLS). Platform limits: Linux and Windows desktop builds use BSD sockets/Winsock;
+Android uses bionic sockets and the app manifest has `INTERNET` permission. The
+UWP/Xbox build stubs the API out (`net.connect` returns `nil, "network sockets
+are not available in the UWP build"`) because plain Winsock is outside the UWP
+import allowlist.
 
 ### sound — sounds of a mod
 
@@ -491,6 +528,7 @@ Colors are `0xAARRGGBB`.
 | `ui.prop_int_row(label, value, min, max, step)` | Label + int property widget → new integer |
 | `ui.prop_float_row(label, value, min, max, step[, inc_per_pixel])` | Label + float property widget → new number |
 | `ui.slider_float_row(label, value, min, max[, step])` | Label + slider → new number |
+| `ui.text_row(label, value[, max_len])` | Label + single-line text edit (default max 128 chars) → new string |
 
 ## Notes
 
@@ -588,6 +626,50 @@ effects (`ButtonSwap`, `Phantom`, `SwapDpad`, `SwapSticks`, `StickDrift`,
 `lua5.4 tools/test/input_effects_test.lua` checks the Lua specs, labels,
 durations and weights; `tools/test/input_override_test.c` checks the native
 transforms with scripted raw/overridden pad states.
+
+## Twitch chat overlay (`mods/twitch_chat.lua`)
+
+Standalone mod (page **Twitch Chat**, config `mods/data/twitch_chat.cfg`) porting
+`mad2twitchchat`: read-only anonymous Twitch IRC on `irc.chat.twitch.tv:6667`,
+no OAuth token, no chat sending (only the login/join and PONG replies the IRC
+server requires). The default `channel` is empty, which disables both the
+overlay and all network activity. Config keys: `channel` (case-insensitive,
+leading `#` removed), `emotes_dir` (default `emotes`, relative to
+`mods/data/` or absolute), `max_messages` (default 15, max 100),
+`font_size` (default 16; maps to the built-in 8×12 bitmap font scale with line
+height `max(12*scale + 6, emote_size + 4)`), `width` (default 350),
+`margin_right` (20), `margin_top` (20), `emote_size` (16), and
+`message_lifetime_seconds` (120; system/status messages share the same cap and
+lifetime). `host`/`port` default to Twitch and can be changed for a local mock
+server/tests.
+
+The panel is right-aligned to the top of the screen, draws the purple
+`Twitch Chat (#channel):` header, purple usernames, white message text and gold
+system messages (`Connecting...`, `Connected...`, `Connection failed...`,
+`Disconnected...`, `Reconnecting (requested by Twitch)...`) into the same
+message list, word-wraps at `width` (continuation indent 16 px), and removes
+messages older than the lifetime even when the channel goes quiet. It handles
+`PING` → `PONG`, `PRIVMSG` parsing, Twitch `:tmi.twitch.tv RECONNECT` (closes
+and retries after 1 s; ordinary disconnects retry after 2 s, connect failures
+after 5 s), and logs status and chat lines with `Twitch chat:` in the runtime
+log. Settings changes (channel, host/port, emote folder, sizes) are applied
+live: a changed channel/host closes the old connection, clears messages and
+reconnects.
+
+Local emotes are matched case-insensitively by filename (stem) to chat words:
+`.png` (static) and `.gif` (static or animated, using `gfx.load_image` frame
+delays) are supported; `.webp` files are ignored with a one-time warning. No
+emote images are bundled. Test hooks: `mod.test_snapshot()`,
+`mod.test_emote_frame(word, now_ms)` and `mod.test_state()`. Headless checks:
+`lua5.4 tools/test/twitch_chat_test.lua` (mock `net`/server logic: handshake,
+PING/PONG, PRIVMSG, RECONNECT/retry timing, cap/lifetime pruning, emote
+scanning/frame timing, layout and unload cleanup) and
+`python3 tools/test/twitch_chat_test.py` (real runtime title-screen run against
+a local mock IRC server: IRC handshake/PONG/reconnect, log checks and rendered
+overlay pixels for header/system colors plus PNG/GIF emotes). Platform limits:
+the socket API (`net`) is stubbed on UWP/Xbox; Android has `INTERNET` permission
+but real phone networking was not hardware-verified; live Twitch connectivity
+needs a real network and was not part of the headless tests.
 
 ## PodcastBreak and Podcast HUD (`mods/chaos.lua`, `mods/podcast_hud.lua`, `mods/lib/media_status.lua`)
 
