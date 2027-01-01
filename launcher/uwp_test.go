@@ -5,9 +5,19 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func checkUwpBytes(t *testing.T, data []byte) (*uwpStreamCheck, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "check.appx")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return checkUwpPackage(path)
+}
 
 func fakeUwpPE() []byte {
 	b := make([]byte, 0x200)
@@ -52,16 +62,23 @@ func TestUwpKeyAndPackage(t *testing.T) {
 		t.Fatal("PE patch did not set appcontainer bit and subsystem 6.02")
 	}
 	big := bytes.Repeat([]byte("0123456789abcdef"), 12289) // >2 blocks of 64 KiB
-	files := []uwpFile{
+	out := filepath.Join(t.TempDir(), "test.appx")
+	n, err := writeUwpPackage(out, []uwpStreamInput{
 		{Name: "AppxManifest.xml", Data: uwpTestManifest()},
 		{Name: "Test.exe", Data: pe},
 		{Name: "Assets/StoreLogo.png", Data: []byte{1, 2, 3}},
 		{Name: "empty.bin", Data: nil},
 		{Name: "big.bin", Data: big},
-	}
-	pkg, err := writeUwpPackage(files, k)
+	}, k)
 	if err != nil {
 		t.Fatal(err)
+	}
+	pkg, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int64(len(pkg)) != n {
+		t.Fatalf("package size %d, writer reported %d", len(pkg), n)
 	}
 	// the package must begin with a local file header and end with EOCD sentinels
 	if binary.LittleEndian.Uint32(pkg) != 0x04034b50 || binary.LittleEndian.Uint32(pkg[len(pkg)-22:]) != 0x06054b50 {
@@ -73,7 +90,7 @@ func TestUwpKeyAndPackage(t *testing.T) {
 	if bytes.Contains(pkg, []byte("PRIVATE KEY")) || bytes.Contains(pkg, []byte("BEGIN CERTIFICATE")) {
 		t.Fatal("key/certificate text was packed into the package")
 	}
-	c, err := checkUwpPackage(pkg)
+	c, err := checkUwpPackage(out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,12 +100,12 @@ func TestUwpKeyAndPackage(t *testing.T) {
 	if c.Manifest.Identity.Name != "Mad2Recomp.Test" || c.Manifest.Applications.Application[0].Executable != "Test.exe" {
 		t.Fatal("manifest not read back")
 	}
-	for _, n := range []string{"AppxManifest.xml", "Test.exe", "Assets/StoreLogo.png", "empty.bin", "big.bin"} {
-		if _, ok := c.Files[n]; !ok {
-			t.Errorf("%s missing from package", n)
+	for _, want := range []string{"AppxManifest.xml", "Test.exe", "Assets/StoreLogo.png", "empty.bin", "big.bin"} {
+		if !slices.Contains(c.Names, want) {
+			t.Errorf("%s missing from package", want)
 		}
 	}
-	bm := string(c.Files["AppxBlockMap.xml"])
+	bm := string(c.BlockMap)
 	if !strings.Contains(bm, `Name="Assets\StoreLogo.png"`) {
 		t.Error("block map does not use backslash paths")
 	}
@@ -98,15 +115,19 @@ func TestUwpKeyAndPackage(t *testing.T) {
 	if got := strings.Count(bm, "Hash="); got != 1+1+4+0+1 { // manifest, exe, png, big(4 blocks), empty(0)
 		t.Errorf("block count %d:\n%s", got, bm)
 	}
-	ct := string(c.Files["[Content_Types].xml"])
+	ct := string(c.ContentTypes)
 	if !strings.Contains(ct, `/AppxManifest.xml`) || !strings.Contains(ct, `/AppxBlockMap.xml`) || !strings.Contains(ct, `/AppxSignature.p7x`) || !strings.Contains(ct, `Extension="exe"`) {
 		t.Errorf("content types wrong:\n%s", ct)
 	}
 	// tampering with a payload byte must be caught
-	for _, off := range []int{10, len(pkg) / 3} {
+	payloadOff := bytes.Index(pkg, []byte("0123456789abcdef"))
+	if payloadOff < 0 {
+		t.Fatal("no big payload in archive")
+	}
+	for _, off := range []int{payloadOff, len(pkg) / 3} {
 		bad := append([]byte{}, pkg...)
 		bad[off] ^= 1
-		if _, err := checkUwpPackage(bad); err == nil {
+		if _, err := checkUwpBytes(t, bad); err == nil {
 			t.Errorf("tampering at %d was not reported", off)
 		}
 	}
@@ -116,11 +137,10 @@ func TestUwpKeyAndPackage(t *testing.T) {
 	if i < 0 {
 		t.Fatal("no block map in archive")
 	}
-	// find the local record and alter its bytes then recompute? Simple: change a byte
-	// in AppxBlockMap payload; CRC check catches it, and without updating AXBM too.
-	bad = append([]byte{}, pkg...)
+	// Simple: change a byte in the AppxBlockMap payload; CRC check catches it,
+	// and without updating AXBM too.
 	bad[i+6] = 'A'
-	if _, err := checkUwpPackage(bad); err == nil {
+	if _, err := checkUwpBytes(t, bad); err == nil {
 		t.Error("blockmap tamper not reported")
 	}
 }
@@ -132,7 +152,7 @@ func TestUwpPublisherMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := bytes.Replace(uwpTestManifest(), []byte(`Publisher="CN=mad2recomp"`), []byte(`Publisher="CN=someone"`), 1)
-	_, err = writeUwpPackage([]uwpFile{{Name: "AppxManifest.xml", Data: m}, {Name: "Test.exe", Data: fakeUwpPE()}}, k)
+	_, err = writeUwpPackage(filepath.Join(t.TempDir(), "bad.appx"), []uwpStreamInput{{Name: "AppxManifest.xml", Data: m}, {Name: "Test.exe", Data: fakeUwpPE()}}, k)
 	if err == nil || !strings.Contains(err.Error(), "Publisher") {
 		t.Fatalf("publisher mismatch: %v", err)
 	}
@@ -181,11 +201,7 @@ func TestBuildUwpTestApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(appx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := checkUwpPackage(b)
+	c, err := checkUwpPackage(appx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +209,7 @@ func TestBuildUwpTestApp(t *testing.T) {
 		t.Fatal("built package flags wrong")
 	}
 	for _, n := range []string{"AppxManifest.xml", "Mad2UwpTest.exe", "Assets/StoreLogo.png"} {
-		if _, ok := c.Files[n]; !ok {
+		if !slices.Contains(c.Names, n) {
 			t.Errorf("%s missing", n)
 		}
 	}

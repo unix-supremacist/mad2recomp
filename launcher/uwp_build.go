@@ -128,23 +128,19 @@ func buildUwpTest(root, outDir string, progress func(int, string), cancel func()
 	if err != nil {
 		return "", err
 	}
-	pkg, err := writeUwpPackage([]uwpFile{
-		{Name: "AppxManifest.xml", Data: man},
-		{Name: "Mad2UwpTest.exe", Data: raw},
-		{Name: "Assets/StoreLogo.png", Data: logo},
-	}, k)
-	if err != nil {
-		return "", err
-	}
-	if _, err := checkUwpPackage(pkg); err != nil {
-		return "", fmt.Errorf("finished package failed own check: %v", err)
-	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", err
 	}
 	appx := filepath.Join(outDir, "Mad2UwpTest.appx")
-	if err := os.WriteFile(appx, pkg, 0o644); err != nil {
+	if _, err := writeUwpPackage(appx, []uwpStreamInput{
+		{Name: "AppxManifest.xml", Data: man},
+		{Name: "Mad2UwpTest.exe", Data: raw},
+		{Name: "Assets/StoreLogo.png", Data: logo},
+	}, k); err != nil {
 		return "", err
+	}
+	if _, err := checkUwpPackage(appx); err != nil {
+		return "", fmt.Errorf("finished package failed own check: %v", err)
 	}
 	if err := exportUwpCert(k, filepath.Join(outDir, "mad2recomp-uwp.cer")); err != nil {
 		return "", err

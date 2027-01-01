@@ -62,7 +62,7 @@ func TestUwpStreamPackage(t *testing.T) {
 		{Name: "empty.bin", Data: nil, Compress: true},
 	}
 	out := filepath.Join(t.TempDir(), "stream.appx")
-	n, err := writeUwpPackageStream(out, inputs, k)
+	n, err := writeUwpPackage(out, inputs, k)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestUwpStreamPackage(t *testing.T) {
 	if err != nil || st.Size() != n {
 		t.Fatalf("size %d vs %d (%v)", n, st.Size(), err)
 	}
-	c, err := checkUwpPackageFile(out)
+	c, err := checkUwpPackage(out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestUwpStreamRejectsOversizedInputsBeforeOpening(t *testing.T) {
 		{{Name: "huge.pieces", Open: doNotOpen, Size: 1 << 32}},
 		{{Name: "first.pieces", Open: doNotOpen, Size: 1 << 31}, {Name: "second.pieces", Open: doNotOpen, Size: 1 << 31}},
 	} {
-		if _, err := writeUwpPackageStream(filepath.Join(t.TempDir(), "big.appx"), files, k); !errors.Is(err, errUwpSize) {
+		if _, err := writeUwpPackage(filepath.Join(t.TempDir(), "big.appx"), files, k); !errors.Is(err, errUwpSize) {
 			t.Fatalf("expected a size limit error, got %v", err)
 		}
 	}

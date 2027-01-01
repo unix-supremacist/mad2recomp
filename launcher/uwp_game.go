@@ -595,14 +595,14 @@ func buildUwpGame(root, sourceGame, gameDir, outDir string, jobs int, backend st
 	}
 	appx := filepath.Join(outDir, "Mad2Recomp.appx")
 	progress(85, fmt.Sprintf("packing and signing %.1f GB", float64(total)/1e9))
-	if _, err := writeUwpPackageStream(appx, files, k); err != nil {
+	if _, err := writeUwpPackage(appx, files, k); err != nil {
 		if errors.Is(err, errUwpSize) {
 			return "", fmt.Errorf("the Xbox package must fit below 4 GiB (4,294,967,296 bytes). Try a smaller game install without optional data: %w", err)
 		}
 		return "", err
 	}
 	progress(96, "checking the finished package")
-	if _, err := checkUwpPackageFile(appx); err != nil {
+	if _, err := checkUwpPackage(appx); err != nil {
 		return "", fmt.Errorf("finished package failed own check: %v", err)
 	}
 	if err := exportUwpCert(k, filepath.Join(outDir, "mad2recomp-uwp.cer")); err != nil {

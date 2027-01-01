@@ -1,12 +1,11 @@
 package main
 
-// Streaming UWP/Xbox package writer and checker: same ZIP64/Appx format as
-// writeUwpPackage in uwp.go, but payload files are read in 64 KiB blocks and
-// the output is written straight to disk, so a multi-gigabyte game package
-// needs no payload-sized memory.  Appx refuses ZIP64 extra fields on records
-// and therefore archives past 4 GiB - 1; this writer checks that limit before
-// writing and compresses the small helper files (runtime exe, DLLs) so the
-// ~4.2 GB installed game fits.
+// Streaming UWP/Xbox package writer and checker. Payload files are read in
+// 64 KiB blocks and the output is written straight to disk, so a multi-gigabyte
+// game package needs no payload-sized memory.  Appx refuses ZIP64 extra fields
+// on records and therefore archives past 4 GiB - 1; this writer checks that
+// limit before writing and compresses the small helper files (runtime exe,
+// DLLs) so the ~4.2 GB installed game fits.
 
 import (
 	"bufio"
@@ -419,7 +418,40 @@ func uwpRenderStreamBlockMap(list []*uwpStreamPrepared) []byte {
 	return b.Bytes()
 }
 
-func writeUwpPackageStream(out string, files []uwpStreamInput, k *uwpKey) (int64, error) {
+func uwpContentTypes(names []string) []byte {
+	defaults := map[string]string{
+		"xml": "application/vnd.ms-appx.manifest+xml", "png": "image/png", "jpg": "image/jpeg",
+		"jpeg": "image/jpeg", "json": "application/json", "txt": "text/plain",
+		"dll": "application/x-msdownload", "exe": "application/x-msdownload",
+		"winmd": "application/octet-stream", "p7x": "application/vnd.ms-appx.signature",
+	}
+	for _, name := range names {
+		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(uwpZipName(name))), ".")
+		if ext != "" {
+			if _, ok := defaults[ext]; !ok {
+				defaults[ext] = "application/octet-stream"
+			}
+		}
+	}
+	keys := make([]string, 0, len(defaults))
+	for k := range defaults {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b bytes.Buffer
+	b.WriteString("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n")
+	b.WriteString("<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\r\n")
+	for _, k := range keys {
+		fmt.Fprintf(&b, "  <Default Extension=\"%s\" ContentType=\"%s\"/>\r\n", k, defaults[k])
+	}
+	b.WriteString("  <Override PartName=\"/AppxManifest.xml\" ContentType=\"application/vnd.ms-appx.manifest+xml\"/>\r\n")
+	b.WriteString("  <Override PartName=\"/AppxBlockMap.xml\" ContentType=\"application/vnd.ms-appx.blockmap+xml\"/>\r\n")
+	b.WriteString("  <Override PartName=\"/AppxSignature.p7x\" ContentType=\"application/vnd.ms-appx.signature\"/>\r\n")
+	b.WriteString("</Types>\r\n")
+	return b.Bytes()
+}
+
+func writeUwpPackage(out string, files []uwpStreamInput, k *uwpKey) (int64, error) {
 	if k == nil || k.key == nil || k.parsed == nil {
 		return 0, errors.New("no signing key")
 	}
@@ -501,11 +533,11 @@ func writeUwpPackageStream(out string, files []uwpStreamInput, k *uwpKey) (int64
 		return 0, fmt.Errorf("manifest Publisher %q does not equal the signing certificate subject %q", m.Identity.Publisher, k.parsed.Subject.String())
 	}
 	blockmap := uwpRenderStreamBlockMap(prepared)
-	meta := make([]uwpFile, len(prepared))
+	names := make([]string, len(prepared))
 	for i, p := range prepared {
-		meta[i].Name = p.name
+		names[i] = p.name
 	}
-	contentTypes := uwpContentTypes(meta)
+	contentTypes := uwpContentTypes(names)
 	// Wide sum, checked before any record field is narrowed to 32 bits.  The
 	// unsigned archive end is where the signature record starts, so it must be
 	// a valid 32-bit local-record offset (and never the ZIP64 sentinel).
@@ -705,6 +737,9 @@ type uwpStreamCheck struct {
 	SignatureIsLast bool
 	AppContainerBit bool
 	Manifest        *appxManifest
+	Names           []string // every local record, in package order
+	ContentTypes    []byte   // [Content_Types].xml
+	BlockMap        []byte   // AppxBlockMap.xml
 }
 
 type uwpLocalSeen struct {
@@ -764,7 +799,7 @@ func uwpHashReaderHashes(r io.Reader, wantFull bool, prefixLimit int) (blocks []
 	return blocks, h.Sum32(), size, full, prefix, nil
 }
 
-func checkUwpPackageFile(path string) (*uwpStreamCheck, error) {
+func checkUwpPackage(path string) (*uwpStreamCheck, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -954,6 +989,7 @@ func checkUwpPackageFile(path string) (*uwpStreamCheck, error) {
 	}
 	res.PayloadBytes = payloadBytes
 	for _, e := range seen {
+		res.Names = append(res.Names, e.name)
 		if e.method == 8 {
 			res.CompressedFiles++
 		}
@@ -961,6 +997,8 @@ func checkUwpPackageFile(path string) (*uwpStreamCheck, error) {
 	if ctData == nil || bmData == nil || p7xData == nil || manifestData == nil {
 		return nil, errors.New("missing manifest, content types, block map or signature")
 	}
+	res.ContentTypes = ctData
+	res.BlockMap = bmData
 	if sigOff < 0 || sigCDStart < 0 {
 		return nil, errors.New("no signature record")
 	}
