@@ -121,10 +121,17 @@ typedef struct {
     int niovs;
     unsigned long next_sub_handle;
     int current_mod_index; /* owner for on()/add_override() during callbacks/pages; -1 when none */
+    char file_owner[64];   /* mod id while its top-level file is being executed */
     int emit_depth;
     u32 call_esp;
 } Mad2LuaState;
 static Mad2LuaState g_lua;
+static const char *mad2_lua_current_mod_id(void) {
+    int mi = g_lua.current_mod_index;
+    if (mi >= 0 && mi < g_lua.nmods && g_lua.mods[mi].id[0]) return g_lua.mods[mi].id;
+    if (g_lua.file_owner[0]) return g_lua.file_owner;
+    return NULL;
+}
 
 /* Engine event history/ring: written by runtime hooks (possibly game threads),
  * read/drained on the render thread by Lua callbacks. Kept outside g_lua so
@@ -1323,6 +1330,8 @@ static int mad2_lua_ensure_font_tex(void) {
 }
 
 static void ach_f_free(void);      /* native_achievements.h */
+static void mad2_ach_unload_mod(const char *owner, unsigned keep_lo, unsigned keep_hi);      /* native_achievements.h */
+static unsigned mad2_ach_stamp(void);      /* native_achievements.h */
 static void mad2_lua_release_textures(void) {
     ach_f_free();
     for (int i = 0; i < g_lua.ntex; i++)
@@ -1746,9 +1755,10 @@ static void mad2_lua_clear_overrides_for_mod(int mi) {
     }
     g_lua.niovs = w;
 }
-static void mad2_lua_unload_slot(lua_State *L, int mi) {
+static void mad2_lua_unload_slot(lua_State *L, int mi, unsigned keep_ach_lo, unsigned keep_ach_hi) {
     if (mi < 0 || mi >= g_lua.nmods) return;
     Mad2LuaMod *m = &g_lua.mods[mi];
+    mad2_ach_unload_mod(m->id, keep_ach_lo, keep_ach_hi);
     if (L) {
         if (m->ref_unload != LUA_NOREF) {          /* its last word: what it changed in the game's memory goes back */
             int prev = g_lua.current_mod_index; g_lua.current_mod_index = mi; lua_rawgeti(L, LUA_REGISTRYINDEX, m->ref_unload);
@@ -1759,6 +1769,7 @@ static void mad2_lua_unload_slot(lua_State *L, int mi) {
         if (m->ref_frame != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, m->ref_frame);
         if (m->ref_hud != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, m->ref_hud);
     }
+    mad2_ach_unload_mod(m->id, keep_ach_lo, keep_ach_hi);
     m->ref_init = m->ref_frame = m->ref_hud = m->ref_unload = LUA_NOREF;
     mad2_lua_clear_pages_for_mod(L, mi);
     mad2_lua_clear_subs_for_mod(L, mi);
@@ -1780,7 +1791,7 @@ static void mad2_lua_run_init(lua_State *L, Mad2LuaMod *m) {
 }
 
 /* Install a valid mod definition table into slot mi (or append when mi < 0). */
-static void mad2_lua_install_def(lua_State *L, int def_ref, int mi, const char *stem, int enable, int run_init) {
+static void mad2_lua_install_def(lua_State *L, int def_ref, int mi, const char *stem, int enable, int run_init, unsigned keep_ach_lo, unsigned keep_ach_hi) {
     if (mi < 0) {
         if (g_lua.nmods >= MAD2_LUA_MAX_MODS) { luaL_unref(L, LUA_REGISTRYINDEX, def_ref); return; }
         mi = g_lua.nmods;
@@ -1790,7 +1801,7 @@ static void mad2_lua_install_def(lua_State *L, int def_ref, int mi, const char *
         return;
     }
     Mad2LuaMod *m = &g_lua.mods[mi];
-    if (m->loaded) mad2_lua_unload_slot(L, mi);
+    if (m->loaded) mad2_lua_unload_slot(L, mi, keep_ach_lo, keep_ach_hi);
     memset(m, 0, sizeof *m);
     m->ref_init = m->ref_frame = m->ref_hud = m->ref_unload = LUA_NOREF;
 
@@ -1834,6 +1845,8 @@ static void mad2_lua_install_def(lua_State *L, int def_ref, int mi, const char *
     if (run_init && m->enabled) mad2_lua_run_init(L, m);
 }
 
+static void mad2_lua_text_field(const char *text, const char *key, char *out, size_t n);
+
 /* Load/execute a .lua file into a new registry ref; returns 1 on success. */
 static int mad2_lua_exec_file(lua_State *L, const char *path, const char *stem, int *out_def_ref) {
     *out_def_ref = LUA_NOREF;
@@ -1848,12 +1861,20 @@ static int mad2_lua_exec_file(lua_State *L, const char *path, const char *stem, 
     size_t got = fread(buf, 1, (size_t)sz, f);
     fclose(f);
     buf[got] = 0;
+    char owner_id[64]; snprintf(owner_id, sizeof owner_id, "%s", stem);
+    mad2_lua_text_field(buf, "id", owner_id, sizeof owner_id);
     int base = lua_gettop(L);
     int lr = luaL_loadbufferx(L, buf, got, path, "t");
     free(buf);
     if (lr != LUA_OK) { mad2_lua_report(L, stem, "load"); lua_settop(L, base); return 0; }
     g_lua.pending_def_ref = LUA_NOREF;
+    char prev_owner[64]; snprintf(prev_owner, sizeof prev_owner, "%s", g_lua.file_owner);
+    int prev_mod = g_lua.current_mod_index;
+    snprintf(g_lua.file_owner, sizeof g_lua.file_owner, "%s", owner_id);
+    g_lua.current_mod_index = -1;
     int rc = lua_pcall(L, 0, 1, 0);
+    snprintf(g_lua.file_owner, sizeof g_lua.file_owner, "%s", prev_owner);
+    g_lua.current_mod_index = prev_mod;
     if (rc != LUA_OK) { mad2_lua_report(L, stem, "run"); lua_settop(L, base); return 0; }
     int def_ref = g_lua.pending_def_ref;
     g_lua.pending_def_ref = LUA_NOREF;
@@ -1899,8 +1920,9 @@ static void mad2_lua_load_file(lua_State *L, const char *path, const char *stem)
         return;
     }
     int def_ref = LUA_NOREF, mi = g_lua.nmods;
-    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) return;
-    mad2_lua_install_def(L, def_ref, -1, stem, 0, 0);
+    unsigned ach_before = mad2_ach_stamp();
+    if (!mad2_lua_exec_file(L, path, stem, &def_ref)) { mad2_ach_unload_mod(id, 0, ach_before); return; }
+    mad2_lua_install_def(L, def_ref, -1, stem, 0, 0, 0, 0);
     Mad2LuaMod *m = &g_lua.mods[mi];
     m->enabled = 1;
     mad2_lua_run_init(L, m);
@@ -1923,8 +1945,10 @@ static int mad2_lua_reload_slot(int mi, int enable, int run_init) {
     if (!stem[0]) snprintf(stem, sizeof stem, "%s", m->id);
     snprintf(path, sizeof path, "%s/%s.lua", g_lua.mods_dir, stem);
     int def_ref = LUA_NOREF;
+    unsigned ach_before = mad2_ach_stamp();
     if (!mad2_lua_exec_file(g_lua.L, path, stem, &def_ref)) return 0;
-    mad2_lua_install_def(g_lua.L, def_ref, mi, stem, enable, run_init);
+    unsigned ach_after = mad2_ach_stamp();
+    mad2_lua_install_def(g_lua.L, def_ref, mi, stem, enable, run_init, ach_before, ach_after);
     return 1;
 }
 
@@ -1944,7 +1968,7 @@ static int mad2_lua_mod_set_enabled(int mi, int enable) {
     } else {
         char id[64];
         snprintf(id, sizeof id, "%s", m->id);
-        if (m->loaded && g_lua.L) mad2_lua_unload_slot(g_lua.L, mi);
+        if (m->loaded && g_lua.L) mad2_lua_unload_slot(g_lua.L, mi, 0, 0);
         else { m->enabled = 0; mad2_lua_clear_pages_for_mod(g_lua.L, mi); }
         mad2_lua_set_enabled_id(id, 0);
         mad2_lua_save_enabled();

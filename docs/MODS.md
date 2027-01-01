@@ -338,15 +338,19 @@ The whole numbers that the scripts share, by the names they have there (`"Waterh
 | `objects.remove(name)` | Takes an object out of the level |
 
 ### achievements — achievements of a mod
-They stand in the achievements window (Tab / Select) beside the game's own, give the same notice, and are kept in the same file (`achievements.txt` beside the saves), also while the mod is off.
+They stand in the achievements window (Tab / Select) beside the game's own, give the same notice, and are kept in the same file (`achievements.txt` beside the saves), keyed by their stable id, also while the mod is off or absent.
+
+**Ids and ownership.** Every mod achievement id must begin with the mod's own id and a dot: `<mod id>.<name>` (for example `my_mod.hopper`). `id` may be up to 70 characters and may not contain a space, tab, newline or `#`. `achievements.define` raises a Lua error (returning false and the message through `pcall`) when called outside a running mod, for a bad id, for an id in another mod's namespace or owned by another mod, or for one of the game's own ids. Re-registering the same id from the same mod (for example on reload) updates its name, text, points and `want` while keeping its unlocked timestamp and progress. `unlock` and `progress` only accept the calling mod's own active ids; `get` and `list` include the game's own and active mod achievements. The game's ids and entries are never changed by mods.
+
+**Reload and unload.** A mod's registrations and Lua callbacks are removed on unload/disable: its achievements disappear from the menu, `get`, and `list`, and stale `unlock`/`progress`/`get` calls fail. Its saved lines stay in `achievements.txt` untouched (also when other mods save), and reappear with the same unlocked state and progress when the mod returns or is re-enabled. A reload that fails keeps the previous loaded definition and its achievements.
 
 | Function | What it does |
 |---|---|
-| `achievements.define{ id=, name=, text=, points=, want= }` | Once, in `init` or at the top of the file. `id`: without spaces, never change it later; begin it with your mod's name (`"my_mod.first"`). `points` and `want` may be left out; `want` = how many, when there is something to count |
-| `achievements.unlock(id)` | true when it was still locked. Only a mod's own ones: the game's are earned |
-| `achievements.progress(id [, n])` | Sets how many there are now, unlocks at `want`; returns the number, also after a restart of the game |
-| `achievements.get(id)` | `id, name, text, points, have, want`, and `unlocked` (seconds since 1970) or nil. The game's own too |
-| `achievements.list()` | All ids |
+| `achievements.define{ id=, name=, text=, points=, want= }` | Once, in `init` or at the top of the file. `id`: must begin with your mod id and a dot, never change it later. `points` and `want` may be left out; `want` = how many, when there is something to count. Raises a Lua error with the reason if the id cannot be used |
+| `achievements.unlock(id)` | true when it was still locked, false when already unlocked. Only a mod's own active achievements; the game's are earned |
+| `achievements.progress(id [, n])` | Sets how many there are now, unlocks at `want`; returns the number, also after a restart of the game. Only a mod's own active achievements |
+| `achievements.get(id)` | `id, name, text, points, have, want`, and `unlocked` (seconds since 1970) or nil. The game's own and active mod achievements; raises a Lua error for an unknown or unloaded id |
+| `achievements.list()` | All ids of the game and active mods |
 | `achievements.finished(id)` | Unlocks one of the game's own for a finished level. Only in a randomized save, where the game's flags do not tell what was played |
 
 ```lua

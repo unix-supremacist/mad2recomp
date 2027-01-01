@@ -11,8 +11,9 @@
 #define NATIVE_ACHIEVEMENTS_H
 #include <time.h>
 #define ACH_MAX 512
-struct ach { const char *id, *name, *text; int points, award; int (*test)(const char *arg, int *have, int *want); const char *arg; long long when; int have, want, mod, m1; long long keep; };      /* mod: made by a mod; its have/want are the mod's. m1: of the first game's minigames, only listed with the player's copy of it. keep: a count or a set of bits that no saved game knows, kept in the file */
+struct ach { const char *id, *name, *text; int points, award; int (*test)(const char *arg, int *have, int *want); const char *arg; long long when; int have, want, mod, m1, active, fromline; char owner[64]; unsigned defseq; long long keep; };      /* mod: made by a mod; owner/active track the loaded mod; defseq orders reload re-registration; m1: of the first game's minigames, only listed with the player's copy of it. keep: a count or a set of bits that no saved game knows, kept in the file */
 static struct ach ach_a[ACH_MAX]; static volatile int ach_n; static int ach_mad2;      /* the first ach_mad2 are the game's own */
+static unsigned ach_defseq;
 static pthread_mutex_t ach_mu = PTHREAD_MUTEX_INITIALIZER;
 static struct { int off, notices, lg, dirty, ready; double saved; char file[1200]; char *others; } ach = { .notices = 1 };
 static struct { int q[ACH_MAX]; volatile int in, out; double t; } ach_q;      /* waiting to be shown */
@@ -23,7 +24,22 @@ static void ach_path(void) {
     const char *e = getenv("MAD2_ACH_FILE"); if (e && *e) { snprintf(ach.file, sizeof ach.file, "%s", e); return; }
     char d[1100]; mad2_save_dir(d, sizeof d); snprintf(ach.file, sizeof ach.file, "%s/achievements.txt", d);
 }
-static void ach_take(struct ach *a, const char *line) { long long w = 0, k = 0; int h = 0, n = 0; if (sscanf(line, "%lld\t%d\t%d\t%lld", &w, &h, &n, &k) >= 1) { a->when = w; a->keep = k; if (a->mod) { a->have = h; if (n > 0) a->want = n; } } }
+static void ach_take(struct ach *a, const char *line) { long long w = 0, k = 0; int h = 0, n = 0; if (sscanf(line, "%lld\t%d\t%d\t%lld", &w, &h, &n, &k) >= 1) { a->when = w; a->keep = k; if (a->mod) { a->have = h; if (n > 0) a->want = n; } a->fromline = 1; } }
+static int ach_find_live(const char *id) { for (int i = 0; i < ach_n; i++) if (!strcmp(ach_a[i].id, id) && (!ach_a[i].mod || ach_a[i].active)) return i; return -1; }
+static unsigned mad2_ach_stamp(void) { pthread_mutex_lock(&ach_mu); unsigned v = ach_defseq; pthread_mutex_unlock(&ach_mu); return v; }
+/* Called when a mod is unloaded/disabled, or around a reload: only entries whose defseq lies in
+ * (keep_lo, keep_hi], i.e. defined by the new file just executed, stay active. */
+static void mad2_ach_unload_mod(const char *owner, unsigned keep_lo, unsigned keep_hi) {
+    if (!owner || !*owner) return;
+    pthread_mutex_lock(&ach_mu);
+    for (int i = 0; i < ach_n; i++) {
+        struct ach *a = &ach_a[i];
+        if (!a->mod || strcmp(a->owner, owner)) continue;
+        int keep = keep_hi > keep_lo && a->defseq > keep_lo && a->defseq <= keep_hi;
+        if (!keep) a->active = 0;
+    }
+    pthread_mutex_unlock(&ach_mu);
+}
 static char *ach_line(const char *id) {      /* the line of an id nobody has asked for yet */
     size_t n = strlen(id); for (char *p = ach.others; p && *p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : 0) if (!strncmp(p, id, n) && p[n] == '\t') return p; return 0;
 }
@@ -35,7 +51,7 @@ static void ach_load(void) {
 static void ach_save(void) {      /* with ach_mu held; written beside it and renamed, so that a crash leaves the old one */
     char t[1210]; snprintf(t, sizeof t, "%s.new", ach.file); FILE *f = fopen(t, "wb"); if (!f) { static int once; if (!once++) fprintf(stderr, "mad2-ach: cannot write %s\n", t); return; }
     fprintf(f, "# achievements: id, when (seconds since 1970), how far\n#notices\t%d\n", ach.notices);
-    for (int i = 0; i < ach_n; i++) if (ach_a[i].when || ach_a[i].keep || (ach_a[i].mod && ach_a[i].have)) fprintf(f, "%s\t%lld\t%d\t%d\t%lld\n", ach_a[i].id, ach_a[i].when, ach_a[i].have, ach_a[i].want, ach_a[i].keep);
+    for (int i = 0; i < ach_n; i++) if (ach_a[i].when || ach_a[i].keep || (ach_a[i].mod && (ach_a[i].have || ach_a[i].fromline || ach_a[i].want > 0))) fprintf(f, "%s\t%lld\t%d\t%d\t%lld\n", ach_a[i].id, ach_a[i].when, ach_a[i].have, ach_a[i].want, ach_a[i].keep);
     for (char *p = ach.others; p && *p; ) { char *e = strchr(p, '\n'); size_t n = e ? (size_t)(e - p) : strlen(p); char id[80]; size_t k = strcspn(p, "\t\n"); if (*p != '#' && k && k < n && k < sizeof id) { memcpy(id, p, k); id[k] = 0; if (ach_find(id) < 0) fprintf(f, "%.*s\n", (int)n, p); } p = e ? e + 1 : 0; }
     int bad = fflush(f) || ferror(f); if (fclose(f) || bad) { remove(t); return; }
 #ifdef _WIN32
@@ -61,17 +77,39 @@ static void ach_keep(const char *id, long long keep, const char *why) {
 static void ach_add(const char *id, int n, const char *why) { int i = ach_find(id); if (i >= 0) ach_keep(id, ach_a[i].keep + n, why); }
 static void ach_mark(const char *id, int bit, const char *why) { int i = ach_find(id); if (i >= 0) ach_keep(id, ach_a[i].keep | 1ll << bit, why); }
 static int ach_hidden(const struct ach *a) {
+    if (a->mod && !a->active) return 1;
     static int have[3] = { -1, -1, -1 }; if (have[0] < 0) { const char *e[3] = { getenv("MAD2_MAD1RAVE"), getenv("MAD2_MAD1SHUFFLE"), getenv("MAD2_MAD1GOLF") }; for (int i = 0; i < 3; i++) have[i] = e[i] && *e[i]; }
     if (!a->m1 || a->when) return 0; int k = !strcmp(a->id, "lemur_rave_songs") ? 0 : !strcmp(a->id, "shuffleboard_hard") ? 1 : 2; return !have[k];
 }
-/* A mod's: also again after the mod was loaded anew. Returns its number or -1 */
-static int ach_define(const char *id, const char *name, const char *text, int points, int want) {
-    if (!*id || strlen(id) > 70 || strpbrk(id, "\t\r\n #")) return -1;
-    pthread_mutex_lock(&ach_mu); int i = ach_find(id);
-    if (i >= 0 && !ach_a[i].mod) i = -1;
-    else if (i < 0 && ach_n < ACH_MAX) { i = ach_n; struct ach *a = &ach_a[i]; memset(a, 0, sizeof *a); a->id = strdup(id); a->mod = 1; a->name = a->text = ""; char *l = ach_line(id); if (l) ach_take(a, l + strlen(id) + 1); }
-    if (i >= 0) { struct ach *a = &ach_a[i]; a->name = strdup(name); a->text = strdup(text); a->points = points; if (want > 0) a->want = want; __sync_synchronize(); if (i == ach_n) ach_n++; }
-    pthread_mutex_unlock(&ach_mu); return i;
+/* A mod's: own namespace, duplicate rejected if the game or another mod owns it; reload
+ * of the same mod updates metadata while keeping when/have/want/keep. Returns its number or -1. */
+static int ach_define(const char *owner, const char *id, const char *name, const char *text, int points, int want, const char **why) {
+    if (why) *why = "";
+    if (!owner || !*owner) { if (why) *why = "must be called from a mod"; return -1; }
+    if (!id || !*id || strlen(id) > 70 || strpbrk(id, "\t\r\n #")) { if (why) *why = "id must be 1..70 characters without spaces, tabs, newlines or #"; return -1; }
+    size_t ol = strlen(owner);
+    if (strncmp(id, owner, ol) || id[ol] != '.' || !id[ol + 1]) { if (why) *why = "id must begin with the mod id followed by a dot"; return -1; }
+    pthread_mutex_lock(&ach_mu);
+    int i = ach_find(id), fresh = 0;
+    if (i >= 0) {
+        if (!ach_a[i].mod) { if (why) *why = "id is one of the game's achievements"; pthread_mutex_unlock(&ach_mu); return -1; }
+        if (strcmp(ach_a[i].owner, owner)) { if (why) *why = "id belongs to another mod"; pthread_mutex_unlock(&ach_mu); return -1; }
+    } else {
+        if (ach_n >= ACH_MAX) { if (why) *why = "achievement table is full"; pthread_mutex_unlock(&ach_mu); return -1; }
+        i = ach_n; fresh = 1; struct ach *a = &ach_a[i]; memset(a, 0, sizeof *a);
+        a->id = strdup(id); a->mod = 1; a->active = 1; snprintf(a->owner, sizeof a->owner, "%s", owner); a->name = strdup(""); a->text = strdup("");
+        char *l = ach_line(id); if (l) ach_take(a, l + strlen(id) + 1);
+    }
+    struct ach *a = &ach_a[i];
+    const char *nn = strdup(name ? name : ""), *tt = strdup(text ? text : "");
+    if (nn) a->name = nn;
+    if (tt) a->text = tt;
+    a->points = points; if (want > 0) a->want = want;
+    a->active = 1; a->defseq = ++ach_defseq;
+    __sync_synchronize();
+    if (fresh) ach_n++;
+    pthread_mutex_unlock(&ach_mu);
+    return i;
 }
 static void ach_progress(int i, int have) { if (i < 0 || !ach_a[i].mod || ach_a[i].when || ach_a[i].have == have) return; ach_a[i].have = have; ach.dirty = 1; if (ach_a[i].want > 0 && have >= ach_a[i].want) ach_give(i, "progress"); }
 
@@ -401,10 +439,17 @@ static int lua_ach_define(lua_State *L) {      /* achievements.define{ id = "my_
     luaL_checktype(L, 1, LUA_TTABLE); const char *s[3]; static const char *const k[3] = { "id", "name", "text" }; ach_init();
     for (int i = 0; i < 3; i++) { lua_getfield(L, 1, k[i]); s[i] = lua_tostring(L, -1); if (!s[i]) return luaL_error(L, "achievements.define: %s is missing", k[i]); }
     lua_getfield(L, 1, "points"); int p = (int)lua_tointeger(L, -1); lua_getfield(L, 1, "want"); int w = (int)lua_tointeger(L, -1);
-    if (ach_define(s[0], s[1], s[2], p, w) < 0) return luaL_error(L, "achievements.define: \"%s\" cannot be used (taken by the game, or it has spaces or a #)", s[0]); return 0;
+    const char *why = ""; int i = ach_define(mad2_lua_current_mod_id(), s[0], s[1], s[2], p, w, &why);
+    if (i < 0) return luaL_error(L, "achievements.define: \"%s\": %s", s[0], why); return 0;
 }
-static int ach_arg(lua_State *L) { ach_init(); const char *s = luaL_checkstring(L, 1); int i = ach_find(s); if (i < 0) return luaL_error(L, "achievements: no \"%s\"", s); return i; }
-static int ach_own_arg(lua_State *L) { int i = ach_arg(L); if (!ach_a[i].mod) return luaL_error(L, "achievements: \"%s\" is the game's own", ach_a[i].id); return i; }
+static int ach_arg(lua_State *L) { ach_init(); const char *s = luaL_checkstring(L, 1); int i = ach_find_live(s); if (i < 0) return luaL_error(L, "achievements: no \"%s\"", s); return i; }
+static int ach_own_arg(lua_State *L) {
+    int i = ach_arg(L);
+    if (!ach_a[i].mod) return luaL_error(L, "achievements: \"%s\" is the game's own", ach_a[i].id);
+    const char *owner = mad2_lua_current_mod_id();
+    if (!owner || strcmp(owner, ach_a[i].owner)) return luaL_error(L, "achievements: \"%s\" belongs to another mod", ach_a[i].id);
+    return i;
+}
 static int lua_ach_unlock(lua_State *L) { lua_pushboolean(L, ach_give(ach_own_arg(L), "a mod")); return 1; }
 static int lua_ach_progress(lua_State *L) { int i = ach_own_arg(L); if (!lua_isnoneornil(L, 2)) ach_progress(i, (int)luaL_checknumber(L, 2)); lua_pushinteger(L, ach_a[i].have); return 1; }
 static int lua_ach_finished(lua_State *L) { int i = ach_find(luaL_checkstring(L, 1)); if (i >= 0 && !ach_a[i].mod && (ach_a[i].test == ach_t_least || ach_a[i].test == ach_t_hole) && ach_rando()) ach_give(i, "randomizer"); return 0; }
@@ -412,7 +457,7 @@ static int lua_ach_get(lua_State *L) {
     const struct ach *a = &ach_a[ach_arg(L)]; lua_newtable(L); lua_pushstring(L, a->id); lua_setfield(L, -2, "id"); lua_pushstring(L, a->name); lua_setfield(L, -2, "name"); lua_pushstring(L, a->text); lua_setfield(L, -2, "text"); lua_pushinteger(L, a->points); lua_setfield(L, -2, "points");
     lua_pushinteger(L, a->have); lua_setfield(L, -2, "have"); lua_pushinteger(L, a->want); lua_setfield(L, -2, "want"); if (a->when) { lua_pushinteger(L, (lua_Integer)a->when); lua_setfield(L, -2, "unlocked"); } return 1;
 }
-static int lua_ach_list(lua_State *L) { ach_init(); int n = ach_n; lua_newtable(L); for (int i = 0; i < n; i++) { lua_pushstring(L, ach_a[i].id); lua_rawseti(L, -2, i + 1); } return 1; }
+static int lua_ach_list(lua_State *L) { ach_init(); lua_newtable(L); int k = 0; for (int i = 0; i < ach_n; i++) if (!ach_a[i].mod || ach_a[i].active) { lua_pushstring(L, ach_a[i].id); lua_rawseti(L, -2, ++k); } return 1; }
 static void mad2_lua_ach_open(lua_State *L) { static const luaL_Reg f[] = { {"define", lua_ach_define}, {"unlock", lua_ach_unlock}, {"finished", lua_ach_finished}, {"progress", lua_ach_progress}, {"get", lua_ach_get}, {"list", lua_ach_list}, {NULL, NULL} }; luaL_newlib(L, f); }
 /* ---- on the screen: a notice, and the page in the menu */
 static u32 ach_cup(const struct ach *a) { return a->points >= 30 ? 0xffffd24au : a->points >= 10 ? 0xffd8dee8u : 0xffd99a62u; }      /* gold, silver, bronze by its points */
